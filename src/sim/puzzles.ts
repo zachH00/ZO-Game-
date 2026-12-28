@@ -64,3 +64,11 @@ export function createPuzzle(kind: PuzzleKind): PuzzleState {
 export function nearPoint(p: Vec2, spot: Vec2, radius: number): boolean {
   return Math.hypot(p.x - spot.x, p.y - spot.y) <= radius;
 }
+
+export function puzzleObjective(puzzle: PuzzleState | null): string {
+  if (!puzzle) return "";
+  if (puzzle.solved || puzzle.rewarded) return "Reliquary open · Take the reward and move on";
+  if (puzzle.kind === "prism") return "Prism Relay · Bram reflects the beam — Vex breaks the vault";
+  if (puzzle.kind === "conduit") return "Tether Circuit · Stretch Tether across the glowing pylons";
+  return "Dual Sigils · Hold matching amber & violet plates together";
+}

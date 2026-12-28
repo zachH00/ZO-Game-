@@ -95,4 +95,9 @@ export class Sfx {
     this.noise(0.22, 0.09);
     this.tone(70, 0.24, "sawtooth", 0.05, -20);
   }
+
+  chime(): void {
+    this.tone(660, 0.12, "triangle", 0.04, 180);
+    this.tone(990, 0.18, "sine", 0.03, 80);
+  }
 }

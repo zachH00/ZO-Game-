@@ -702,6 +702,18 @@ export class CombatWorld {
     return this.boons.has("risk-glass") ? 1.25 : 1;
   }
 
+  private capBossBurst(enemy: Enemy, amount: number): number {
+    const boss =
+      enemy.kind === "kilnHeart" ||
+      enemy.kind === "ossuaryHeart" ||
+      enemy.kind === "sovereign" ||
+      enemy.kind === "cinderWarden" ||
+      enemy.kind === "solis" ||
+      enemy.kind === "umbra";
+    if (!boss) return amount;
+    return Math.min(amount, enemy.maxHp * 0.12);
+  }
+
   private damageEnemy(e: Enemy, amount: number, from: Player): void {
     let dmg = amount;
     if (e.shielded) {
@@ -1465,7 +1477,7 @@ export class CombatWorld {
         e.frost *= 2;
       }
       if (this.boons.has("status-detonate") && (e.burn > 0 || e.frost > 0)) {
-        const burst = (e.burn + e.frost) * 8 * this.hitMul();
+        const burst = this.capBossBurst(e, (e.burn + e.frost) * 8 * this.hitMul());
         e.hp -= burst;
         e.burn = 0;
         e.frost = 0;

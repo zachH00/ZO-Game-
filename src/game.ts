@@ -1,5 +1,7 @@
 import { Sfx } from "./audio/sfx";
 import { boonKind, draftChoices, FLOOR_NAMES, keeperLine, type Boon } from "./content";
+import { buildSheet } from "./sim/build";
+import { puzzleObjective } from "./sim/puzzles";
 import { Input, emptyIntent, type Intent } from "./input/input";
 import { Renderer } from "./render/renderer";
 import { thinkPartner } from "./sim/ai";
@@ -64,6 +66,8 @@ export class Game {
   hud: HTMLElement;
   private loadout: Record<CharId, WeaponId> = { vex: "twinblades", bram: "aegis" };
   private padArmory = false;
+  private buildOpen = false;
+  private puzzleChimed = false;
 
   constructor(canvas: HTMLCanvasElement, overlay: HTMLElement, hud: HTMLElement) {
     this.renderer = new Renderer(canvas);
@@ -242,8 +246,31 @@ export class Game {
     this.world.step(0.05, { vex: emptyIntent(), bram: emptyIntent() });
   }
 
+  debugBuildSheet(): void {
+    this.mode = "coop";
+    this.loadout = { vex: "glaive", bram: "greathammer" };
+    this.floor = 2;
+    this.room = 1;
+    this.startRoom();
+    this.world.equipWeapon("vex", "glaive");
+    this.world.equipWeapon("bram", "greathammer");
+    this.world.applyBoon("hammer-glaive");
+    this.world.applyBoon("evo-glaive");
+    this.world.applyBoon("hammer-greathammer");
+    this.world.applyBoon("mod-split");
+    this.world.applyBoon("mod-orbit");
+    this.world.applyBoon("status-detonate");
+    this.world.applyBoon("status-catalyst");
+    this.world.applyBoon("vex-mark");
+    this.world.applyBoon("duo-spark");
+    this.buildOpen = true;
+    this.paintHud();
+  }
+
   debugFloor4(): void {
     this.mode = "coop";
+    this.loadout = { vex: "twinblades", bram: "aegis" };
+    this.world = new CombatWorld();
     this.floor = 4;
     this.room = this.roomsPerFloor + 1;
     this.startRoom();
@@ -385,6 +412,8 @@ export class Game {
     const boss = this.room > this.roomsPerFloor;
     const bias = this.adapt?.spawnBias ?? ["ashWretch", "kilnSpitter"];
     this.world.startRoom(this.floor, this.room, boss, bias);
+    this.puzzleChimed = false;
+    this.buildOpen = false;
     this.world.equipWeapon("vex", this.loadout.vex);
     this.world.equipWeapon("bram", this.loadout.bram);
     this.scene = "combat";
@@ -404,13 +433,18 @@ export class Game {
 
     if (this.input.consume("KeyM")) this.sfx.toggle();
     if (this.input.consume("KeyH")) this.showHints = !this.showHints;
+    if (this.scene === "combat" && (this.input.consume("Escape") || this.input.consume("KeyB"))) {
+      this.buildOpen = !this.buildOpen;
+      this.sfx.ui();
+    }
     if (this.scene === "combat" && this.mode === "solo" && this.input.consume("Tab")) {
       this.controlled = this.controlled === "vex" ? "bram" : "vex";
       this.sfx.ui();
     }
 
     if (this.scene === "sanctuary") this.stepArmory();
-    if (this.scene === "combat") this.stepCombat(dt);
+    if (this.scene === "combat" && !this.buildOpen) this.stepCombat(dt);
+    if (this.scene !== "combat") this.buildOpen = false;
 
     if (this.scene === "combat") this.renderer.drawWorld(this.world, this.world.shake);
     else this.renderer.drawSanctuaryBackdrop(this.scene === "sanctuary" ? 1 : 0.82);
@@ -452,6 +486,10 @@ export class Game {
     this.prev = raw;
 
     this.world.step(dt, intents);
+    if (this.world.puzzle?.rewarded && !this.puzzleChimed) {
+      this.puzzleChimed = true;
+      this.sfx.chime();
+    }
     for (const ev of this.world.events) {
       if (ev.type === "hit") this.sfx.hit();
       if (ev.type === "mark") this.sfx.mark();
@@ -563,6 +601,7 @@ export class Game {
         </div>
         <div class="mid-hud">
           <div>${FLOOR_NAMES[this.floor]} · ${this.world.puzzle ? "Co-op Puzzle" : this.room > this.roomsPerFloor ? "Boss" : this.world.enemies.some((e) => e.kind === "cinderWarden") ? "Mini-Boss" : `Room ${this.room}`}</div>
+          ${this.world.puzzle ? `<div class="puzzle-banner ${this.world.puzzle.rewarded ? "open" : ""}">${puzzleObjective(this.world.puzzle)}</div>` : ""}
           <div class="flask">Soul Flask ${"◆".repeat(this.world.flask.charges)}${"◇".repeat(Math.max(0, this.world.flask.maxCharges - this.world.flask.charges))}</div>
           <div>Embers ${this.world.revive.soulEmbers} · Tether ${this.world.players.bram.pulseCd <= 0 ? "READY" : "charging"}</div>
         </div>
@@ -614,9 +653,37 @@ export class Game {
             </div>`
           : ""
       }
+      <button class="ghost build-btn" id="buildBtn">Build · B</button>
       <button class="ghost mute" id="muteBtn">${this.sfx.muted ? "Unmute" : "Mute"}</button>
+      ${this.buildOpen ? this.buildSheetHtml() : ""}
     `;
     this.hud.querySelector("#muteBtn")?.addEventListener("click", () => this.sfx.toggle());
+    this.hud.querySelector("#buildBtn")?.addEventListener("click", () => {
+      this.buildOpen = !this.buildOpen;
+      this.sfx.ui();
+      this.paintHud();
+    });
+  }
+
+  private buildSheetHtml(): string {
+    const sheet = buildSheet(this.world);
+    const list = (items: string[]) => (items.length ? items.map((item) => `<li>${item}</li>`).join("") : "<li>None yet</li>");
+    return `<div class="build-sheet">
+      <div class="build-card">
+        <p class="kicker">Build & Synergy · Esc or B to close</p>
+        <div class="build-heroes">
+          <div><strong>Vex</strong><span>${sheet.vex.weapon}${sheet.vex.evolution ? ` · ${sheet.vex.evolution} ★` : ""}</span></div>
+          <div><strong>Bram</strong><span>${sheet.bram.weapon}${sheet.bram.evolution ? ` · ${sheet.bram.evolution} ★` : ""}</span></div>
+        </div>
+        <div class="build-cols">
+          <section><h3>Forge Hammers</h3><ul>${list(sheet.hammers)}</ul></section>
+          <section><h3>Evolutions</h3><ul>${list(sheet.evolutions)}</ul></section>
+          <section><h3>Modifiers</h3><ul>${list(sheet.modifiers)}</ul></section>
+          <section><h3>Status Synergies</h3><ul>${list(sheet.statuses)}</ul></section>
+          <section><h3>Boons</h3><ul>${list(sheet.boons)}</ul></section>
+        </div>
+      </div>
+    </div>`;
   }
 
   private renderMenus(): void {

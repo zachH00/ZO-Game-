@@ -523,3 +523,72 @@ button.ghost:hover,
   right: 18px;
   bottom: 16px;
 }
+
+.puzzle-banner {
+  margin-top: 6px;
+  padding: 4px 8px;
+  color: #ffe7a3;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  border-top: 1px solid rgba(232, 194, 122, 0.35);
+}
+
+.puzzle-banner.open {
+  color: #9af7ff;
+}
+
+.build-btn {
+  position: absolute;
+  right: 108px;
+  bottom: 16px;
+}
+
+.build-sheet {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(5, 3, 8, 0.55);
+  pointer-events: auto;
+}
+
+.build-card {
+  width: min(760px, 88vw);
+  padding: 18px 22px 16px;
+  background: linear-gradient(180deg, rgba(22, 12, 26, 0.96), rgba(8, 6, 12, 0.96));
+  border: 2px solid #c9a15a;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+}
+
+.build-heroes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 8px 0 12px;
+}
+
+.build-heroes span {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.build-cols {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px 16px;
+}
+
+.build-cols h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: #ffe7a3;
+  font-weight: 700;
+}
+
+.build-cols ul {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--text);
+  font-size: 13px;
+}

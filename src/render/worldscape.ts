@@ -356,13 +356,19 @@ export class Worldscape {
         spire.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.1;
       }
     } else if (biome === "spire") {
-      for (let i = 0; i < 18; i++) {
-        const star = put(this.root, GEO.sphere, glow(i % 2 ? "#ffe2a8" : "#d8c8ff", 2.2, 0.9), 40 + i * 120, 210 + (i % 4) * 28, minZ - 120 - (i % 3) * 20, 2.2, 2.2, 2.2, false);
+      const veil = new THREE.Mesh(
+        new THREE.PlaneGeometry(2400, 420),
+        new THREE.MeshBasicMaterial({ color: "#04030a", transparent: true, opacity: 0.88, depthWrite: false, fog: false }),
+      );
+      veil.position.set(640, 280, minZ - 120);
+      this.root.add(veil);
+      for (let i = 0; i < 14; i++) {
+        const star = put(this.root, GEO.sphere, glow(i % 2 ? "#8a7858" : "#5c5878", 0.35, 0.28), 60 + i * 140, 92 + (i % 3) * 10, minZ - 240 - (i % 3) * 20, 1.2, 1.2, 1.2, false);
         void star;
       }
       for (let i = 0; i < 7; i++) {
-        const h = 150 + (i % 3) * 34;
-        const obelisk = put(this.root, GEO.octa, glow(i % 2 ? "#f0c56a" : "#9ad8ff", 1.5, 0.82), 80 + i * 170, 70 + (i % 2) * 24, minZ - 80, 12, h, 12, false);
+        const h = 78 + (i % 3) * 14;
+        const obelisk = put(this.root, GEO.octa, glow(i % 2 ? "#6a5830" : "#3a6070", 0.38, 0.28), 90 + i * 165, 8 + (i % 2) * 6, minZ - 210, 7, h, 7, false);
         obelisk.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.08;
         this.vortex.push(obelisk);
       }
@@ -429,13 +435,13 @@ export class Worldscape {
     for (let i = 0; i < spots.length; i++) {
       const [x, z] = spots[i]!;
       const group = new THREE.Group();
-      group.position.set(x!, 28 + (i % 2) * 10, z!);
-      const shaft = put(group, GEO.octa, glow(i % 2 ? "#f0c56a" : "#9ad8ff", 1.7, 0.84), 0, 36, 0, 10, 72, 10, false);
+      group.position.set(x!, 16 + (i % 2) * 6, z!);
+      const shaft = put(group, GEO.octa, glow(i % 2 ? "#8a7040" : "#4a7088", 0.55, 0.38), 0, 28, 0, 8, 52, 8, false);
       shaft.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.12;
-      put(group, GEO.octa, glow("#ffe2a8", 2.2), 0, 78, 0, 6, 10, 6, false);
+      put(group, GEO.octa, glow("#c8b48a", 0.7, 0.4), 0, 58, 0, 4, 7, 4, false);
       this.root.add(group);
       this.vortex.push(group);
-      const light = new THREE.PointLight(i % 2 ? 0xf0c56a : 0x9ad8ff, 18, 220, 2);
+      const light = new THREE.PointLight(i % 2 ? 0xf0c56a : 0x9ad8ff, 8, 180, 2);
       light.position.set(x!, 70, z!);
       this.lights.add(light);
       this.flicker.push(light);

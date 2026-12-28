@@ -109,7 +109,8 @@ export function shatterSlam(
     hitIds.push(enemy.id);
     enemy.hp -= opts.baseDamage;
     if (enemy.marked) {
-      enemy.hp -= opts.markedBurst;
+      const boss = enemy.kind === "kilnHeart" || enemy.kind === "ossuaryHeart" || enemy.kind === "sovereign" || enemy.kind === "cinderWarden" || enemy.kind === "solis" || enemy.kind === "umbra";
+      enemy.hp -= boss ? Math.min(opts.markedBurst, enemy.maxHp * 0.16) : opts.markedBurst;
       enemy.stunned = Math.max(enemy.stunned, opts.stunSeconds);
       enemy.marked = false;
       enemy.markTimer = 0;
