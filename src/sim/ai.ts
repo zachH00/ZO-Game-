@@ -1,0 +1,90 @@
+import { dist, norm } from "./combat";
+import { emptyIntent, type Intent } from "../input/input";
+import type { CombatWorld } from "./world";
+import type { CharId } from "./types";
+
+export function thinkPartner(world: CombatWorld, id: CharId): Intent {
+  const intent = emptyIntent();
+  const me = world.players[id];
+  const ally = world.players[id === "vex" ? "bram" : "vex"];
+
+  if (ally.state === "soulBleed") {
+    const n = norm(ally.x - me.x, ally.y - me.y);
+    intent.mx = n.x;
+    intent.my = n.y;
+    intent.ax = n.x;
+    intent.ay = n.y;
+    return intent;
+  }
+
+  if (me.state !== "alive") return intent;
+
+  const enemies = world.enemies.filter((e) => e.hp > 0);
+  const nearest = enemies.slice().sort((a, b) => dist(me, a) - dist(me, b))[0];
+  const marked = enemies.filter((e) => e.marked).sort((a, b) => dist(me, a) - dist(me, b))[0];
+
+  if (id === "vex") {
+    const prey = nearest;
+    if (prey) {
+      const d = dist(me, prey);
+      const n = norm(prey.x - me.x, prey.y - me.y);
+      intent.ax = n.x;
+      intent.ay = n.y;
+      if (d > 70) {
+        intent.mx = n.x;
+        intent.my = n.y;
+      } else if (d < 42) {
+        intent.mx = -n.x;
+        intent.my = -n.y;
+      }
+      if (d < 64) intent.attack = true;
+      const threat = world.projectiles.find((p) => p.hostile && dist(p, me) < 70);
+      if (threat || d < 30) intent.dash = me.dashCd <= 0;
+      if (world.players.bram.abilityCd <= 0.2 && d < 180) intent.ability = true;
+    }
+    if (me.hp < me.maxHp * 0.35 && world.flask.charges > 1) intent.flask = true;
+  } else {
+    const prey = marked ?? nearest;
+    if (prey) {
+      const d = dist(me, prey);
+      const n = norm(prey.x - me.x, prey.y - me.y);
+      intent.ax = n.x;
+      intent.ay = n.y;
+      if (d > 48) {
+        intent.mx = n.x;
+        intent.my = n.y;
+      }
+      if (d < 56) intent.attack = true;
+      const incoming = world.projectiles.find((p) => p.hostile && dist(p, me) < 120);
+      if (incoming) {
+        intent.ax = incoming.x - me.x;
+        intent.ay = incoming.y - me.y;
+        intent.shield = true;
+        intent.dash = me.parryWindow <= 0 && dist(incoming, me) < 50;
+      }
+      if (marked && dist(me, marked) < 80) intent.ability = true;
+    }
+    const between = enemies.filter((e) => {
+      const vx = world.players.vex;
+      const br = world.players.bram;
+      const abx = br.x - vx.x;
+      const aby = br.y - vx.y;
+      const t = ((e.x - vx.x) * abx + (e.y - vx.y) * aby) / (abx * abx + aby * aby + 0.001);
+      return t > 0.15 && t < 0.85;
+    });
+    if (between.length >= 2 && dist(world.players.vex, world.players.bram) > 90) {
+      intent.pulse = true;
+    } else if (marked && dist(me, marked) < 86) {
+      intent.ability = true;
+    }
+    if (me.hp < me.maxHp * 0.32 && world.flask.charges > 1) intent.flask = true;
+  }
+
+  if (ally.state === "alive" && dist(me, ally) > 260) {
+    const n = norm(ally.x - me.x, ally.y - me.y);
+    intent.mx = n.x * 0.7 + intent.mx * 0.3;
+    intent.my = n.y * 0.7 + intent.my * 0.3;
+  }
+
+  return intent;
+}

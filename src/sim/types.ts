@@ -1,0 +1,64 @@
+export type CharId = "vex" | "bram";
+export type PlayerState = "alive" | "soulBleed" | "dead";
+export type EnemyKind =
+  | "ashWretch"
+  | "kilnSpitter"
+  | "shieldedRusher"
+  | "mortarSplitter"
+  | "riftStalker"
+  | "sovereign";
+
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+
+export interface Enemy {
+  id: number;
+  kind: EnemyKind;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  marked: boolean;
+  markTimer: number;
+  stunned: number;
+  attackCd: number;
+  telegraph: number;
+  facing: number;
+  shielded: boolean;
+  phase: number;
+}
+
+export interface Player {
+  id: CharId;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  hp: number;
+  maxHp: number;
+  radius: number;
+  facing: number;
+  state: PlayerState;
+  bleedTimer: number;
+  reviveProgress: number;
+  dashTimer: number;
+  dashCd: number;
+  iframe: number;
+  attackCd: number;
+  combo: number;
+  abilityCd: number;
+  shieldUp: boolean;
+  parryWindow: number;
+  hurtFlash: number;
+}
+
+export interface SoulFlask {
+  charges: number;
+  maxCharges: number;
+  healAmount: number;
+}
