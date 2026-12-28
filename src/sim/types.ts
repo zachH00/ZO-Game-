@@ -8,7 +8,14 @@ export type EnemyKind =
   | "riftStalker"
   | "kilnHeart"
   | "ossuaryHeart"
-  | "sovereign";
+  | "sovereign"
+  | "ironPhalanx"
+  | "hexWeaver"
+  | "cinderMortar"
+  | "chainBinder"
+  | "cinderWarden"
+  | "solis"
+  | "umbra";
 
 export interface Vec2 {
   x: number;

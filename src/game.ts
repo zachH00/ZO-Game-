@@ -201,6 +201,64 @@ export class Game {
     });
   }
 
+  debugPuzzle(): void {
+    this.mode = "coop";
+    this.floor = 1;
+    this.room = 2;
+    this.startRoom();
+    const puzzle = this.world.puzzle;
+    if (!puzzle) return;
+    this.world.players.bram.x = puzzle.reflector.x;
+    this.world.players.bram.y = puzzle.reflector.y;
+    this.world.players.bram.shieldUp = true;
+    this.world.players.vex.x = puzzle.vault.x + 42;
+    this.world.players.vex.y = puzzle.vault.y - 8;
+    this.world.players.vex.facing = Math.PI;
+    this.world.step(0.05, {
+      vex: emptyIntent(),
+      bram: { ...emptyIntent(), shield: true },
+    });
+  }
+
+  debugNewEnemies(): void {
+    this.mode = "coop";
+    this.floor = 4;
+    this.room = 1;
+    this.startRoom();
+    this.world.enemies = [];
+    this.world.spawn("ironPhalanx", 430, 300, 160, 20);
+    this.world.spawn("hexWeaver", 620, 250, 140, 16);
+    this.world.spawn("cinderMortar", 820, 280, 140, 18);
+    this.world.spawn("chainBinder", 700, 430, 150, 18);
+    this.world.players.vex.x = 500;
+    this.world.players.vex.y = 400;
+    this.world.players.bram.x = 640;
+    this.world.players.bram.y = 430;
+    const binder = this.world.enemies.find((e) => e.kind === "chainBinder");
+    if (binder) {
+      binder.telegraph = 0.01;
+      binder.attackCd = 0;
+    }
+    this.world.step(0.05, { vex: emptyIntent(), bram: emptyIntent() });
+  }
+
+  debugFloor4(): void {
+    this.mode = "coop";
+    this.floor = 4;
+    this.room = this.roomsPerFloor + 1;
+    this.startRoom();
+    this.world.enemies = this.world.enemies.filter((e) => e.kind === "solis" || e.kind === "umbra");
+    this.world.players.vex.x = 500;
+    this.world.players.vex.y = 390;
+    this.world.players.bram.x = 780;
+    this.world.players.bram.y = 400;
+    this.world.players.bram.pulseCd = 0;
+    this.world.step(0.05, {
+      vex: { ...emptyIntent(), attack: true, ax: 0, ay: -1 },
+      bram: { ...emptyIntent(), pulse: true, shield: true },
+    });
+  }
+
   debugDetonate(): void {
     this.world = new CombatWorld();
     this.mode = "coop";
@@ -416,7 +474,7 @@ export class Game {
     } else if (outcome === "cleared") {
       this.world.refillFlaskPartial();
       if (this.room > this.roomsPerFloor) {
-        if (this.floor >= 3) {
+        if (this.floor >= 4) {
           this.wins += 1;
           this.scene = "victory";
           this.renderMenus();
@@ -489,9 +547,10 @@ export class Game {
     const v = this.world.players.vex;
     const b = this.world.players.bram;
     const pads = this.input.padsConnected;
-    const boss = this.world.enemies.find((e) => e.kind === "kilnHeart" || e.kind === "ossuaryHeart" || e.kind === "sovereign");
-    const bossName = boss?.kind === "ossuaryHeart" ? "Ossuary Heart" : boss?.kind === "sovereign" ? "The Split Sovereign" : "Kiln Heart";
-    const bossSub = boss?.kind === "ossuaryHeart" ? "Crystal reliquary of the Glass Ossuary" : boss?.kind === "sovereign" ? "Split-crown monarch of the Vault" : "Armored forge-heart of the Sunken Kiln";
+    const twins = this.world.enemies.filter((e) => e.kind === "solis" || e.kind === "umbra");
+    const boss = this.world.enemies.find((e) => e.kind === "kilnHeart" || e.kind === "ossuaryHeart" || e.kind === "sovereign" || e.kind === "cinderWarden");
+    const bossName = boss?.kind === "ossuaryHeart" ? "Ossuary Heart" : boss?.kind === "sovereign" ? "The Split Sovereign" : boss?.kind === "cinderWarden" ? "The Cinder Warden" : "Kiln Heart";
+    const bossSub = boss?.kind === "ossuaryHeart" ? "Crystal reliquary of the Glass Ossuary" : boss?.kind === "sovereign" ? "Split-crown monarch of the Vault" : boss?.kind === "cinderWarden" ? "Furnace colossus — Mark the core, then Shatter" : "Armored forge-heart of the Sunken Kiln";
     this.hud.innerHTML = `
       <div class="hud-top">
         <div class="portrait vex">
@@ -503,7 +562,7 @@ export class Game {
           </div>
         </div>
         <div class="mid-hud">
-          <div>${FLOOR_NAMES[this.floor]} · ${this.room > this.roomsPerFloor ? "Boss" : `Room ${this.room}`}</div>
+          <div>${FLOOR_NAMES[this.floor]} · ${this.world.puzzle ? "Co-op Puzzle" : this.room > this.roomsPerFloor ? "Boss" : this.world.enemies.some((e) => e.kind === "cinderWarden") ? "Mini-Boss" : `Room ${this.room}`}</div>
           <div class="flask">Soul Flask ${"◆".repeat(this.world.flask.charges)}${"◇".repeat(Math.max(0, this.world.flask.maxCharges - this.world.flask.charges))}</div>
           <div>Embers ${this.world.revive.soulEmbers} · Tether ${this.world.players.bram.pulseCd <= 0 ? "READY" : "charging"}</div>
         </div>
@@ -517,13 +576,25 @@ export class Game {
         </div>
       </div>
       ${
-        boss
-          ? `<div class="boss-bar">
+        twins.length
+          ? `<div class="boss-bar twins">
+              <div class="boss-name">The Mirror Twins</div>
+              <div class="boss-sub">Solis answers Vex · Umbra answers Bram · cross the Tether on the sweep</div>
+              <div class="twin-tracks">
+                ${twins
+                  .map(
+                    (twin) => `<div class="twin-track ${twin.kind}"><span>${twin.kind === "solis" ? "Solis" : "Umbra"}</span><div class="boss-track"><i style="width:${Math.max(0, (twin.hp / twin.maxHp) * 100)}%"></i></div></div>`,
+                  )
+                  .join("")}
+              </div>
+            </div>`
+          : boss
+            ? `<div class="boss-bar">
               <div class="boss-name">${bossName}</div>
               <div class="boss-sub">${bossSub}</div>
               <div class="boss-track"><i style="width:${Math.max(0, (boss.hp / boss.maxHp) * 100)}%"></i><b class="phase" style="left:66%"></b><b class="phase" style="left:33%"></b></div>
             </div>`
-          : ""
+            : ""
       }
       <div class="ability-bar">
         ${this.abilitySlot("Attack", "LMB / J", v.attackCd, this.controlled === "vex" || this.mode === "coop" ? 0.2 : 0.42)}
@@ -663,8 +734,8 @@ export class Game {
     if (this.scene === "victory") {
       this.overlay.innerHTML = `
         <div class="menu"><div class="panel">
-          <p class="kicker">The Crown Vault opens</p>
-          <h2>The Split Sovereign falls</h2>
+          <p class="kicker">The Astral Spire opens</p>
+          <h2>The Mirror Twins fall</h2>
           <p class="lede">${keeperLine(this.deaths, this.lastKiller, this.wins)}</p>
           <button class="primary" id="again">Return to the Sanctuary</button>
         </div></div>`;

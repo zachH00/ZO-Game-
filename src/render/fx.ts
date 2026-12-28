@@ -25,6 +25,10 @@ export class CombatFx {
   private zones: THREE.Mesh[] = [];
   private particlePool: THREE.Mesh[] = [];
   private orbitMotes: THREE.Mesh[] = [];
+  private puzzleRoot = new THREE.Group();
+  private puzzleKey = "";
+  private chainLine: THREE.Mesh;
+  private twinLine: THREE.Mesh;
 
   constructor() {
     this.beam = new THREE.Mesh(GEO.cyl, glow("#d7b8ff", 2.6, 0.85));
@@ -81,6 +85,13 @@ export class CombatFx {
       this.orbitMotes.push(mote);
       this.root.add(mote);
     }
+    this.root.add(this.puzzleRoot);
+    this.chainLine = new THREE.Mesh(GEO.cyl, glow("#c9a0ff", 2.2, 0.85));
+    this.chainLine.visible = false;
+    this.root.add(this.chainLine);
+    this.twinLine = new THREE.Mesh(GEO.cyl, glow("#f0c56a", 2.4, 0.8));
+    this.twinLine.visible = false;
+    this.root.add(this.twinLine);
   }
 
   sync(world: CombatWorld, time: number): void {
@@ -215,6 +226,8 @@ export class CombatFx {
       mat.opacity = Math.min(0.8, z.life);
     });
     for (let i = world.zones.length; i < this.zones.length; i++) this.zones[i]!.visible = false;
+    this.syncPuzzle(world, time);
+    this.syncLinks(world);
 
     this.syncFloaters(world);
   }
@@ -288,6 +301,120 @@ export class CombatFx {
       sprite.material.map!.needsUpdate = true;
     });
     for (let i = world.floaters.length; i < this.floaters.length; i++) this.floaters[i]!.visible = false;
+  }
+
+  private syncLinks(world: CombatWorld): void {
+    if (world.chainBind) {
+      const binder = world.enemies.find((e) => e.id === world.chainBind?.enemyId);
+      const hero = world.players[world.chainBind.hero];
+      if (binder && hero.state === "alive") {
+        this.placeBeam(this.chainLine, hero, binder, world.time);
+        this.chainLine.visible = true;
+      } else this.chainLine.visible = false;
+    } else this.chainLine.visible = false;
+
+    const solis = world.enemies.find((e) => e.kind === "solis" && e.hp > 0);
+    const umbra = world.enemies.find((e) => e.kind === "umbra" && e.hp > 0);
+    if (solis && umbra) {
+      this.placeBeam(this.twinLine, solis, umbra, world.time);
+      this.twinLine.visible = true;
+    } else this.twinLine.visible = false;
+  }
+
+  private syncPuzzle(world: CombatWorld, time: number): void {
+    const puzzle = world.puzzle;
+    const key = puzzle ? `${puzzle.kind}:${puzzle.beamLinked}:${puzzle.relayIndex}:${puzzle.vexOn}:${puzzle.bramOn}:${puzzle.solved}` : "";
+    if (key !== this.puzzleKey) {
+      this.puzzleKey = key;
+      while (this.puzzleRoot.children.length) this.puzzleRoot.remove(this.puzzleRoot.children[0]!);
+      if (puzzle) this.buildPuzzle(puzzle);
+    }
+    this.puzzleRoot.visible = !!puzzle;
+    if (!puzzle) return;
+    this.puzzleRoot.rotation.y = 0;
+    for (const child of this.puzzleRoot.children) {
+      if (child.userData.spin) child.rotation.y = time * 1.4;
+      if (child.userData.bob) child.position.y = (child.userData.baseY as number) + Math.sin(time * 2.2) * 2;
+    }
+    if (puzzle.kind === "prism") {
+      const beam = this.puzzleRoot.getObjectByName("prismBeam");
+      if (beam) beam.visible = true;
+    }
+  }
+
+  private buildPuzzle(puzzle: NonNullable<CombatWorld["puzzle"]>): void {
+    const amber = glow("#ffb15a", 2.1, 0.9);
+    const cyan = glow("#7ad7ff", 2.1, 0.9);
+    const violet = glow("#c9a0ff", 2, 0.88);
+    const left = new THREE.Mesh(new THREE.PlaneGeometry(520, 560), new THREE.MeshBasicMaterial({ color: "#ff9a4a", transparent: true, opacity: 0.1, depthWrite: false }));
+    left.rotation.x = -Math.PI / 2;
+    left.position.set(360, 0.2, 360);
+    const right = new THREE.Mesh(new THREE.PlaneGeometry(520, 560), new THREE.MeshBasicMaterial({ color: "#6a5cff", transparent: true, opacity: 0.1, depthWrite: false }));
+    right.rotation.x = -Math.PI / 2;
+    right.position.set(920, 0.2, 360);
+    this.puzzleRoot.add(left, right);
+
+    const mark = (x: number, y: number, mat: THREE.Material, r: number, name?: string) => {
+      const ring = new THREE.Mesh(GEO.torus, mat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(x, 1.2, y);
+      ring.scale.setScalar(r);
+      if (name) ring.name = name;
+      this.puzzleRoot.add(ring);
+      return ring;
+    };
+
+    if (puzzle.kind === "prism") {
+      mark(puzzle.emitter.x, puzzle.emitter.y, amber, 16);
+      mark(puzzle.reflector.x, puzzle.reflector.y, cyan, 18);
+      mark(puzzle.receiver.x, puzzle.receiver.y, violet, 16);
+      mark(puzzle.vault.x, puzzle.vault.y, amber, 20);
+      const crystal = new THREE.Mesh(GEO.octa, puzzle.beamLinked ? cyan : violet);
+      crystal.position.set(puzzle.receiver.x, 28, puzzle.receiver.y);
+      crystal.scale.setScalar(10);
+      crystal.userData.spin = true;
+      crystal.userData.bob = true;
+      crystal.userData.baseY = 28;
+      this.puzzleRoot.add(crystal);
+      const beamA = new THREE.Mesh(GEO.cyl, glow("#ffb15a", 1.8, 0.92));
+      this.aimBeam(beamA, puzzle.emitter, puzzle.reflector);
+      const beamB = new THREE.Mesh(GEO.cyl, glow(puzzle.beamLinked ? "#7ad7ff" : "#5a4870", puzzle.beamLinked ? 1.8 : 0.6, 0.9));
+      this.aimBeam(beamB, puzzle.reflector, puzzle.receiver);
+      beamB.name = "prismBeam";
+      this.puzzleRoot.add(beamA, beamB);
+      const chest = new THREE.Mesh(GEO.box, glow(puzzle.solved ? "#ffe7a3" : "#8a6230", 1.4));
+      chest.position.set(puzzle.vault.x, 12, puzzle.vault.y);
+      chest.scale.set(28, 18, 20);
+      this.puzzleRoot.add(chest);
+    } else if (puzzle.kind === "conduit") {
+      for (const relay of puzzle.relays) {
+        const pylon = new THREE.Mesh(GEO.cyl, relay.lit ? cyan : violet);
+        pylon.position.set(relay.x, 22, relay.y);
+        pylon.scale.set(6, 44, 6);
+        pylon.userData.bob = true;
+        pylon.userData.baseY = 22;
+        this.puzzleRoot.add(pylon);
+        mark(relay.x, relay.y, relay.lit ? amber : violet, 14);
+      }
+      const chest = new THREE.Mesh(GEO.box, glow(puzzle.solved ? "#ffe7a3" : "#3a3060", 1.3));
+      chest.position.set(640, 12, 360);
+      chest.scale.set(28, 18, 20);
+      this.puzzleRoot.add(chest);
+    } else {
+      mark(puzzle.plates.vex.x, puzzle.plates.vex.y, puzzle.vexOn ? amber : glow("#ff9a4a", 1.2, 0.7), 22);
+      mark(puzzle.plates.bram.x, puzzle.plates.bram.y, puzzle.bramOn ? cyan : glow("#6a8cff", 1.2, 0.7), 22);
+      if (puzzle.vexBarrier) mark(puzzle.plates.vex.x, puzzle.plates.vex.y, amber, 34);
+      if (puzzle.bramBarrier) mark(puzzle.plates.bram.x, puzzle.plates.bram.y, cyan, 34);
+    }
+  }
+
+  private aimBeam(mesh: THREE.Mesh, a: { x: number; y: number }, b: { x: number; y: number }): void {
+    const dx = b.x - a.x;
+    const dz = b.y - a.y;
+    const len = Math.hypot(dx, dz) || 1;
+    mesh.position.set((a.x + b.x) / 2, 16, (a.y + b.y) / 2);
+    mesh.scale.set(1.3, len, 1.3);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx / len, 0, dz / len));
   }
 
   private syncList(list: THREE.Mesh[], count: number, make: () => THREE.Mesh): void {

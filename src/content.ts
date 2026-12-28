@@ -1,4 +1,4 @@
-export const FLOOR_NAMES = ["", "The Sunken Kiln", "The Glass Ossuary", "The Crown Vault"];
+export const FLOOR_NAMES = ["", "The Sunken Kiln", "The Glass Ossuary", "The Crown Vault", "The Astral Spire"];
 
 export interface Boon {
   id: string;
@@ -119,6 +119,13 @@ export function keeperLine(deaths: number, killer: string | null, wins: number):
     kilnHeart: "The Kiln Heart slams, charges, and spits embers. Split the tells. Do not stand in the rings.",
     ossuaryHeart: "The Ossuary Heart fans crystal, plants glass, and blinks. Watch the floor, then the flash.",
     sovereign: "The Split Sovereign wants you apart and afraid. Cross the beam anyway.",
+    ironPhalanx: "The tower shield ate the front. Circle it, or let Bram break the guard.",
+    hexWeaver: "The Hex-Weaver blinks when rushed. Leave the ring before it blooms.",
+    cinderMortar: "The mortar paints the floor first. Step out, or let the Aegis dome throw it back.",
+    chainBinder: "One of you was chained. The free blade cuts the tether.",
+    cinderWarden: "The Cinder Warden's core stays shut until the brand lands and Bram shatters it.",
+    solis: "Solis wants Vex's mark. Umbra wants Bram's slam. Do not trade the wrong blow.",
+    umbra: "Umbra holds the line. Break the sentinel, then stand together when the twins sweep.",
     bleed: "One of you fell and the ring went cold. Embers are scarce. Spend the revive like a blade.",
     hazard: "The floor itself took you. Watch the telegraphs. The dungeon always tells the truth first.",
   };

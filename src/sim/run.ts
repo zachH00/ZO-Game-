@@ -28,7 +28,7 @@ export function createRun(): RunState {
 
 export function winRoom(run: RunState): RunState {
   if (run.room >= run.roomsPerFloor) {
-    if (run.floor >= 3) {
+    if (run.floor >= 4) {
       return { ...run, scene: "victory", wins: run.wins + 1, boons: [] };
     }
     return { ...run, scene: "adapt", room: 0, floor: run.floor + 1 };

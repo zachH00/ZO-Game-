@@ -177,7 +177,7 @@ export class Renderer {
     const midX = (world.players.vex.x + world.players.bram.x) / 2;
     const midZ = (world.players.vex.y + world.players.bram.y) / 2;
     const sep = Math.hypot(world.players.vex.x - world.players.bram.x, world.players.vex.y - world.players.bram.y);
-    const boss = world.enemies.find((e) => e.kind === "kilnHeart" || e.kind === "ossuaryHeart" || e.kind === "sovereign");
+    const boss = world.enemies.find((e) => e.kind === "kilnHeart" || e.kind === "ossuaryHeart" || e.kind === "sovereign" || e.kind === "cinderWarden" || e.kind === "solis" || e.kind === "umbra");
     const lookX = boss ? (midX + boss.x) / 2 : midX;
     const lookZ = boss ? (midZ + boss.y) / 2 : midZ;
     this.frameCamera(lookX, lookZ, world.boss ? Math.max(sep, 420) : sep, camShake, dt, false, world.boss);
@@ -212,7 +212,7 @@ export class Renderer {
     this.hemi.groundColor.set(look.fill);
     this.hemi.intensity = biome === "ossuary" ? 1.36 : 1.32;
     this.sun.color.set(look.sunColor);
-    this.rim.color.set(biome === "kiln" ? 0xffc8a0 : biome === "ossuary" ? 0xb8f0ff : 0xd8c8ff);
+    this.rim.color.set(biome === "kiln" ? 0xffc8a0 : biome === "ossuary" ? 0xb8f0ff : biome === "spire" ? 0xf0c56a : 0xd8c8ff);
     this.renderer.setClearColor(look.fog, 1);
   }
 

@@ -483,6 +483,33 @@ button.ghost:hover,
   background: linear-gradient(90deg, #8a1c18, #ff5a3c 55%, #e8c27a);
 }
 
+.boss-bar.twins {
+  width: min(640px, 62vw);
+}
+
+.twin-tracks {
+  display: grid;
+  gap: 6px;
+}
+
+.twin-track {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  font-size: 12px;
+  color: #ffe7a3;
+}
+
+.twin-track.umbra span {
+  color: #b8f0ff;
+}
+
+.twin-track.umbra .boss-track > i {
+  background: linear-gradient(90deg, #2a2468, #7ad7ff 55%, #d8c8ff);
+}
+
 .boss-track .phase {
   position: absolute;
   top: -2px;

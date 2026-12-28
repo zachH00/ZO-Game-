@@ -4,7 +4,7 @@ import { GEO, clearGroup, glow, put, std } from "./kit";
 import { abyssTexture, aoOverlay, disposeMaps, medallionTexture, moteSprite, stoneTiles, wallStone, type SurfaceMaps } from "./textures";
 import { SANCTUARY_SPOTS } from "../sim/sanctuary";
 
-export type BiomeId = "sanctuary" | "kiln" | "ossuary" | "vault";
+export type BiomeId = "sanctuary" | "kiln" | "ossuary" | "vault" | "spire";
 
 export interface BiomeLook {
   id: BiomeId;
@@ -68,11 +68,24 @@ export const BIOMES: Record<BiomeId, BiomeLook> = {
     mote: "#e8c27a",
     abyss: "void",
   },
+  spire: {
+    id: "spire",
+    fog: 0x070814,
+    fogDensity: 0.00048,
+    ambient: 0x1a1838,
+    sun: 0xf0d8a0,
+    sunColor: 0xffe2a8,
+    fill: 0x3a2870,
+    accent: "#f0c56a",
+    mote: "#d8c8ff",
+    abyss: "void",
+  },
 };
 
 export function biomeForFloor(floor: number): BiomeId {
   if (floor === 2) return "ossuary";
-  if (floor >= 3) return "vault";
+  if (floor === 3) return "vault";
+  if (floor >= 4) return "spire";
   return "kiln";
 }
 
@@ -106,14 +119,18 @@ export class Worldscape {
         ? stoneTiles({ base: "#86b4b8", grout: "#4a7278", accent: "#4aa8bc", crack: "#5a848c", rune: "#d8f6ff", vein: "#9aeeff", seed: 23 })
         : biome === "vault"
           ? stoneTiles({ base: "#46364e", grout: "#241c2c", accent: "#e8c27a", crack: "#141018", rune: "#e8c27a", gold: "#f0d090", seed: 31 })
-          : stoneTiles({ base: "#7a5344", grout: "#3a241c", accent: "#c46a38", crack: "#2a1812", rune: "#ff9a4a", vein: "#ff8a42", seed: 7 });
+          : biome === "spire"
+            ? stoneTiles({ base: "#2a2448", grout: "#141028", accent: "#f0c56a", crack: "#0c0a18", rune: "#d8c8ff", gold: "#ffe2a8", vein: "#9ad8ff", seed: 47 })
+            : stoneTiles({ base: "#7a5344", grout: "#3a241c", accent: "#c46a38", crack: "#2a1812", rune: "#ff9a4a", vein: "#ff8a42", seed: 7 });
     const wallMaps = sanctuary
       ? wallStone("#4a3c38", "#ff7a3c", "#1c1412")
       : biome === "ossuary"
         ? wallStone("#c4e0e4", "#e8fbff", "#6aa0aa")
         : biome === "vault"
           ? wallStone("#2a2034", "#e8c27a", "#100c16")
-          : wallStone("#6a4030", "#ff7a3c", "#241410");
+          : biome === "spire"
+            ? wallStone("#1c1834", "#f0c56a", "#0a0814")
+            : wallStone("#6a4030", "#ff7a3c", "#241410");
     maps.push(floorMaps, wallMaps);
 
     const floorMat = std({
@@ -124,7 +141,7 @@ export class Worldscape {
       emissiveMap: floorMaps.emissiveMap,
       emissiveIntensity: biome === "ossuary" ? 0.22 : 0.34,
       roughness: 0.82,
-      metalness: biome === "vault" ? 0.22 : 0.08,
+      metalness: biome === "vault" || biome === "spire" ? 0.28 : 0.08,
     });
     const wallMat = std({
       map: wallMaps.map,
@@ -199,6 +216,7 @@ export class Worldscape {
     for (const p of pillars) this.addPillar(p, biome, wallMat, accentMat, look.accent);
     this.addRimProps(biome, look.accent, wallMat, iron);
     this.addVista(biome, look.accent, wallMat, iron, minZ, maxZ);
+    if (biome === "spire") this.addSpireObelisks();
     if (sanctuary) this.addSanctuary(wallMat, iron, look.accent);
 
     const moteMap = moteSprite(look.mote);
@@ -300,7 +318,7 @@ export class Worldscape {
   }
 
   private addVista(biome: BiomeId, accent: string, wallMat: THREE.Material, iron: THREE.Material, minZ: number, maxZ: number): void {
-    const sky = biome === "ossuary" ? "#0a2430" : biome === "vault" ? "#120c1c" : "#2a100c";
+    const sky = biome === "ossuary" ? "#0a2430" : biome === "vault" ? "#120c1c" : biome === "spire" ? "#070814" : "#2a100c";
     const backdrop = new THREE.Mesh(
       new THREE.PlaneGeometry(2200, 520),
       new THREE.MeshBasicMaterial({ color: sky, fog: true }),
@@ -336,6 +354,17 @@ export class Worldscape {
         const h = 140 + (i % 3) * 36;
         const spire = put(this.root, GEO.octa, glow("#7ad7ff", 1.35, 0.86), 40 + i * 145, h * 0.45, minZ - 64 - (i % 2) * 28, 14, h, 14, false);
         spire.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.1;
+      }
+    } else if (biome === "spire") {
+      for (let i = 0; i < 18; i++) {
+        const star = put(this.root, GEO.sphere, glow(i % 2 ? "#ffe2a8" : "#d8c8ff", 2.2, 0.9), 40 + i * 120, 210 + (i % 4) * 28, minZ - 120 - (i % 3) * 20, 2.2, 2.2, 2.2, false);
+        void star;
+      }
+      for (let i = 0; i < 7; i++) {
+        const h = 150 + (i % 3) * 34;
+        const obelisk = put(this.root, GEO.octa, glow(i % 2 ? "#f0c56a" : "#9ad8ff", 1.5, 0.82), 80 + i * 170, 70 + (i % 2) * 24, minZ - 80, 12, h, 12, false);
+        obelisk.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.08;
+        this.vortex.push(obelisk);
       }
     } else {
       for (let i = 0; i < 7; i++) {
@@ -387,6 +416,30 @@ export class Worldscape {
       put(group, GEO.octa, accentMat, 0, h + 12, 0, 6, 10, 6, false);
     }
     this.root.add(group);
+  }
+
+  private addSpireObelisks(): void {
+    const spots = [
+      [220, 160],
+      [1060, 170],
+      [240, 560],
+      [1040, 550],
+      [640, 140],
+    ];
+    for (let i = 0; i < spots.length; i++) {
+      const [x, z] = spots[i]!;
+      const group = new THREE.Group();
+      group.position.set(x!, 28 + (i % 2) * 10, z!);
+      const shaft = put(group, GEO.octa, glow(i % 2 ? "#f0c56a" : "#9ad8ff", 1.7, 0.84), 0, 36, 0, 10, 72, 10, false);
+      shaft.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.12;
+      put(group, GEO.octa, glow("#ffe2a8", 2.2), 0, 78, 0, 6, 10, 6, false);
+      this.root.add(group);
+      this.vortex.push(group);
+      const light = new THREE.PointLight(i % 2 ? 0xf0c56a : 0x9ad8ff, 18, 220, 2);
+      light.position.set(x!, 70, z!);
+      this.lights.add(light);
+      this.flicker.push(light);
+    }
   }
 
   private addRimProps(biome: BiomeId, accent: string, wallMat: THREE.Material, iron: THREE.Material): void {

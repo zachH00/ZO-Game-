@@ -166,6 +166,92 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     put(root, GEO.capsule, hide, -2.8, 7, 0, 1.7, 7.2, 1.7);
     put(root, GEO.capsule, hide, 2.8, 7, 0, 1.7, 7.2, 1.7);
     barY = 42;
+  } else if (kind === "ironPhalanx") {
+    const iron = std({ color: "#6d7380", metalness: 0.82, roughness: 0.28 });
+    const plate = std({ color: "#d5dbe4", metalness: 0.88, roughness: 0.2 });
+    const gold = std({ color: "#c9a15a", metalness: 0.8, roughness: 0.3 });
+    core = put(root, GEO.box, iron, 0, 20, 0, 10, 22, 8);
+    put(root, GEO.cyl8, iron, 0, 34, 0, 4.2, 8, 4.2);
+    put(root, GEO.box, gold, 0, 38.5, 0, 9, 1.4, 9);
+    eyes(root, "#ffe7a3", 34.4, 4.4, 1.6);
+    const shield = put(root, GEO.box, plate, 0, 18, 9.2, 16, 26, 2.2);
+    shield.rotation.x = -0.08;
+    put(root, GEO.box, gold, 0, 18, 10.5, 11, 2, 0.6);
+    extras.push(shield);
+    put(root, GEO.capsule, iron, -6.2, 8, 0, 2.6, 10, 2.6);
+    put(root, GEO.capsule, iron, 6.2, 8, 0, 2.6, 10, 2.6);
+    const spear = put(root, GEO.cyl, gold, 8.4, 18, 2, 0.7, 28, 0.7);
+    spear.rotation.z = 0.15;
+    barY = 52;
+  } else if (kind === "hexWeaver") {
+    const robe = std({ color: "#2a1848", roughness: 0.5, metalness: 0.25 });
+    const crystal = glow("#b48cff", 1.8, 0.9);
+    core = put(root, GEO.cone, robe, 0, 18, 0, 11, 26, 11);
+    put(root, GEO.sphere, robe, 0, 32, 0, 5.2, 5.4, 5.2);
+    put(root, GEO.octa, crystal, 0, 34, 0, 3.2, 5.4, 3.2, false);
+    eyes(root, "#f0d8ff", 28.4, 4.2, 1.5);
+    const ring = put(root, GEO.torus, glow("#d7b8ff", 2), 0, 18, 0, 12, 12, 12, false);
+    extras.push(ring);
+    put(root, GEO.octa, crystal, -9, 20, 2, 2.2, 6, 2.2, false);
+    put(root, GEO.octa, crystal, 9, 22, -1, 2.2, 7, 2.2, false);
+    barY = 48;
+  } else if (kind === "cinderMortar") {
+    const bronze = std({ color: "#8a5a32", metalness: 0.7, roughness: 0.38 });
+    const ember = glow("#ff7a3c", 2);
+    core = put(root, GEO.cyl, bronze, 0, 8, 0, 12, 10, 12);
+    put(root, GEO.cyl, bronze, 0, 16, 0, 9, 8, 9);
+    const bowl = put(root, GEO.cyl, ember, 0, 22, 0, 7, 4, 7, false);
+    extras.push(bowl);
+    put(root, GEO.sphere, ember, 0, 26, 0, 3.4, 3.4, 3.4, false);
+    put(root, GEO.box, bronze, -10, 6, 0, 4, 6, 8);
+    put(root, GEO.box, bronze, 10, 6, 0, 4, 6, 8);
+    barY = 40;
+  } else if (kind === "chainBinder") {
+    const shade = std({ color: "#1c1428", roughness: 0.55, metalness: 0.2 });
+    const lantern = glow("#c9a0ff", 2.1);
+    core = put(root, GEO.capsule, shade, 0, 22, 0, 4.2, 20, 3.6);
+    put(root, GEO.sphere, shade, 0, 36, 0, 3.6, 4, 3.6);
+    eyes(root, "#e8c8ff", 36.2, 3.4, 1.3);
+    const lamp = put(root, GEO.octa, lantern, 8, 16, 4, 3.4, 5.2, 3.4, false);
+    extras.push(lamp);
+    const chain = put(root, GEO.torus, lantern, 4, 18, 6, 6, 6, 6, false);
+    extras.push(chain);
+    put(root, GEO.capsule, shade, -3, 8, 0, 1.6, 8, 1.6);
+    put(root, GEO.capsule, shade, 3, 8, 0, 1.6, 8, 1.6);
+    barY = 50;
+  } else if (kind === "cinderWarden") {
+    const slag = std({ color: "#3a2218", metalness: 0.55, roughness: 0.42 });
+    const furnace = glow("#ff6a2a", 1.8);
+    core = put(root, GEO.box, slag, 0, 24, 0, 16, 26, 12);
+    put(root, GEO.sphere, furnace, 0, 26, 6.4, 4.2, 4.2, 2.2, false);
+    put(root, GEO.box, slag, 0, 42, 0, 10, 8, 9);
+    eyes(root, "#ffb070", 42.4, 5, 2);
+    const halberd = put(root, GEO.cyl, std({ color: "#c9a15a", metalness: 0.8, roughness: 0.28 }), 12, 24, 2, 1, 36, 1);
+    extras.push(halberd);
+    put(root, GEO.cone, furnace, 12, 44, 2, 3, 8, 3, false);
+    put(root, GEO.capsule, slag, -7, 8, 0, 3.4, 12, 3.4);
+    put(root, GEO.capsule, slag, 7, 8, 0, 3.4, 12, 3.4);
+    barY = 64;
+  } else if (kind === "solis") {
+    const gold = std({ color: "#e8c27a", metalness: 0.75, roughness: 0.28 });
+    const crimson = glow("#ff5a3c", 1.7);
+    core = put(root, GEO.capsule, gold, 0, 22, 0, 6, 18, 5);
+    put(root, GEO.sphere, gold, 0, 36, 0, 5, 5.2, 5);
+    eyes(root, "#fff1c8", 36.4, 4.6, 1.7);
+    const blade = put(root, GEO.crescent, crimson, 8, 20, 3, 8, 8, 8, false);
+    extras.push(blade);
+    put(root, GEO.torus, crimson, 0, 24, 0, 12, 12, 12, false);
+    barY = 54;
+  } else if (kind === "umbra") {
+    const violet = std({ color: "#2a2458", metalness: 0.45, roughness: 0.36 });
+    const cyan = glow("#7ad7ff", 1.8);
+    core = put(root, GEO.box, violet, 0, 22, 0, 12, 24, 9);
+    put(root, GEO.cyl8, violet, 0, 38, 0, 4.4, 7, 4.4);
+    eyes(root, "#d8f6ff", 38.2, 4.4, 1.6);
+    const ward = put(root, GEO.box, cyan, 0, 20, 8, 14, 20, 1.6, false);
+    extras.push(ward);
+    put(root, GEO.torus, glow("#b48cff", 1.8), 0, 24, 0, 13, 13, 13, false);
+    barY = 56;
   } else if (kind === "kilnHeart") {
     const rock = std({ color: "#1c1214", roughness: 0.7, metalness: 0.42 });
     const iron = std({ color: "#4a403c", roughness: 0.34, metalness: 0.86 });
@@ -246,12 +332,12 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
   const cone = telegraphCone();
   const { sprite, canvas } = makeHpSprite();
   sprite.position.y = barY;
-  const boss = kind === "kilnHeart" || kind === "ossuaryHeart" || kind === "sovereign";
+  const boss = kind === "kilnHeart" || kind === "ossuaryHeart" || kind === "sovereign" || kind === "cinderWarden" || kind === "solis" || kind === "umbra";
   sprite.visible = !boss;
   root.add(mark, telegraph, cone, sprite);
   const shadow = put(root, GEO.circle, new THREE.MeshBasicMaterial({ color: "#000", transparent: true, opacity: 0.35 }), 0, 0.35, 0, 14, 8, 1, false);
   shadow.rotation.x = -Math.PI / 2;
-  const scale = kind === "sovereign" ? 2.25 : boss ? 2.05 : 2.08;
+  const scale = kind === "sovereign" || kind === "cinderWarden" ? 2.25 : kind === "solis" || kind === "umbra" ? 2.45 : boss ? 2.05 : kind === "ironPhalanx" || kind === "chainBinder" ? 2.2 : 2.08;
   root.scale.setScalar(scale);
   root.userData.baseScale = scale;
   paintHp(canvas, 1, false);
@@ -288,7 +374,7 @@ export function updateFoe(rig: FoeRig, e: Enemy, time: number, split: boolean): 
   rig.root.position.y = Math.sin(time * 3 + e.id) * 0.2 + (rig.hitFlash > 0 ? 1.4 : 0);
   rig.mark.visible = e.marked;
   rig.mark.rotation.z = time * 2;
-  rig.mark.position.y = e.kind === "sovereign" || e.kind === "kilnHeart" || e.kind === "ossuaryHeart" ? 8 : 4;
+  rig.mark.position.y = e.kind === "sovereign" || e.kind === "kilnHeart" || e.kind === "ossuaryHeart" || e.kind === "cinderWarden" || e.kind === "solis" || e.kind === "umbra" ? 8 : 4;
   rig.telegraph.visible = e.telegraph > 0;
   rig.telegraphCone.visible = e.telegraph > 0;
   const tScale = e.radius + 18 + (e.telegraph > 0 ? (1 - Math.min(1, e.telegraph)) * 10 : 0);
@@ -340,5 +426,20 @@ export function updateFoe(rig: FoeRig, e: Enemy, time: number, split: boolean): 
     if (rig.extras[1]) rig.extras[1].rotation.y = -time * 1.6;
   } else if (e.kind === "shieldedRusher" && rig.extras[0]) {
     rig.extras[0].position.z = 7.6 + Math.sin(time * 6) * 0.25;
+  } else if (e.kind === "ironPhalanx" && rig.extras[0]) {
+    rig.extras[0].visible = e.shielded;
+    rig.extras[0].position.z = 9.2 + Math.sin(time * 5) * 0.2;
+  } else if (e.kind === "hexWeaver") {
+    rig.root.position.y = 8 + Math.sin(time * 2.4 + e.id) * 2.2;
+    if (rig.extras[0]) rig.extras[0].rotation.z = time * 1.6;
+  } else if (e.kind === "cinderMortar" && rig.extras[0]) {
+    rig.extras[0].position.y = 22 + Math.sin(time * 6) * 0.4;
+  } else if (e.kind === "chainBinder") {
+    rig.root.position.y = 6 + Math.sin(time * 2.1 + e.id) * 1.8;
+    if (rig.extras[1]) rig.extras[1].rotation.y = time * 2.2;
+  } else if (e.kind === "cinderWarden" && rig.core) {
+    rig.core.scale.setScalar(e.shielded ? 1 : 1.08);
+  } else if (e.kind === "solis" && rig.extras[0]) {
+    rig.extras[0].rotation.z = time * 2.4;
   }
 }
