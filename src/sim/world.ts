@@ -10,6 +10,20 @@ import { createPuzzle, nearPoint, puzzleKindForFloor, type PuzzleState } from ".
 import { applyTetherBeam, distToSegment } from "./tether";
 import type { CharId, Enemy, EnemyKind, Player, SoulFlask, Vec2 } from "./types";
 import { WEAPONS, type WeaponId } from "./weapons";
+import {
+  addXp,
+  applyUpgrade,
+  dashCdMul,
+  difficultyMul,
+  freshProgress,
+  gearDamageMul,
+  gunGear,
+  swordGear,
+  xpForKill,
+  type ProgressState,
+  type UpgradeChoice,
+  type XpOrb,
+} from "./progress";
 
 export interface Projectile {
   x: number;
@@ -21,7 +35,7 @@ export interface Projectile {
   life: number;
   from: "enemy" | "vex" | "parry";
   hostile: boolean;
-  kind?: "bolt" | "chakram" | "spectral" | "mortar";
+  kind?: "bolt" | "chakram" | "spectral" | "mortar" | "bullet";
   returning?: boolean;
   pierce?: boolean;
   hitIds?: number[];
@@ -81,7 +95,7 @@ export interface Anchor {
 }
 
 export interface CombatEvent {
-  type: "hit" | "mark" | "shatter" | "dash" | "beam" | "parry" | "flask" | "hurt" | "boom" | "down" | "cue" | "phase";
+  type: "hit" | "mark" | "shatter" | "dash" | "beam" | "parry" | "flask" | "hurt" | "boom" | "down" | "cue" | "phase" | "xp" | "level";
   cue?: string;
   weight?: number;
   dirX?: number;
@@ -131,6 +145,9 @@ export class CombatWorld {
   weapons: Record<CharId, WeaponId> = { vex: "twinblades", bram: "aegis" };
   evolved: Record<CharId, string | null> = { vex: null, bram: null };
   zones: WeaponZone[] = [];
+  progress: ProgressState = freshProgress();
+  xpOrbs: XpOrb[] = [];
+  private xpDropped = new Set<number>();
   private vexDashWeapon: WeaponId | null = null;
   private comboLock = 0;
   private winding = new Set<number>();
@@ -167,6 +184,8 @@ export class CombatWorld {
     this.chainBind = null;
     this.twinSweep = 0;
     this.zones = [];
+    this.xpOrbs = [];
+    this.xpDropped.clear();
     this.vexDashWeapon = null;
     this.winding.clear();
     this.roomStats = { rangedAttacks: 0, meleeAttacks: 0, clumpSeconds: 0, splitSeconds: 0, tetherUses: 0 };
@@ -244,7 +263,7 @@ export class CombatWorld {
         this.spawn("solis", 520, 230, 340, 28);
         this.spawn("umbra", 760, 230, 340, 28);
       } else this.spawn("sovereign", 640, 230, 520, 34);
-      const extras = floor >= 4 ? 0 : floor >= 3 ? 2 : 3;
+      const extras = (floor >= 4 ? 0 : floor >= 3 ? 2 : 3) + difficultyMul(floor, room, this.progress.level).count;
       for (let i = 0; i < extras; i++) this.spawn(bias[i % bias.length] ?? "ashWretch", 280 + i * 280, 500, 36 + floor * 6);
       return;
     }
@@ -262,12 +281,13 @@ export class CombatWorld {
           : floor >= 2
             ? ["cinderMortar", "ashWretch", "kilnSpitter", bias[0] ?? "ashWretch"]
             : [bias[0] ?? "ashWretch", "ashWretch", bias[1] ?? "kilnSpitter"];
-    const count = 4 + room + floor;
+    const scale = difficultyMul(floor, room, this.progress.level);
+    const count = 4 + room + floor + scale.count;
     for (let i = 0; i < count; i++) {
       const kind = roster[i % roster.length]!;
       const x = 220 + ((i * 173) % 840);
       const y = 180 + ((i * 97) % 380);
-      this.spawn(kind, x, y, 28 + floor * 8 + room * 3);
+      this.spawn(kind, x, y, (28 + floor * 8 + room * 3) * scale.hp);
     }
   }
 
@@ -280,7 +300,7 @@ export class CombatWorld {
           : kind === "ironPhalanx"
             ? 20
             : 16;
-    const scaledHp = hp * (this.eliteKind(kind) ? this.forge.eliteHp : 1);
+    const scaledHp = hp * (this.eliteKind(kind) ? this.forge.eliteHp : 1) * (this.bossKind(kind) ? difficultyMul(this.floor, this.room, this.progress.level).hp : 1);
     const e = createEnemy({ id: this.nextId++, x, y, hp: scaledHp, kind, radius: radius ?? bossRadius });
     if (kind === "shieldedRusher" || kind === "ironPhalanx" || kind === "cinderWarden") e.shielded = true;
     if (kind === "sovereign" || kind === "kilnHeart" || kind === "ossuaryHeart" || kind === "solis" || kind === "umbra" || kind === "cinderWarden") e.phase = 1;
@@ -460,7 +480,9 @@ export class CombatWorld {
       const binder = this.enemies.find((e) => e.id === this.chainBind?.enemyId);
       if (!binder || binder.hp <= 0 || this.chainBind.life <= 0) this.chainBind = null;
     }
+    this.harvestKills();
     this.enemies = this.enemies.filter((e) => e.hp > 0);
+    this.tickXp(dt);
     if (this.puzzle) {
       if (this.puzzle.solved && !this.cleared) this.rewardPuzzle();
     } else if (this.enemies.length === 0 && !this.cleared) {
@@ -531,7 +553,7 @@ export class CombatWorld {
       p.vx = dir.x * dashSpeed;
       p.vy = dir.y * dashSpeed;
       p.dashTimer = id === "vex" ? 0.13 : 0.16;
-      p.dashCd = (id === "vex" ? (this.boons.has("vex-dash") ? 0.48 : 0.68) : 0.82) * this.forge.dashCdMul;
+      p.dashCd = (id === "vex" ? (this.boons.has("vex-dash") ? 0.48 : 0.68) : 0.82) * this.forge.dashCdMul * dashCdMul(this.progress);
       p.iframe = id === "vex" ? 0.18 : 0.12;
       if (id === "bram") p.parryWindow = 0.18 + this.forge.parryBonus;
       this.events.push({ type: "dash", cue: "ability.dash" });
@@ -576,11 +598,41 @@ export class CombatWorld {
       return;
     }
 
-    const reach = weapon.range + (weapon.id === "glaive" && this.boons.has("weapon-glaive") ? 14 : 0);
+    if (weapon.id === "rifle") {
+      this.roomStats.rangedAttacks += 1;
+      const gun = gunGear(this.progress.gunTier);
+      const pellets = this.progress.gunTier >= 4 ? 3 : 1;
+      for (let i = 0; i < pellets; i++) {
+        const spread = pellets === 1 ? 0 : (i - 1) * 0.12;
+        this.projectiles.push({
+          x: p.x + Math.cos(p.facing) * 22,
+          y: p.y + Math.sin(p.facing) * 22,
+          vx: Math.cos(p.facing + spread) * 520,
+          vy: Math.sin(p.facing + spread) * 520,
+          r: 5 + this.progress.gunTier,
+          damage: 11 * this.hitMul() * gearDamageMul(this.progress, "bram"),
+          life: gun.reach / 520,
+          from: "vex",
+          hostile: false,
+          kind: "bullet",
+          pierce: this.progress.gunTier >= 3,
+          hitIds: [],
+        });
+      }
+      this.burst(p.x + Math.cos(p.facing) * 26, p.y + Math.sin(p.facing) * 26, "#ffe7a3", 8);
+      this.punch("heavy", Math.cos(p.facing), Math.sin(p.facing));
+      this.events.push({ type: "hit", cue: "weapon.rifle", weight: 0.9, dirX: Math.cos(p.facing), dirY: Math.sin(p.facing) });
+      this.afterAttack(id, weapon.id);
+      return;
+    }
+
+    const gearReach = weapon.id === "sword" ? swordGear(this.progress.swordTier).reach : weapon.range;
+    const reach = gearReach + (weapon.id === "glaive" && this.boons.has("weapon-glaive") ? 14 : 0);
     let hit = false;
     for (const e of this.enemies) {
       if (!this.inArc(p, e, reach, weapon.arc)) continue;
-      const dmg = (id === "vex" && this.boons.has("vex-edge") ? weapon.damage + 3 : weapon.damage) * this.hitMul();
+      const geared = weapon.id === "sword" ? swordGear(this.progress.swordTier).damage : weapon.damage;
+      const dmg = (id === "vex" && this.boons.has("vex-edge") ? geared + 3 : geared) * this.hitMul() * (weapon.id === "sword" ? 1 + this.progress.powerRank * 0.18 : 1);
       this.damageEnemy(e, dmg, p);
       if (id === "vex") {
         applyMark(e, this.boons.has("vex-mark") ? 5.5 : 3.8);
@@ -619,15 +671,16 @@ export class CombatWorld {
       this.zones.push({ x: p.x + Math.cos(p.facing) * 28, y: p.y + Math.sin(p.facing) * 28, r: 42, life: 1.6, kind: "chill" });
     }
     this.burst(p.x + Math.cos(p.facing) * 28, p.y + Math.sin(p.facing) * 28, id === "vex" ? "#6cf0ff" : "#f0b35a", hit ? 10 : 5);
-    const heavy = weapon.id === "greathammer" && hit;
+    const heavy = (weapon.id === "greathammer" || weapon.id === "sword") && hit;
     this.events.push({
       type: "hit",
-      cue: weaponCue(weapon.id),
+      cue: weapon.id === "sword" ? "weapon.sword" : weaponCue(weapon.id),
       weight: heavy ? 1 : 0.4,
       dirX: Math.cos(p.facing),
       dirY: Math.sin(p.facing),
     });
     if (heavy) this.punch("heavy", Math.cos(p.facing), Math.sin(p.facing));
+    else if (hit) this.punch("light", Math.cos(p.facing), Math.sin(p.facing));
     this.afterAttack(id, weapon.id);
     if (id === "vex") this.tryBulwark();
   }
@@ -635,7 +688,7 @@ export class CombatWorld {
   private ability(id: CharId): void {
     const p = this.players[id];
     if (id === "vex") {
-      p.abilityCd = this.boons.has("vex-anchor") ? 3.2 : 4.4;
+      p.abilityCd = this.weapons.vex === "sword" ? 2.8 : this.boons.has("vex-anchor") ? 3.2 : 4.4;
       const reach = 150;
       this.anchor = {
         x: clamp(p.x + Math.cos(p.facing) * reach, ARENA.minX, ARENA.maxX),
@@ -645,15 +698,65 @@ export class CombatWorld {
       this.burst(this.anchor.x, this.anchor.y, "#6cf0ff", 14);
       this.vexSpecial(p);
       this.statusPayoff(p);
+    } else if (this.weapons.bram === "rifle") {
+      this.gunBlast(p);
     } else {
       this.shatter(p);
       this.statusPayoff(p);
     }
   }
 
+  private gunBlast(p: Player): void {
+    p.abilityCd = 3.1;
+    const gun = gunGear(this.progress.gunTier);
+    for (const spread of [-0.42, -0.21, 0, 0.21, 0.42]) {
+      this.projectiles.push({
+        x: p.x,
+        y: p.y,
+        vx: Math.cos(p.facing + spread) * 460,
+        vy: Math.sin(p.facing + spread) * 460,
+        r: 7,
+        damage: gun.damage * 0.85 * this.hitMul(),
+        life: 0.42,
+        from: "vex",
+        hostile: false,
+        kind: "bullet",
+        pierce: true,
+        hitIds: [],
+      });
+    }
+    for (const e of this.enemies) {
+      if (this.inArc(p, e, 92, 0.85)) {
+        this.damageEnemy(e, gun.damage * 0.7 * this.hitMul(), p);
+        const n = norm(e.x - p.x, e.y - p.y);
+        e.x = clamp(e.x + n.x * 46, ARENA.minX, ARENA.maxX);
+        e.y = clamp(e.y + n.y * 46, ARENA.minY, ARENA.maxY);
+      }
+    }
+    this.float(p.x, p.y - 24, "BLAST", "#ffe7a3");
+    this.burst(p.x + Math.cos(p.facing) * 36, p.y + Math.sin(p.facing) * 36, "#ffb15a", 22);
+    this.punch("shatter", Math.cos(p.facing), Math.sin(p.facing));
+    this.events.push({ type: "shatter", cue: "ability.blast", weight: 1, dirX: Math.cos(p.facing), dirY: Math.sin(p.facing) });
+  }
+
   private vexSpecial(p: Player): void {
     const weapon = this.weapons.vex;
-    if (weapon === "twinblades") {
+    if (weapon === "sword") {
+      const sword = swordGear(this.progress.swordTier);
+      for (const e of this.enemies) {
+        if (this.inArc(p, e, sword.reach + 28, 1.55) || dist(p, e) < 70) {
+          this.damageEnemy(e, sword.damage * 1.7 * this.hitMul(), p);
+          applyMark(e, 3.4);
+          const n = norm(e.x - p.x, e.y - p.y);
+          e.x = clamp(e.x + n.x * 52, ARENA.minX, ARENA.maxX);
+          e.y = clamp(e.y + n.y * 52, ARENA.minY, ARENA.maxY);
+        }
+      }
+      this.float(p.x, p.y - 24, "CLEAVE", "#9af7ff");
+      this.burst(p.x + Math.cos(p.facing) * 34, p.y + Math.sin(p.facing) * 34, "#9af7ff", 22);
+      this.punch("shatter", Math.cos(p.facing), Math.sin(p.facing));
+      this.events.push({ type: "shatter", cue: "ability.cleave", weight: 1 });
+    } else if (weapon === "twinblades") {
       for (const e of this.enemies) {
         if (dist(p, e) < 72 + e.radius) {
           this.damageEnemy(e, 16 * this.hitMul(), p);
@@ -844,6 +947,10 @@ export class CombatWorld {
     this.burst(e.x, e.y, "#ffd7a1", 5);
     if (e.kind === "sovereign") this.updateSovereignPhase(e);
     if (e.kind === "solis" || e.kind === "umbra") this.updateTwinPhase();
+    const n = norm(e.x - from.x, e.y - from.y);
+    const knock = this.bossKind(e.kind) ? 8 : 22;
+    e.x = clamp(e.x + n.x * knock, ARENA.minX, ARENA.maxX);
+    e.y = clamp(e.y + n.y * knock, ARENA.minY, ARENA.maxY);
   }
 
   private updateSovereignPhase(e: Enemy): void {
@@ -1033,9 +1140,10 @@ export class CombatWorld {
         }
       }
 
-      if (this.forge.foeSpeed !== 1) {
-        e.x = originX + (e.x - originX) * this.forge.foeSpeed;
-        e.y = originY + (e.y - originY) * this.forge.foeSpeed;
+      const pace = this.forge.foeSpeed * difficultyMul(this.floor, this.room, this.progress.level).speed;
+      if (pace !== 1) {
+        e.x = originX + (e.x - originX) * pace;
+        e.y = originY + (e.y - originY) * pace;
       }
       e.x = clamp(e.x, ARENA.minX, ARENA.maxX);
       e.y = clamp(e.y, ARENA.minY, ARENA.maxY);
@@ -1379,7 +1487,7 @@ export class CombatWorld {
         for (const e of this.enemies) {
           if (pr.hitIds?.includes(e.id)) continue;
           if (dist(pr, e) < pr.r + e.radius) {
-            this.damageEnemy(e, pr.damage, this.players.vex);
+            this.damageEnemy(e, pr.damage, pr.kind === "bullet" ? this.players.bram : this.players.vex);
             if (pr.from === "vex") applyMark(e, 3.2);
             if (pr.split && !pr.splitDone) {
               pr.splitDone = true;
@@ -1892,6 +2000,70 @@ export class CombatWorld {
     for (const p of [vex, bram]) {
       if (p.state === "alive") this.hurtPlayer(p, 16, "solis");
     }
+  }
+
+  chooseUpgrade(id: UpgradeChoice["id"]): void {
+    if (this.progress.pending <= 0) return;
+    this.progress = applyUpgrade(this.progress, id);
+    if (id === "vitality") {
+      for (const hero of [this.players.vex, this.players.bram]) {
+        hero.maxHp += 24;
+        hero.hp = Math.min(hero.maxHp, hero.hp + 24);
+      }
+    }
+    if (id === "sword") this.weapons.vex = "sword";
+    if (id === "gun") this.weapons.bram = "rifle";
+    this.events.push({ type: "level", cue: "ui.levelup" });
+    this.float(this.players.vex.x, this.players.vex.y - 30, "LEVEL UP", "#ffe7a3");
+  }
+
+  grantRoomXp(amount: number): void {
+    const before = this.progress.level;
+    this.progress = addXp(this.progress, amount);
+    if (this.progress.level > before) this.events.push({ type: "level", cue: "ui.levelup" });
+  }
+
+  private harvestKills(): void {
+    for (const e of this.enemies) {
+      if (e.hp > 0 || this.xpDropped.has(e.id)) continue;
+      this.xpDropped.add(e.id);
+      const value = xpForKill(e.kind, this.bossKind(e.kind));
+      this.xpOrbs.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 40, vy: (Math.random() - 0.5) * 40, value, life: 8 });
+      this.burst(e.x, e.y, "#7dffb0", 10);
+    }
+  }
+
+  private tickXp(dt: number): void {
+    for (const orb of this.xpOrbs) {
+      orb.life -= dt;
+      const target = [this.players.vex, this.players.bram]
+        .filter((p) => p.state === "alive")
+        .sort((a, b) => dist(orb, a) - dist(orb, b))[0];
+      if (target) {
+        const d = dist(orb, target);
+        if (d < 120) {
+          const n = norm(target.x - orb.x, target.y - orb.y);
+          orb.vx += n.x * 420 * dt;
+          orb.vy += n.y * 420 * dt;
+        }
+        if (d < 22) {
+          const before = this.progress.level;
+          this.progress = addXp(this.progress, orb.value);
+          orb.life = 0;
+          this.events.push({ type: "xp", cue: "ui.xp" });
+          this.float(target.x, target.y - 18, `+${orb.value} XP`, "#7dffb0");
+          if (this.progress.level > before) {
+            this.events.push({ type: "level", cue: "ui.levelup" });
+            this.float(target.x, target.y - 36, `LV ${this.progress.level}`, "#ffe7a3");
+          }
+        }
+      }
+      orb.x += orb.vx * dt;
+      orb.y += orb.vy * dt;
+      orb.vx *= 0.92;
+      orb.vy *= 0.92;
+    }
+    this.xpOrbs = this.xpOrbs.filter((orb) => orb.life > 0);
   }
 
   burst(x: number, y: number, color: string, n: number): void {

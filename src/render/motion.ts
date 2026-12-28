@@ -35,9 +35,9 @@ export interface HeroPose {
 
 export function swingDuration(weapon: string): number {
   if (weapon === "greathammer") return 0.46;
-  if (weapon === "glaive") return 0.34;
+  if (weapon === "glaive" || weapon === "sword") return 0.34;
   if (weapon === "halberd") return 0.32;
-  if (weapon === "chakrams") return 0.3;
+  if (weapon === "chakrams" || weapon === "rifle") return 0.3;
   if (weapon === "aegis") return 0.22;
   return 0.24;
 }

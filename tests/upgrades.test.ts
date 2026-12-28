@@ -239,7 +239,7 @@ describe("animation states", () => {
 
 describe("audio and combat juice", () => {
   it("names a distinct cue for every weapon, foe, and system hit", () => {
-    for (const weapon of ["twinblades", "glaive", "chakrams", "aegis", "greathammer", "halberd"]) {
+    for (const weapon of ["twinblades", "glaive", "chakrams", "sword", "aegis", "greathammer", "halberd", "rifle"]) {
       expect(RECIPES[`weapon.${weapon}`]).toBeTruthy();
     }
     for (const kind of ["ironPhalanx", "hexWeaver", "cinderMortar", "chainBinder", "ashWretch", "kilnHeart", "ossuaryHeart", "sovereign", "cinderWarden", "solis", "umbra"]) {

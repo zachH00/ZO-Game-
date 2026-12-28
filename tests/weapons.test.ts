@@ -30,8 +30,8 @@ describe("weapon catalog", () => {
   it("defines three fighting styles for each hero", () => {
     const vex = Object.values(WEAPONS).filter((w) => w.owner === "vex");
     const bram = Object.values(WEAPONS).filter((w) => w.owner === "bram");
-    expect(vex.map((w) => w.id).sort()).toEqual(["chakrams", "glaive", "twinblades"]);
-    expect(bram.map((w) => w.id).sort()).toEqual(["aegis", "greathammer", "halberd"]);
+    expect(vex.map((w) => w.id).sort()).toEqual(["chakrams", "glaive", "sword", "twinblades"]);
+    expect(bram.map((w) => w.id).sort()).toEqual(["aegis", "greathammer", "halberd", "rifle"]);
     for (const weapon of Object.values(WEAPONS)) {
       expect(weapon.name.length).toBeGreaterThan(3);
       expect(weapon.style.length).toBeGreaterThan(8);
@@ -53,7 +53,7 @@ describe("weapon catalog", () => {
 
 describe("distinct weapon attacks", () => {
   it("gives each weapon its own reach, damage, and recovery", () => {
-    const ids: WeaponId[] = ["twinblades", "glaive", "chakrams", "aegis", "greathammer", "halberd"];
+    const ids: WeaponId[] = ["twinblades", "glaive", "chakrams", "sword", "aegis", "greathammer", "halberd", "rifle"];
     const samples = ids.map((id) => {
       const world = arena();
       const owner = WEAPONS[id].owner;

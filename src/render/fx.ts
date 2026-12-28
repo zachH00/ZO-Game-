@@ -29,6 +29,8 @@ export class CombatFx {
   private puzzleKey = "";
   private chainLine: THREE.Mesh;
   private twinLine: THREE.Mesh;
+  private xpOrbs: THREE.Mesh[] = [];
+  private projMatBullet = glow("#ffe7a3", 2.6);
 
   constructor() {
     this.beam = new THREE.Mesh(GEO.cyl, glow("#d7b8ff", 2.6, 0.85));
@@ -105,7 +107,7 @@ export class CombatFx {
       m.visible = true;
       m.position.set(p.x, 12, p.y);
       m.scale.setScalar(p.r);
-      m.material = p.kind === "chakram" ? this.projMatChakram : p.hostile ? this.projMatHostile : p.from === "parry" ? this.projMatParry : this.projMatVex;
+      m.material = p.kind === "bullet" ? this.projMatBullet : p.kind === "chakram" ? this.projMatChakram : p.hostile ? this.projMatHostile : p.from === "parry" ? this.projMatParry : this.projMatVex;
       if (p.kind === "chakram") m.rotation.z = time * 10;
     });
     for (let i = world.projectiles.length; i < this.projectiles.length; i++) this.projectiles[i]!.visible = false;
@@ -126,6 +128,19 @@ export class CombatFx {
       mat.color.set(h.telegraph > 0 ? "#ff5a3c" : "#ffb15a");
     });
     for (let i = world.hazards.length; i < this.hazards.length; i++) this.hazards[i]!.visible = false;
+
+    this.syncList(this.xpOrbs, world.xpOrbs.length, () => {
+      const m = new THREE.Mesh(GEO.sphere, glow("#7dffb0", 2.4, 0.92));
+      this.root.add(m);
+      return m;
+    });
+    world.xpOrbs.forEach((orb, i) => {
+      const m = this.xpOrbs[i]!;
+      m.visible = true;
+      m.position.set(orb.x, 10 + Math.sin(time * 6 + i) * 2, orb.y);
+      m.scale.setScalar(4.2);
+    });
+    for (let i = world.xpOrbs.length; i < this.xpOrbs.length; i++) this.xpOrbs[i]!.visible = false;
 
     const parts = world.particles;
     for (let i = 0; i < this.particlePool.length; i++) {

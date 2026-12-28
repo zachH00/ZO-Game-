@@ -6,14 +6,14 @@ import { applySnapshot, buildSnapshot, makeRoomCode, normalizeRoomCode, partnerD
 import { NetSession } from "./net/session";
 import { Renderer } from "./render/renderer";
 import { thinkPartner } from "./sim/ai";
-import { buildSheet } from "./sim/build";
 import { adaptFloor, createDuoStats, type FloorAdapt } from "./sim/director";
 import { puzzleObjective } from "./sim/puzzles";
 import type { CharId } from "./sim/types";
-import { WEAPONS, weaponsFor, type WeaponId } from "./sim/weapons";
+import { gunGear, levelChoices, swordGear, xpToNext, type UpgradeChoice } from "./sim/progress";
+import { WEAPONS, type WeaponId } from "./sim/weapons";
 import { CombatWorld } from "./sim/world";
 
-type Scene = "title" | "select" | "sanctuary" | "combat" | "draft" | "adapt" | "story" | "victory";
+type Scene = "title" | "select" | "sanctuary" | "combat" | "draft" | "level" | "adapt" | "story" | "victory";
 type Mode = "solo" | "coop" | "online";
 
 const VEX_EMBLEM = `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4 L34 16 L32 28 L24 44 L16 28 L14 16 Z" fill="#12343c" stroke="#6cf0ff" stroke-width="2"/><path d="M18 20 H22 M26 20 H30" stroke="#9af7ff" stroke-width="2.4" stroke-linecap="round"/><path d="M10 30 C16 22 20 34 24 26 C28 34 32 22 38 30" fill="none" stroke="#b48cff" stroke-width="2"/></svg>`;
@@ -67,12 +67,11 @@ export class Game {
   private fpsClock = 0;
   overlay: HTMLElement;
   hud: HTMLElement;
-  private loadout: Record<CharId, WeaponId> = { vex: "twinblades", bram: "aegis" };
-  private padArmory = false;
+  private loadout: Record<CharId, WeaponId> = { vex: "sword", bram: "rifle" };
+  private upgradePicks: UpgradeChoice[] = [];
   private buildOpen = false;
   private puzzleChimed = false;
   private meta: MetaState = loadMeta(localStorage);
-  private runHeat = 0;
   private forgeOpen = false;
   private onlineOpen = false;
   private onlineTab: "room" | "sdp" = "room";
@@ -105,7 +104,10 @@ export class Game {
     );
     const unlock = () => this.sfx.unlock();
     window.addEventListener("pointerdown", unlock);
+    window.addEventListener("mousedown", unlock);
+    window.addEventListener("click", unlock);
     window.addEventListener("keydown", unlock);
+    window.addEventListener("touchstart", unlock);
     this.renderMenus();
     requestAnimationFrame((t) => this.frame(t));
     (window as unknown as { __ZO_GAME__: Game }).__ZO_GAME__ = this;
@@ -392,7 +394,6 @@ export class Game {
     this.mode = "coop";
     this.onlineRole = "off";
     this.meta = toggleTrial(toggleTrial({ ...freshMeta(), trials: [] }, "swiftFoes"), "bossFrenzy");
-    this.runHeat = trialHeat(this.meta);
     this.floor = 1;
     this.room = 1;
     this.world = new CombatWorld();
@@ -435,40 +436,6 @@ export class Game {
     if (this.scene === "sanctuary") this.renderMenus();
   }
 
-  private stepArmory(): void {
-    const cycle = (owner: CharId, dir: number) => {
-      const list = weaponsFor(owner);
-      const i = list.indexOf(this.loadout[owner]);
-      this.chooseWeapon(owner, list[(i + dir + list.length) % list.length]!);
-    };
-    if (this.input.consume("Digit1")) this.chooseWeapon("vex", "twinblades");
-    if (this.input.consume("Digit2")) this.chooseWeapon("vex", "glaive");
-    if (this.input.consume("Digit3")) this.chooseWeapon("vex", "chakrams");
-    if (this.input.consume("Digit8")) this.chooseWeapon("bram", "aegis");
-    if (this.input.consume("Digit9")) this.chooseWeapon("bram", "greathammer");
-    if (this.input.consume("Digit0")) this.chooseWeapon("bram", "halberd");
-    if (this.input.consume("KeyQ")) cycle("vex", 1);
-    if (this.input.consume("KeyE")) cycle("bram", 1);
-    const pad = this.input.pollPads()[0];
-    if (pad?.buttons[4]?.pressed && !this.padArmory) cycle("vex", 1);
-    if (pad?.buttons[5]?.pressed && !this.padArmory) cycle("bram", 1);
-    this.padArmory = !!(pad?.buttons[4]?.pressed || pad?.buttons[5]?.pressed);
-  }
-
-  private armoryPanel(owner: CharId): string {
-    const weapon = WEAPONS[this.loadout[owner]];
-    return `<div class="armory-card ${owner}">
-      <p class="kicker">${owner === "vex" ? "Vex Armory" : "Bram Armory"}</p>
-      <strong>${weapon.name}</strong>
-      <span>${weapon.style}</span>
-      <em>${weapon.dash}</em>
-      <em>${owner === "bram" ? weapon.guard : weapon.special}</em>
-      <div class="row">${weaponsFor(owner)
-        .map((id) => `<button class="choice ${this.loadout[owner] === id ? "selected" : ""}" data-weapon="${id}">${WEAPONS[id].name}</button>`)
-        .join("")}</div>
-    </div>`;
-  }
-
   startSolo(as: CharId): void {
     this.mode = "solo";
     this.p1Char = as;
@@ -496,8 +463,8 @@ export class Game {
     this.floor = 1;
     this.room = 1;
     this.world = new CombatWorld();
+    this.loadout = { vex: "sword", bram: "rifle" };
     this.world.applyForge(forgeMods(this.meta));
-    this.runHeat = this.world.forge.heat;
     this.world.flask.charges = this.world.flask.maxCharges;
     this.world.revive.soulEmbers = 3;
     this.world.stats = createDuoStats();
@@ -512,6 +479,8 @@ export class Game {
     this.buildOpen = false;
     this.world.equipWeapon("vex", this.loadout.vex);
     this.world.equipWeapon("bram", this.loadout.bram);
+    this.renderer.hubWeapons = { ...this.loadout };
+    this.renderer.hubTiers = { vex: this.world.progress.swordTier, bram: this.world.progress.gunTier };
     this.scene = "combat";
     this.sfx.play("ui.room");
     this.renderMenus();
@@ -528,31 +497,25 @@ export class Game {
       this.fpsClock = 0;
     }
 
+    this.sfx.resumeIfNeeded();
     if (this.input.consume("KeyM")) this.sfx.toggle();
     if (this.input.consume("KeyH")) this.showHints = !this.showHints;
     this.sfx.setBed(this.scene, this.floor, this.world.boss);
-    if (this.scene === "sanctuary" && this.input.consume("KeyU")) {
-      this.forgeOpen = !this.forgeOpen;
-      this.onlineOpen = false;
-      this.sfx.ui();
-      this.renderMenus();
-    }
+    if (this.scene === "combat" && this.world.progress.pending > 0) this.openLevelUp();
     if (this.scene === "sanctuary" && (this.forgeOpen || this.onlineOpen) && this.input.consume("Escape")) {
       this.forgeOpen = false;
       this.onlineOpen = false;
       this.renderMenus();
     }
     if (this.scene === "combat" && (this.input.consume("Escape") || this.input.consume("KeyB"))) {
-      this.buildOpen = !this.buildOpen;
-      this.sfx.ui();
+      this.buildOpen = false;
     }
     if (this.scene === "combat" && this.mode === "solo" && this.input.consume("Tab")) {
       this.controlled = this.controlled === "vex" ? "bram" : "vex";
       this.sfx.ui();
     }
 
-    if (this.scene === "sanctuary" && !this.forgeOpen && !this.onlineOpen) this.stepArmory();
-    if (this.scene === "combat" && !this.buildOpen) {
+    if (this.scene === "combat" && !this.buildOpen && this.world.progress.pending <= 0) {
       if (this.onlineRole === "guest") this.sendGuestInput();
       else this.stepCombat(dt);
     }
@@ -627,6 +590,11 @@ export class Game {
       this.meta = grantPayout(this.meta, this.room > this.roomsPerFloor ? "boss" : "room");
       saveMeta(this.meta, localStorage);
       this.world.refillFlaskPartial();
+      this.world.grantRoomXp(this.room > this.roomsPerFloor ? 24 : 12);
+      if (this.world.progress.pending > 0) {
+        this.openLevelUp();
+        return;
+      }
       if (this.room > this.roomsPerFloor) {
         if (this.floor >= 4) {
           this.wins += 1;
@@ -638,9 +606,58 @@ export class Game {
           this.renderMenus();
         }
       } else {
-        this.openDraft("vex");
+        this.room += 1;
+        this.startRoom();
       }
     }
+  }
+
+  private openLevelUp(): void {
+    this.upgradePicks = levelChoices(this.world.progress);
+    this.scene = "level";
+    this.sfx.play("ui.levelup");
+    this.renderMenus();
+  }
+
+  pickUpgrade(id: UpgradeChoice["id"]): void {
+    this.world.chooseUpgrade(id);
+    this.loadout.vex = this.world.weapons.vex;
+    this.loadout.bram = this.world.weapons.bram;
+    this.renderer.hubTiers = { vex: this.world.progress.swordTier, bram: this.world.progress.gunTier };
+    this.sfx.play("ui.draftPick");
+    if (this.world.progress.pending > 0) {
+      this.openLevelUp();
+      return;
+    }
+    if (this.world.cleared) {
+      if (this.room > this.roomsPerFloor) {
+        if (this.floor >= 4) {
+          this.wins += 1;
+          this.scene = "victory";
+          this.renderMenus();
+        } else {
+          this.adapt = adaptFloor(this.world.stats);
+          this.scene = "adapt";
+          this.renderMenus();
+        }
+      } else {
+        this.room += 1;
+        this.startRoom();
+      }
+      return;
+    }
+    this.scene = "combat";
+    this.renderMenus();
+  }
+
+  debugLevelUp(): void {
+    this.mode = "solo";
+    this.loadout = { vex: "sword", bram: "rifle" };
+    this.floor = 1;
+    this.room = 1;
+    this.startRoom();
+    this.world.progress = { ...this.world.progress, pending: 1, level: 2 };
+    this.openLevelUp();
   }
 
   private openDraft(owner: CharId): void {
@@ -697,9 +714,18 @@ export class Game {
     };
   }
 
+  private soundPill(): string {
+    const label = this.sfx.muted ? "MUTED" : this.sfx.unlocked ? "SOUND ON" : "CLICK FOR SOUND";
+    return `<button class="ghost mute sound-pill ${this.sfx.muted ? "off" : "on"}" id="muteBtn">${label}</button>`;
+  }
+
   private paintHud(): void {
     if (this.scene !== "combat") {
-      this.hud.innerHTML = "";
+      this.hud.innerHTML = this.soundPill();
+      this.hud.querySelector("#muteBtn")?.addEventListener("click", () => {
+        this.sfx.unlock();
+        this.sfx.toggle();
+      });
       return;
     }
     const v = this.world.players.vex;
@@ -707,29 +733,32 @@ export class Game {
     const pads = this.input.padsConnected;
     const twins = this.world.enemies.filter((e) => e.kind === "solis" || e.kind === "umbra");
     const boss = this.world.enemies.find((e) => e.kind === "kilnHeart" || e.kind === "ossuaryHeart" || e.kind === "sovereign" || e.kind === "cinderWarden");
-    const bossName = boss?.kind === "ossuaryHeart" ? "Ossuary Heart" : boss?.kind === "sovereign" ? "The Split Sovereign" : boss?.kind === "cinderWarden" ? "The Cinder Warden" : "Kiln Heart";
-    const bossSub = boss?.kind === "ossuaryHeart" ? "Crystal reliquary of the Glass Ossuary" : boss?.kind === "sovereign" ? "Split-crown monarch of the Vault" : boss?.kind === "cinderWarden" ? "Furnace colossus — Mark the core, then Shatter" : "Armored forge-heart of the Sunken Kiln";
+    const bossName = boss?.kind === "ossuaryHeart" ? "Ossuary Heart" : boss?.kind === "sovereign" ? "Split King" : boss?.kind === "cinderWarden" ? "Cinder Warden" : "Kiln Heart";
+    const xpNeed = xpToNext(this.world.progress.level);
+    const swordName = this.world.weapons.vex === "sword" ? swordGear(this.world.progress.swordTier).name : WEAPONS[this.world.weapons.vex].name;
+    const gunName = this.world.weapons.bram === "rifle" ? gunGear(this.world.progress.gunTier).name : WEAPONS[this.world.weapons.bram].name;
+    const hero = this.mode === "solo" && this.controlled === "bram" ? b : v;
     this.hud.innerHTML = `
       <div class="hud-top">
         <div class="portrait vex">
           <div class="badge">${VEX_EMBLEM}</div>
           <div>
-            <div class="name">Vex · ${this.world.evolvedName("vex") ?? WEAPONS[this.world.weapons.vex].name}${this.world.evolvedName("vex") ? " ★" : ""} ${v.state !== "alive" ? "· BLEEDING" : ""}</div>
+            <div class="name">Vex · ${swordName}${v.state !== "alive" ? " · DOWN" : ""}</div>
             <div class="bar"><i style="width:${(v.hp / v.maxHp) * 100}%"></i></div>
             <div class="hpnum">${Math.max(0, Math.ceil(v.hp))}/${v.maxHp}</div>
           </div>
         </div>
         <div class="mid-hud">
-          <div>${FLOOR_NAMES[this.floor]} · ${this.world.puzzle ? "Co-op Puzzle" : this.room > this.roomsPerFloor ? "Boss" : this.world.enemies.some((e) => e.kind === "cinderWarden") ? "Mini-Boss" : `Room ${this.room}`}</div>
+          <div>LV ${this.world.progress.level} · Floor ${this.floor} · ${this.world.puzzle ? "Puzzle" : this.room > this.roomsPerFloor ? "Boss" : `Room ${this.room}`}</div>
+          <div class="xp-bar"><i style="width:${(this.world.progress.xp / xpNeed) * 100}%"></i></div>
+          <div class="hpnum">${this.world.progress.xp}/${xpNeed} XP</div>
           ${this.world.puzzle ? `<div class="puzzle-banner ${this.world.puzzle.rewarded ? "open" : ""}">${puzzleObjective(this.world.puzzle)}</div>` : ""}
-          <div class="flask">Soul Flask ${"◆".repeat(this.world.flask.charges)}${"◇".repeat(Math.max(0, this.world.flask.maxCharges - this.world.flask.charges))}</div>
-          <div>Embers ${this.world.revive.soulEmbers} · Tether ${this.world.players.bram.pulseCd <= 0 ? "READY" : "charging"}</div>
-          ${this.runHeat > 0 ? `<div class="heat-badge">Trial Heat ${this.runHeat}</div>` : ""}
+          <div class="flask">Flask ${this.world.flask.charges}/${this.world.flask.maxCharges}</div>
         </div>
         <div class="portrait bram">
           <div class="badge">${BRAM_EMBLEM}</div>
           <div>
-            <div class="name">Bram · ${this.world.evolvedName("bram") ?? WEAPONS[this.world.weapons.bram].name}${this.world.evolvedName("bram") ? " ★" : ""} ${b.state !== "alive" ? "· BLEEDING" : ""}</div>
+            <div class="name">Bram · ${gunName}${b.state !== "alive" ? " · DOWN" : ""}</div>
             <div class="bar"><i style="width:${(b.hp / b.maxHp) * 100}%"></i></div>
             <div class="hpnum">${Math.max(0, Math.ceil(b.hp))}/${b.maxHp}</div>
           </div>
@@ -751,16 +780,14 @@ export class Game {
           : boss
             ? `<div class="boss-bar">
               <div class="boss-name">${bossName}</div>
-              <div class="boss-sub">${bossSub}</div>
-              <div class="boss-track"><i style="width:${Math.max(0, (boss.hp / boss.maxHp) * 100)}%"></i><b class="phase" style="left:66%"></b><b class="phase" style="left:33%"></b></div>
+              <div class="boss-track"><i style="width:${Math.max(0, (boss.hp / boss.maxHp) * 100)}%"></i></div>
             </div>`
             : ""
       }
       <div class="ability-bar">
-        ${this.abilitySlot("Attack", "LMB / J", v.attackCd, this.controlled === "vex" || this.mode === "coop" ? 0.2 : 0.42)}
-        ${this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Shield" : "Dash", "RMB / K", (this.mode === "solo" && this.controlled === "bram" ? b : v).dashCd, 0.7)}
-        ${this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Slam" : "Anchor", "L", (this.mode === "solo" && this.controlled === "bram" ? b : v).abilityCd, 3.4)}
-        ${this.abilitySlot("Tether", "R", b.pulseCd, 3.8)}
+        ${this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Gun" : "Sword", "LMB", hero.attackCd, 0.38)}
+        ${this.abilitySlot("Dash", "RMB", hero.dashCd, 0.7)}
+        ${this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Blast" : "Cleave", "L", hero.abilityCd, 3.1)}
         ${this.abilitySlot("Flask", "Space", this.world.flask.charges > 0 ? 0 : 1, 1)}
       </div>
       ${
@@ -778,37 +805,12 @@ export class Game {
             </div>`
           : ""
       }
-      <button class="ghost build-btn" id="buildBtn">Build · B</button>
-      <button class="ghost mute" id="muteBtn">${this.sfx.muted ? "Unmute" : "Mute"}</button>
-      ${this.buildOpen ? this.buildSheetHtml() : ""}
+      ${this.soundPill()}
     `;
-    this.hud.querySelector("#muteBtn")?.addEventListener("click", () => this.sfx.toggle());
-    this.hud.querySelector("#buildBtn")?.addEventListener("click", () => {
-      this.buildOpen = !this.buildOpen;
-      this.sfx.ui();
-      this.paintHud();
+    this.hud.querySelector("#muteBtn")?.addEventListener("click", () => {
+      this.sfx.unlock();
+      this.sfx.toggle();
     });
-  }
-
-  private buildSheetHtml(): string {
-    const sheet = buildSheet(this.world);
-    const list = (items: string[]) => (items.length ? items.map((item) => `<li>${item}</li>`).join("") : "<li>None yet</li>");
-    return `<div class="build-sheet">
-      <div class="build-card">
-        <p class="kicker">Build & Synergy · Esc or B to close</p>
-        <div class="build-heroes">
-          <div><strong>Vex</strong><span>${sheet.vex.weapon}${sheet.vex.evolution ? ` · ${sheet.vex.evolution} ★` : ""}</span></div>
-          <div><strong>Bram</strong><span>${sheet.bram.weapon}${sheet.bram.evolution ? ` · ${sheet.bram.evolution} ★` : ""}</span></div>
-        </div>
-        <div class="build-cols">
-          <section><h3>Forge Hammers</h3><ul>${list(sheet.hammers)}</ul></section>
-          <section><h3>Evolutions</h3><ul>${list(sheet.evolutions)}</ul></section>
-          <section><h3>Modifiers</h3><ul>${list(sheet.modifiers)}</ul></section>
-          <section><h3>Status Synergies</h3><ul>${list(sheet.statuses)}</ul></section>
-          <section><h3>Boons</h3><ul>${list(sheet.boons)}</ul></section>
-        </div>
-      </div>
-    </div>`;
   }
 
   private renderMenus(): void {
@@ -819,13 +821,12 @@ export class Game {
     if (this.scene === "title") {
       this.overlay.innerHTML = `
         <div class="menu"><div class="panel">
-          <p class="kicker">Two-player co-op roguelike</p>
+          <p class="kicker">Co-op hunt</p>
           <h1>Vex & Bram</h1>
-          <p class="lede">Mark. Shatter. Cross the Tether. A punishing Sanctuary descent for Zach and Owen — playable tonight on a desktop PC.</p>
+          <p class="lede">Fight. Level up. Grab better gear.</p>
           <div class="row">
-            <button class="primary" id="toSelect">Enter the Sanctuary</button>
+            <button class="primary" id="toSelect">Play</button>
           </div>
-          <p class="hintline">Desktop keyboard, shared 2P keys, and Gamepad API. H toggles hints in combat.</p>
         </div></div>`;
       this.overlay.querySelector("#toSelect")?.addEventListener("click", () => {
         this.scene = "select";
@@ -837,19 +838,23 @@ export class Game {
     if (this.scene === "select") {
       this.overlay.innerHTML = `
         <div class="menu"><div class="panel">
-          <p class="kicker">Choose your descent</p>
-          <h2>Who walks with whom?</h2>
-          <p class="lede">Vex Marks and Anchors. Bram Shields, Shatters, and fires the Tether Beam. In solo, Tab swaps who you drive.</p>
+          <p class="kicker">Choose a mode</p>
+          <h2>Start</h2>
           <div class="row">
-            <button class="choice selected" id="soloVex">Solo + AI · Play Vex</button>
-            <button class="choice ward" id="soloBram">Solo + AI · Play Bram</button>
-            <button class="choice" id="coop">Local 2P Co-op</button>
+            <button class="choice selected" id="soloVex">Solo + AI</button>
+            <button class="choice ward" id="soloBram">Solo as Bram</button>
+            <button class="choice" id="coop">Local 2P</button>
+            <button class="choice" id="onlineFromSelect">Online</button>
           </div>
-          <p class="hintline">P2: Arrow keys · U shield · P / Numpad5 attack · I slam · O pulse · Right Shift flask. Plug in 1–2 controllers anytime.</p>
         </div></div>`;
       this.overlay.querySelector("#soloVex")?.addEventListener("click", () => this.startSolo("vex"));
       this.overlay.querySelector("#soloBram")?.addEventListener("click", () => this.startSolo("bram"));
       this.overlay.querySelector("#coop")?.addEventListener("click", () => this.startCoop());
+      this.overlay.querySelector("#onlineFromSelect")?.addEventListener("click", () => {
+        this.startSolo("vex");
+        this.onlineOpen = true;
+        this.renderMenus();
+      });
       return;
     }
     if (this.scene === "sanctuary") {
@@ -858,20 +863,16 @@ export class Game {
       const hub = this.forgeOpen || this.onlineOpen
         ? ""
         : `<div class="menu"><div class="panel">
-          <p class="kicker">Sanctuary Hub</p>
-          <h2>The Keeper waits</h2>
-          <p class="lede">${keeperLine(this.deaths, this.lastKiller, this.wins)}</p>
+          <p class="kicker">Ready</p>
+          <h2>Vex & Bram</h2>
           <div class="row">
-            <button class="primary" id="descend">Descend — Floor 1: The Sunken Kiln</button>
-            <button class="ghost" id="forgeBtn">The Bond Forge · U</button>
+            <button class="primary" id="descend">Start Run</button>
             <button class="ghost" id="onlineBtn">Online Co-op</button>
-            <button class="ghost" id="rechoose">Change seats</button>
+            <button class="ghost" id="rechoose">Back</button>
           </div>
-          <p class="hintline">Embers ${this.meta.embers} · Crowns ${this.meta.crowns} · Deaths ${this.deaths}. Floor boons are lost on permadeath. The Bond Forge is not.</p>
         </div></div>`;
       this.overlay.innerHTML = `
         ${hub}
-        ${this.forgeOpen || this.onlineOpen ? "" : `<div class="armory">${this.armoryPanel("vex")}${this.armoryPanel("bram")}</div>`}
         ${this.forgeOpen ? this.forgePanel() : ""}
         ${this.onlineOpen ? this.onlinePanel(code, status) : ""}`;
       this.overlay.querySelector("#descend")?.addEventListener("click", () => {
@@ -906,6 +907,33 @@ export class Game {
         });
       });
       this.renderer.hubWeapons = { ...this.loadout };
+      return;
+    }
+    if (this.scene === "level" && this.onlineRole === "guest") {
+      this.overlay.innerHTML = `
+        <div class="menu"><div class="panel">
+          <p class="kicker">Level up</p>
+          <h2>Vex is choosing gear</h2>
+        </div></div>`;
+      return;
+    }
+    if (this.scene === "level") {
+      this.overlay.innerHTML = `
+        <div class="menu"><div class="panel">
+          <p class="kicker">Level ${this.world.progress.level}</p>
+          <h2>Pick an upgrade</h2>
+          <div class="cards">
+            ${this.upgradePicks
+              .map(
+                (pick) =>
+                  `<button class="card gear" data-upgrade="${pick.id}"><em>${pick.icon}</em><strong>${pick.name}</strong><span>${pick.stat}</span></button>`,
+              )
+              .join("")}
+          </div>
+        </div></div>`;
+      this.overlay.querySelectorAll("[data-upgrade]").forEach((el) => {
+        el.addEventListener("click", () => this.pickUpgrade((el as HTMLElement).dataset.upgrade as UpgradeChoice["id"]));
+      });
       return;
     }
     if (this.scene === "draft" && this.onlineRole === "guest") {
@@ -1210,7 +1238,7 @@ export class Game {
     if (msg.t !== "snap" || this.onlineRole !== "guest") return;
     applySnapshot(this.world, msg.snap);
     const phase = msg.snap.phase;
-    if (phase !== this.scene && (phase === "combat" || phase === "draft" || phase === "adapt" || phase === "victory" || phase === "story" || phase === "sanctuary")) {
+    if (phase !== this.scene && (phase === "combat" || phase === "draft" || phase === "level" || phase === "adapt" || phase === "victory" || phase === "story" || phase === "sanctuary")) {
       this.scene = phase as Scene;
       this.floor = msg.snap.floor;
       this.renderMenus();
