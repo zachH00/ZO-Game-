@@ -17,6 +17,7 @@
     "vitest": "^2.1.8"
   },
   "dependencies": {
+    "peerjs": "^1.5.5",
     "three": "^0.188.0"
   }
 }

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GEO, glow, put, std } from "./kit";
 import { facingYaw } from "./coords";
+import { expDamp, foePose } from "./motion";
 import type { Enemy } from "../sim/types";
 
 export interface FoeRig {
@@ -16,6 +17,7 @@ export interface FoeRig {
   lastFlash: boolean;
   hitFlash: number;
   flashMats: { mat: THREE.MeshStandardMaterial; emissive: THREE.Color; intensity: number }[];
+  smooth: { bob: number; lean: number; shield: number; spin: number; hop: number; squat: number; lantern: number };
 }
 
 function markRing(): THREE.Mesh {
@@ -350,10 +352,24 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     if (mat && mat.isMeshStandardMaterial) flashMats.push({ mat, emissive: mat.emissive.clone(), intensity: mat.emissiveIntensity });
   });
 
-  return { root, core, extras, mark, telegraph, telegraphCone: cone, hp: sprite, hpCanvas: canvas, lastHp: 1, lastFlash: false, hitFlash: 0, flashMats };
+  return {
+    root,
+    core,
+    extras,
+    mark,
+    telegraph,
+    telegraphCone: cone,
+    hp: sprite,
+    hpCanvas: canvas,
+    lastHp: 1,
+    lastFlash: false,
+    hitFlash: 0,
+    flashMats,
+    smooth: { bob: 0, lean: 0, shield: 9, spin: 0, hop: 0, squat: 0, lantern: 0 },
+  };
 }
 
-export function updateFoe(rig: FoeRig, e: Enemy, time: number, split: boolean): void {
+export function updateFoe(rig: FoeRig, e: Enemy, time: number, split: boolean, dt = 1 / 60): void {
   rig.root.position.set(e.x, 0, e.y);
   rig.root.rotation.y = facingYaw(e.facing);
   const ratio = Math.max(0, e.hp / e.maxHp);
@@ -371,7 +387,17 @@ export function updateFoe(rig: FoeRig, e: Enemy, time: number, split: boolean): 
   }
   const stagger = rig.hitFlash > 0 ? 1.06 : 1;
   rig.root.scale.setScalar(((rig.root.userData.baseScale as number) ?? 2.05) * stagger);
-  rig.root.position.y = Math.sin(time * 3 + e.id) * 0.2 + (rig.hitFlash > 0 ? 1.4 : 0);
+  const pose = foePose(e.kind, time, e.telegraph, e.phase, e.id);
+  const smooth = rig.smooth;
+  smooth.bob = expDamp(smooth.bob, pose.bob, 8, dt);
+  smooth.lean = expDamp(smooth.lean, pose.lean, 8, dt);
+  smooth.shield = expDamp(smooth.shield, pose.shield, 9, dt);
+  smooth.spin = expDamp(smooth.spin, pose.spin, 6, dt);
+  smooth.hop = expDamp(smooth.hop, pose.hop, 12, dt);
+  smooth.squat = expDamp(smooth.squat, pose.squat, 10, dt);
+  smooth.lantern = expDamp(smooth.lantern, pose.lantern, 9, dt);
+  rig.root.position.y = smooth.bob + smooth.hop - smooth.squat * 1.6 + (rig.hitFlash > 0 ? 1.1 : 0);
+  rig.root.rotation.x = smooth.lean * 0.35;
   rig.mark.visible = e.marked;
   rig.mark.rotation.z = time * 2;
   rig.mark.position.y = e.kind === "sovereign" || e.kind === "kilnHeart" || e.kind === "ossuaryHeart" || e.kind === "cinderWarden" || e.kind === "solis" || e.kind === "umbra" ? 8 : 4;
@@ -428,15 +454,20 @@ export function updateFoe(rig: FoeRig, e: Enemy, time: number, split: boolean): 
     rig.extras[0].position.z = 7.6 + Math.sin(time * 6) * 0.25;
   } else if (e.kind === "ironPhalanx" && rig.extras[0]) {
     rig.extras[0].visible = e.shielded;
-    rig.extras[0].position.z = 9.2 + Math.sin(time * 5) * 0.2;
+    rig.extras[0].position.z = smooth.shield;
+    rig.extras[0].position.y = 18 - smooth.squat * 5;
   } else if (e.kind === "hexWeaver") {
-    rig.root.position.y = 8 + Math.sin(time * 2.4 + e.id) * 2.2;
-    if (rig.extras[0]) rig.extras[0].rotation.z = time * 1.6;
+    rig.root.position.y = smooth.bob;
+    if (rig.extras[0]) rig.extras[0].rotation.z = smooth.spin;
   } else if (e.kind === "cinderMortar" && rig.extras[0]) {
-    rig.extras[0].position.y = 22 + Math.sin(time * 6) * 0.4;
+    rig.extras[0].position.y = 22 + Math.sin(time * 6) * 0.2 - smooth.squat * 3 + smooth.hop;
   } else if (e.kind === "chainBinder") {
-    rig.root.position.y = 6 + Math.sin(time * 2.1 + e.id) * 1.8;
-    if (rig.extras[1]) rig.extras[1].rotation.y = time * 2.2;
+    rig.root.position.y = smooth.bob;
+    if (rig.extras[0]) {
+      rig.extras[0].position.z = 4 + smooth.lantern * 0.85;
+      rig.extras[0].rotation.x = smooth.lean * 0.8;
+    }
+    if (rig.extras[1]) rig.extras[1].rotation.y = time * 1.4;
   } else if (e.kind === "cinderWarden" && rig.core) {
     rig.core.scale.setScalar(e.shielded ? 1 : 1.08);
   } else if (e.kind === "solis" && rig.extras[0]) {

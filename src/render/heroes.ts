@@ -3,6 +3,7 @@ import { GEO, glow, put, std } from "./kit";
 import { facingYaw } from "./coords";
 import type { Player } from "../sim/types";
 import type { WeaponId } from "../sim/weapons";
+import { expDamp, heroPose, swingDuration } from "./motion";
 
 export interface HeroRig {
   root: THREE.Group;
@@ -22,8 +23,27 @@ export interface HeroRig {
   slashB?: THREE.Mesh;
   lastAttackCd: number;
   swing: number;
+  swingDur: number;
   weapon: WeaponId;
   kits: Partial<Record<WeaponId, THREE.Object3D[]>>;
+  smooth: HeroSmooth;
+}
+
+export interface HeroSmooth {
+  lean: number;
+  bob: number;
+  shoulder: number;
+  armLX: number;
+  armLY: number;
+  armRX: number;
+  armRY: number;
+  slash: number;
+  brace: number;
+  scarf: number[];
+}
+
+function freshSmooth(): HeroSmooth {
+  return { lean: 0, bob: 0, shoulder: 0, armLX: 0, armLY: 0, armRX: 0, armRY: 0, slash: 0, brace: 0, scarf: [0, 0, 0, 0, 0, 0] };
 }
 
 function limb(parent: THREE.Object3D, mat: THREE.Material, y: number, sx: number, sy: number): THREE.Mesh {
@@ -79,7 +99,7 @@ export function createVex(): HeroRig {
   cloak.rotation.z = -0.28;
 
   const scarf: THREE.Object3D[] = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 6; i++) {
     const tail = put(body, GEO.plane, i % 2 === 0 ? cyan : violet, -3.4 + i * 1.6, 23.2, -5.2 - i * 0.35, 2.4, 14 + i * 2.4, 1, false);
     tail.rotation.x = 0.42;
     tail.rotation.z = -0.55 + i * 0.12;
@@ -149,7 +169,7 @@ export function createVex(): HeroRig {
   shadow.rotation.x = -Math.PI / 2;
   root.scale.setScalar(2.28);
 
-  const rig: HeroRig = { root, body, cloak, scarf, weaponL, weaponR, armL, armR, legL, legR, sigils, clones, slash, slashB, lastAttackCd: 0, swing: 0, weapon: "twinblades", kits: {} };
+  const rig: HeroRig = { root, body, cloak, scarf, weaponL, weaponR, armL, armR, legL, legR, sigils, clones, slash, slashB, lastAttackCd: 0, swing: 0, swingDur: 0.24, weapon: "twinblades", kits: {}, smooth: freshSmooth() };
   dressVex(rig);
   return rig;
 }
@@ -231,6 +251,12 @@ export function createBram(): HeroRig {
 
   const cape = put(body, GEO.plane, cloth, 0, 18.4, -5.8, 17, 26, 1);
   cape.rotation.x = 0.12;
+  const scarf: THREE.Object3D[] = [];
+  for (let i = 0; i < 3; i++) {
+    const tail = put(body, GEO.plane, cloth, -5 + i * 5, 15 - i * 1.4, -6.4 - i * 0.3, 5.2, 11 + i * 3.2, 1);
+    tail.rotation.x = 0.22;
+    scarf.push(tail);
+  }
 
   const armL = new THREE.Group();
   armL.position.set(-8.6, 22.4, 0.6);
@@ -303,7 +329,7 @@ export function createBram(): HeroRig {
     root,
     body,
     cloak: cape,
-    scarf: [],
+    scarf,
     weaponL,
     weaponR,
     armL,
@@ -316,8 +342,10 @@ export function createBram(): HeroRig {
     slash,
     lastAttackCd: 0,
     swing: 0,
+    swingDur: 0.22,
     weapon: "aegis",
     kits: {},
+    smooth: freshSmooth(),
   };
   dressBram(rig);
   return rig;
@@ -375,48 +403,27 @@ export function updateHero(rig: HeroRig, p: Player, time: number, dt: number, we
   rig.root.position.set(p.x, 0, p.y);
   rig.root.rotation.y = facingYaw(p.facing);
   const speed = Math.hypot(p.vx, p.vy);
-  const moving = speed > 18;
-  const dashing = p.dashTimer > 0;
-  const stride = moving || dashing ? Math.sin(time * (dashing ? 16 : 11)) : 0;
-  const breathe = Math.sin(time * 2.4) * 0.04;
-  rig.body.position.y = moving ? Math.abs(stride) * 1.15 : breathe * 7;
-  rig.body.rotation.x = dashing ? 0.4 : moving ? Math.min(0.22, speed / 980) : 0;
-  rig.cloak.rotation.x = 0.16 + Math.sin(time * 3.1) * 0.08 + (moving ? 0.18 : 0) + (dashing ? 0.22 : 0);
-  for (let i = 0; i < rig.scarf.length; i++) {
-    rig.scarf[i]!.rotation.x = 0.46 + Math.sin(time * 4.2 + i) * 0.16 + (moving ? 0.2 : 0);
-    rig.scarf[i]!.rotation.z = -0.5 + Math.sin(time * 3.6 + i) * 0.14;
+  const dur = swingDuration(weapon ?? rig.weapon);
+  if (p.attackCd > rig.lastAttackCd + 0.04) {
+    rig.swing = dur;
+    rig.swingDur = dur;
   }
-
-  rig.legL.rotation.x = stride * 0.58;
-  rig.legR.rotation.x = -stride * 0.58;
-  rig.armL.rotation.x = -stride * 0.42;
-  rig.armR.rotation.x = stride * 0.36;
-
-  if (p.attackCd > rig.lastAttackCd + 0.04) rig.swing = 0.26;
   rig.lastAttackCd = p.attackCd;
-  if (rig.swing > 0) {
-    rig.swing -= dt;
-    const t = 1 - rig.swing / 0.26;
-    rig.armR.rotation.x = -1.15 + t * 2.3;
-    rig.armR.rotation.y = -0.45 + t * 1.15;
-    if (p.id === "vex") {
-      rig.armL.rotation.x = 1.05 - t * 2.1;
-      rig.armL.rotation.y = 0.45 - t * 1.05;
-    }
-    rig.slash.visible = true;
-    rig.slash.rotation.z = t * 1.6;
-    (rig.slash.material as THREE.MeshStandardMaterial).opacity = 0.82 * (1 - t);
-    if (rig.slashB) {
-      rig.slashB.visible = true;
-      rig.slashB.rotation.z = 0.8 - t * 1.5;
-      (rig.slashB.material as THREE.MeshStandardMaterial).opacity = 0.7 * (1 - t);
-    }
-  } else {
-    rig.slash.visible = false;
-    if (rig.slashB) rig.slashB.visible = false;
-    rig.armR.rotation.y *= 0.82;
-    rig.armL.rotation.y *= 0.82;
-  }
+  if (rig.swing > 0) rig.swing = Math.max(0, rig.swing - dt);
+  const swinging = rig.swing > 0 && rig.swingDur > 0;
+  const pose = heroPose({
+    id: p.id,
+    weapon: weapon ?? rig.weapon,
+    moving: speed > 18,
+    speed,
+    dashing: p.dashTimer > 0,
+    guarding: p.shieldUp || p.parryWindow > 0,
+    swingT: swinging ? 1 - rig.swing / rig.swingDur : 0,
+    swinging,
+    combo: p.combo,
+    time,
+  });
+  dampHero(rig, pose, dt);
 
   for (let i = 0; i < rig.sigils.length; i++) {
     const s = rig.sigils[i]!;
@@ -427,8 +434,8 @@ export function updateHero(rig: HeroRig, p: Player, time: number, dt: number, we
 
   for (let i = 0; i < rig.clones.length; i++) {
     const c = rig.clones[i]!;
-    c.visible = dashing;
-    if (dashing) {
+    c.visible = p.dashTimer > 0;
+    if (p.dashTimer > 0) {
       const back = (i + 1) * 9;
       c.position.set(-Math.cos(p.facing) * back, 0, -Math.sin(p.facing) * back);
     }
@@ -439,7 +446,10 @@ export function updateHero(rig: HeroRig, p: Player, time: number, dt: number, we
     const up = p.shieldUp || p.parryWindow > 0;
     mat.opacity = up ? 0.95 : 0.72;
     mat.emissiveIntensity = p.parryWindow > 0 ? 3.8 : up ? 2.5 : 1.35;
-    rig.weaponL.scale.setScalar(up ? 1.16 : 1);
+    const braced = up && rig.weapon === "aegis";
+    rig.weaponL.scale.setScalar(braced ? 1.22 : up ? 1.08 : 1);
+    if (braced) rig.weaponL.rotation.x = expDamp(rig.weaponL.rotation.x, -0.35, 10, dt);
+    else rig.weaponL.rotation.x = expDamp(rig.weaponL.rotation.x, 0, 10, dt);
   }
 
   rig.root.visible = p.state !== "dead";
@@ -447,4 +457,66 @@ export function updateHero(rig: HeroRig, p: Player, time: number, dt: number, we
   const flash = p.hurtFlash > 0 ? 1.07 : 1;
   const base = p.id === "bram" ? 2.36 : 2.28;
   rig.root.scale.setScalar(base * (p.iframe > 0 ? 1.02 : 1) * flash);
+}
+
+export function dampHero(rig: HeroRig, pose: ReturnType<typeof heroPose>, dt: number): void {
+  const s = rig.smooth;
+  const leanRate = rig.weapon === "greathammer" ? 7 : 10;
+  s.lean = expDamp(s.lean, pose.lean - pose.brace * 0.22, leanRate, dt);
+  s.bob = expDamp(s.bob, pose.bob, 9, dt);
+  s.shoulder = expDamp(s.shoulder, pose.shoulder, 6, dt);
+  s.armLX = expDamp(s.armLX, pose.armLX, 14, dt);
+  s.armLY = expDamp(s.armLY, pose.armLY, 14, dt);
+  s.armRX = expDamp(s.armRX, pose.armRX, 14, dt);
+  s.armRY = expDamp(s.armRY, pose.armRY, 14, dt);
+  s.slash = expDamp(s.slash, pose.slash, 16, dt);
+  s.brace = expDamp(s.brace, pose.brace, 12, dt);
+  rig.body.position.y = s.bob * (pose.style.startsWith("grounded") ? 4.2 : 6.4);
+  rig.body.rotation.x = s.lean;
+  rig.body.rotation.z = s.shoulder;
+  rig.cloak.rotation.x = 0.14 + s.lean * 0.8 + Math.sin(pose.scarf[0] ?? 0) * 0.02;
+  let lead = s.lean;
+  for (let i = 0; i < rig.scarf.length; i++) {
+    const target = (pose.scarf[i] ?? 0.4) + lead * 0.35;
+    const prev = s.scarf[i] ?? target;
+    const next = expDamp(prev, i === 0 ? target : (s.scarf[i - 1] ?? target) * 0.72 + target * 0.28, i === 0 ? 8 : 4.2, dt);
+    s.scarf[i] = next;
+    const seg = rig.scarf[i];
+    if (!seg) continue;
+    seg.rotation.x = next;
+    seg.rotation.z = -0.35 + Math.sin(next * 2 + i) * 0.12;
+    lead = next;
+  }
+  rig.legL.rotation.x = expDamp(rig.legL.rotation.x, pose.stride * 0.62, 12, dt);
+  rig.legR.rotation.x = expDamp(rig.legR.rotation.x, -pose.stride * 0.62, 12, dt);
+  rig.armL.rotation.x = s.armLX;
+  rig.armL.rotation.y = s.armLY;
+  rig.armR.rotation.x = s.armRX;
+  rig.armR.rotation.y = s.armRY;
+  const show = s.slash > 0.08;
+  rig.slash.visible = show;
+  rig.slash.rotation.z = s.slash * 1.4;
+  (rig.slash.material as THREE.MeshStandardMaterial).opacity = Math.min(0.9, s.slash * 0.7);
+  if (rig.slashB) {
+    rig.slashB.visible = show && (pose.style === "cross-rend" || pose.style === "whirlwind" || pose.style === "x-left");
+    rig.slashB.rotation.z = 0.8 - s.slash;
+    (rig.slashB.material as THREE.MeshStandardMaterial).opacity = Math.min(0.8, s.slash * 0.55);
+  }
+}
+
+export function idleHero(rig: HeroRig, id: "vex" | "bram", weapon: WeaponId, time: number, dt: number): void {
+  applyWeapon(rig, weapon);
+  const pose = heroPose({
+    id,
+    weapon,
+    moving: false,
+    speed: 0,
+    dashing: false,
+    guarding: false,
+    swingT: 0,
+    swinging: false,
+    combo: 0,
+    time,
+  });
+  dampHero(rig, pose, dt);
 }
