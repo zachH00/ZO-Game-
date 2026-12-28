@@ -151,34 +151,41 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     put(root, GEO.capsule, hide, 2.8, 7, 0, 1.7, 7.2, 1.7);
     barY = 42;
   } else if (kind === "kilnHeart") {
-    const rock = std({ color: "#2a1410", roughness: 0.82, metalness: 0.28 });
-    const iron = std({ color: "#4a3830", roughness: 0.4, metalness: 0.72 });
-    const magma = glow("#ff7a32", 2.05);
-    core = put(root, GEO.sphereHi, magma, 0, 30, 0, 12.4, 12.4, 12.4, false);
-    put(root, GEO.cyl8, rock, 0, 9, 0, 18, 12, 18);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const rib = put(root, GEO.box, iron, Math.cos(a) * 15.2, 30, Math.sin(a) * 15.2, 1.6, 16, 2.2);
-      rib.lookAt(0, 30, 0);
+    const rock = std({ color: "#1c1214", roughness: 0.7, metalness: 0.42 });
+    const iron = std({ color: "#4a403c", roughness: 0.34, metalness: 0.86 });
+    const magma = glow("#ff6a28", 1.15);
+    put(root, GEO.cyl8, rock, 0, 8, 0, 16, 14, 16);
+    put(root, GEO.cyl8, iron, 0, 16, 0, 13, 4, 13);
+    core = put(root, GEO.sphereHi, magma, 0, 32, 0, 7.6, 8.4, 7.6, false);
+    put(root, GEO.sphereHi, glow("#ffb15a", 0.75, 0.65), 0, 32, 0, 4.6, 5, 4.6, false);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const rib = put(root, GEO.box, iron, Math.cos(a) * 12.5, 32, Math.sin(a) * 12.5, 2.1, 28, 2.4);
+      rib.rotation.z = Math.cos(a) * 0.18;
+      rib.rotation.x = -Math.sin(a) * 0.18;
       extras.push(rib);
+      const tip = put(root, GEO.cone, rock, Math.cos(a) * 11.2, 48, Math.sin(a) * 11.2, 1.8, 8, 1.8);
+      tip.rotation.z = Math.cos(a) * 0.35;
+      tip.rotation.x = -Math.sin(a) * 0.35;
+      put(root, GEO.icosa, rock, Math.cos(a) * 16.5, 18, Math.sin(a) * 16.5, 4.2, 5.2, 4.2);
+      put(root, GEO.cone, rock, Math.cos(a) * 18.5, 14, Math.sin(a) * 18.5, 2.2, 10, 2.2);
+      const spike = put(root, GEO.cone, iron, Math.cos(a) * 15.5, 40, Math.sin(a) * 15.5, 1.5, 12, 1.5);
+      spike.rotation.z = Math.cos(a) * 0.9;
+      spike.rotation.x = -Math.sin(a) * 0.9;
     }
-    put(root, GEO.sphereHi, glow("#ffd27a", 1.4, 0.55), 0, 30, 0, 8.2, 8.2, 8.2, false);
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      put(root, GEO.icosa, rock, Math.cos(a) * 15, 22, Math.sin(a) * 15, 5.4, 6.4, 5.4);
-      put(root, GEO.cone, rock, Math.cos(a) * 16.5, 18, Math.sin(a) * 16.5, 2.6, 11, 2.6);
-    }
+    const crown = put(root, GEO.torus, iron, 0, 46, 0, 12.5, 12.5, 12.5, false);
+    crown.rotation.x = Math.PI / 2;
     for (let i = 0; i < 3; i++) {
-      const ring = put(root, GEO.torus, iron, 0, 30, 0, 18 + i * 3.4, 18 + i * 3.4, 18 + i * 3.4, false);
-      ring.rotation.x = Math.PI / 2.2 + i * 0.22;
-      const plate = put(root, GEO.box, glow("#ffb15a", 1.3), 18 + i * 3.4, 0, 0, 3.2, 1.2, 2.2, false);
+      const ring = put(root, GEO.torus, iron, 0, 30, 0, 17 + i * 3.2, 17 + i * 3.2, 17 + i * 3.2, false);
+      ring.rotation.x = Math.PI / 2.15 + i * 0.28;
+      const plate = put(root, GEO.box, glow("#ffb15a", 1.15), 17 + i * 3.2, 0, 0, 3.4, 1.3, 2.4, false);
       ring.add(plate);
       extras.push(ring);
     }
-    for (let i = 0; i < 8; i++) {
-      extras.push(put(root, GEO.sphere, glow("#ffb15a", 1.8, 0.8), 0, 30, 0, 1.1, 1.1, 1.1, false));
+    for (let i = 0; i < 10; i++) {
+      extras.push(put(root, GEO.sphere, glow("#ffb15a", 1.5, 0.82), 0, 30, 0, 1.05, 1.05, 1.05, false));
     }
-    barY = 58;
+    barY = 64;
   } else if (kind === "ossuaryHeart") {
     const bone = std({ color: "#d9efe8", roughness: 0.4, metalness: 0.18 });
     const glass = glow("#7ad7ff", 1.7, 0.78);
@@ -284,16 +291,16 @@ export function updateFoe(rig: FoeRig, e: Enemy, time: number, split: boolean): 
 
   if (e.kind === "kilnHeart") {
     rig.extras.forEach((r, i) => {
-      if (i < 6) return;
-      if (i < 9) {
-        r.rotation.z = time * (0.55 + (i - 6) * 0.22);
-        r.rotation.y = time * (0.35 + (i - 6) * 0.18);
+      if (i < 8) return;
+      if (i < 11) {
+        r.rotation.z = time * (0.55 + (i - 8) * 0.22);
+        r.rotation.y = time * (0.35 + (i - 8) * 0.18);
       } else {
-        const a = time * 1.4 + (i - 9) * 0.8;
-        r.position.set(Math.cos(a) * 10, 30 + Math.sin(time * 3 + i) * 8, Math.sin(a) * 10);
+        const a = time * 1.4 + (i - 11) * 0.7;
+        r.position.set(Math.cos(a) * 9, 34 + Math.sin(time * 3 + i) * 10, Math.sin(a) * 9);
       }
     });
-    if (rig.core) rig.core.scale.setScalar(12.4 + Math.sin(time * 3.2) * 0.6);
+    if (rig.core) rig.core.scale.setScalar(8.4 + Math.sin(time * 3.2) * 0.45);
   } else if (e.kind === "ossuaryHeart") {
     rig.root.position.y = 6 + Math.sin(time * 2.2) * 2.4;
     rig.extras.forEach((s, i) => {

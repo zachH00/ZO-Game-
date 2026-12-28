@@ -49,7 +49,7 @@ export class Renderer {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.16;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setClearColor(0x07050b, 1);
@@ -58,8 +58,8 @@ export class Renderer {
     this.scene.fog = new THREE.FogExp2(0x120c10, 0.0012);
     this.scene.add(this.worldscape.root, this.worldscape.lights, this.actors, this.fx.root);
 
-    this.hemi = new THREE.HemisphereLight(0xffe8d0, 0x4a342c, 1.18);
-    this.sun = new THREE.DirectionalLight(0xffc08a, 2.05);
+    this.hemi = new THREE.HemisphereLight(0xffe8d0, 0x5a4038, 1.32);
+    this.sun = new THREE.DirectionalLight(0xffc08a, 1.72);
     this.sun.position.set(420, 720, 180);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
@@ -71,7 +71,7 @@ export class Renderer {
     this.sun.shadow.camera.bottom = -700;
     this.sun.shadow.bias = -0.0008;
     this.sun.shadow.intensity = 0.62;
-    this.rim = new THREE.DirectionalLight(0x9ec8ff, 1.15);
+    this.rim = new THREE.DirectionalLight(0x9ec8ff, 1.45);
     this.rim.position.set(-280, 260, 520);
     this.fill = new THREE.PointLight(0x9af7ff, 14, 280, 2);
     this.scene.add(this.hemi, this.sun, this.sun.target, this.rim, this.rim.target, this.fill);
@@ -91,7 +91,7 @@ export class Renderer {
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), 0.2, 0.32, 0.91);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), 0.16, 0.28, 0.94);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
 
@@ -205,16 +205,16 @@ export class Renderer {
     this.scene.background = new THREE.Color(look.fog);
     this.hemi.color.set(look.sun);
     this.hemi.groundColor.set(look.fill);
-    this.hemi.intensity = biome === "ossuary" ? 1.28 : 1.18;
+    this.hemi.intensity = biome === "ossuary" ? 1.36 : 1.32;
     this.sun.color.set(look.sunColor);
     this.rim.color.set(biome === "kiln" ? 0xffc8a0 : biome === "ossuary" ? 0xb8f0ff : 0xd8c8ff);
     this.renderer.setClearColor(look.fog, 1);
   }
 
   private frameCamera(x: number, z: number, sep: number, shake: number, dt: number, sanctuary: boolean, boss = false): void {
-    const dist = sanctuary ? 700 : boss ? 860 : THREE.MathUtils.clamp(500 + sep * 0.4, 530, 780);
-    const height = sanctuary ? 230 : boss ? dist * 0.58 : dist * 0.64;
-    const back = sanctuary ? 540 : dist * 0.7;
+    const dist = sanctuary ? 720 : boss ? 880 : THREE.MathUtils.clamp(500 + sep * 0.4, 530, 780);
+    const height = sanctuary ? 196 : boss ? dist * 0.5 : dist * 0.54;
+    const back = sanctuary ? 560 : dist * 0.74;
     const sway = sanctuary ? Math.sin(performance.now() / 2400) * 18 : 0;
     const targetPos = new THREE.Vector3(x + sway, height, z + back);
     const targetLook = new THREE.Vector3(x, sanctuary ? 42 : 18, z - 10);

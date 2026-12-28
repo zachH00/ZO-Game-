@@ -173,7 +173,7 @@ export function createBram(): HeroRig {
   const gold = std({ color: "#e8c27a", roughness: 0.24, metalness: 0.92 });
   const cloth = std({ color: "#6a3820", roughness: 0.76 });
   const ember = glow("#f0b35a", 2.05);
-  const rune = glow("#ffd27a", 1.7, 0.88);
+  const rune = glow("#c9842a", 0.85, 0.95);
   rune.side = THREE.DoubleSide;
 
   put(body, GEO.cyl8, plate, 0, 20.2, 0.3, 7.4, 15.2, 5.6);
@@ -210,16 +210,20 @@ export function createBram(): HeroRig {
   const weaponL = new THREE.Group();
   weaponL.position.set(-1.4, -8.8, 3.4);
   armL.add(weaponL);
-  const frame = new THREE.Mesh(kiteShield(), iron);
+  const frame = new THREE.Mesh(kiteShield(), std({ color: "#2a2428", roughness: 0.38, metalness: 0.82 }));
   frame.castShadow = true;
   weaponL.add(frame);
   const rim = new THREE.Mesh(kiteShield(), gold);
-  rim.scale.set(1.1, 1.1, 0.42);
-  rim.position.z = -0.35;
+  rim.scale.set(1.08, 1.08, 0.38);
+  rim.position.z = -0.42;
   weaponL.add(rim);
+  const face = new THREE.Mesh(kiteShield(), std({ color: "#3a3034", roughness: 0.42, metalness: 0.7 }));
+  face.scale.set(0.78, 0.78, 0.55);
+  face.position.z = 0.85;
+  weaponL.add(face);
   const shield = new THREE.Mesh(GEO.hex, rune);
-  shield.scale.set(6.4, 6.4, 8);
-  shield.position.z = 1.15;
+  shield.scale.set(4.2, 4.2, 6);
+  shield.position.z = 1.35;
   shield.rotation.x = Math.PI / 2;
   weaponL.add(shield);
   put(weaponL, GEO.octa, ember, 0, 0.2, 1.5, 1.5, 1.5, 0.7, false);

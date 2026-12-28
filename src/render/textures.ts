@@ -4,6 +4,7 @@ export interface SurfaceMaps {
   map: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
+  emissiveMap?: THREE.CanvasTexture;
 }
 
 function canvas(size: number): { c: HTMLCanvasElement; g: CanvasRenderingContext2D } {
@@ -88,23 +89,18 @@ function normalFrom(src: HTMLCanvasElement, strength = 2.4): HTMLCanvasElement {
   return c;
 }
 
-function mapsFrom(albedo: HTMLCanvasElement, repeatX: number, repeatY: number, invertRough = false, clamp = false): SurfaceMaps {
+function mapsFrom(albedo: HTMLCanvasElement, repeatX: number, repeatY: number, invertRough = false, clamp = false, emissive?: HTMLCanvasElement): SurfaceMaps {
   return {
     map: tex(albedo, repeatX, repeatY, true, clamp),
     roughnessMap: tex(roughnessFrom(albedo, invertRough), repeatX, repeatY, false, clamp),
     normalMap: tex(normalFrom(albedo, 3.1), repeatX, repeatY, false, clamp),
+    emissiveMap: emissive ? tex(emissive, repeatX, repeatY, true, clamp) : undefined,
   };
 }
 
 function hexToRgb(hex: string): [number, number, number] {
   const h = hex.replace("#", "");
   return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
-}
-
-function shade(hex: string, delta: number): string {
-  const [r, g, b] = hexToRgb(hex);
-  const c = (v: number) => Math.max(0, Math.min(255, Math.round(v + delta)));
-  return `rgb(${c(r)},${c(g)},${c(b)})`;
 }
 
 function mulberry32(seed: number): () => number {
@@ -128,108 +124,124 @@ export function stoneTiles(opts: {
   gold?: string;
   seed?: number;
 }): SurfaceMaps {
-  const size = 1024;
+  const size = 512;
   const { c, g } = canvas(size);
+  const emit = canvas(size);
   const rand = mulberry32(opts.seed ?? 17);
-  g.fillStyle = opts.grout;
-  g.fillRect(0, 0, size, size);
+  const [br, bg, bb] = hexToRgb(opts.base);
+  const [gr, gg, gb] = hexToRgb(opts.grout);
+  const seamGlow = opts.vein ?? opts.gold ?? opts.rune;
+  const [vr, vg, vb] = hexToRgb(seamGlow);
 
-  let y = 0;
-  let row = 0;
-  while (y < size) {
-    const rowH = 78 + Math.floor(rand() * 46);
-    let x = row % 2 === 0 ? 0 : -40 - Math.floor(rand() * 50);
-    while (x < size) {
-      const w = 92 + Math.floor(rand() * 86);
-      const inset = 4 + rand() * 2.4;
-      const jitter = (rand() - 0.5) * 18;
-      const sx = x + inset;
-      const sy = y + inset;
-      const sw = w - inset * 2;
-      const sh = rowH - inset * 2;
-      g.fillStyle = shade(opts.base, jitter);
-      g.beginPath();
-      g.moveTo(sx + 3, sy);
-      g.lineTo(sx + sw - 2, sy + 1);
-      g.lineTo(sx + sw, sy + sh - 3);
-      g.lineTo(sx + 1, sy + sh);
-      g.closePath();
-      g.fill();
-
-      g.fillStyle = `rgba(255,255,255,${0.07 + rand() * 0.06})`;
-      g.fillRect(sx + 2, sy + 2, sw - 4, 7);
-      g.fillStyle = `rgba(255,255,255,${0.04 + rand() * 0.04})`;
-      g.fillRect(sx + 2, sy + 2, 6, sh - 4);
-      g.fillStyle = `rgba(0,0,0,${0.16 + rand() * 0.1})`;
-      g.fillRect(sx + 2, sy + sh - 8, sw - 4, 6);
-      g.fillRect(sx + sw - 7, sy + 2, 5, sh - 4);
-
+  const cols = 10;
+  const rows = 8;
+  const sites: { x: number; y: number; tone: number; warm: number }[] = [];
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const jx = (rand() - 0.5) * (size / cols) * 0.78;
+      const jy = (rand() - 0.5) * (size / rows) * 0.78;
+      sites.push({
+        x: ((col + 0.5) * size) / cols + jx,
+        y: ((row + 0.5) * size) / rows + jy,
+        tone: (rand() - 0.5) * 42,
+        warm: rand(),
+      });
       if (rand() > 0.62) {
-        g.strokeStyle = opts.crack;
-        g.globalAlpha = 0.28 + rand() * 0.2;
-        g.lineWidth = 1.1;
-        g.beginPath();
-        let cx = sx + 10 + rand() * (sw - 20);
-        let cy = sy + 10 + rand() * (sh - 20);
-        g.moveTo(cx, cy);
-        for (let s = 0; s < 3; s++) {
-          cx += (rand() - 0.5) * 22;
-          cy += (rand() - 0.5) * 18;
-          g.lineTo(cx, cy);
+        sites.push({
+          x: ((col + 0.15 + rand() * 0.7) * size) / cols,
+          y: ((row + 0.15 + rand() * 0.7) * size) / rows,
+          tone: (rand() - 0.5) * 48,
+          warm: rand(),
+        });
+      }
+    }
+  }
+
+  const img = g.createImageData(size, size);
+  const glowImg = emit.g.createImageData(size, size);
+  const wrap = (v: number) => (v + size) % size;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let best = 1e9;
+      let second = 1e9;
+      let id = 0;
+      for (let i = 0; i < sites.length; i++) {
+        const s = sites[i]!;
+        let dx = Math.abs(x - s.x);
+        let dy = Math.abs(y - s.y);
+        if (dx > size * 0.5) dx = size - dx;
+        if (dy > size * 0.5) dy = size - dy;
+        const d = dx * dx + dy * dy;
+        if (d < best) {
+          second = best;
+          best = d;
+          id = i;
+        } else if (d < second) second = d;
+      }
+      const site = sites[id]!;
+      const edge = Math.sqrt(second) - Math.sqrt(best);
+      const i = (y * size + x) * 4;
+      const seam = edge < 1.55;
+      const bevel = Math.min(1, edge / 7);
+      const lift = (1 - bevel) * 18;
+      const n = ((x * 13 + y * 7 + id * 17) % 11) - 5;
+      let r: number;
+      let gc: number;
+      let b: number;
+      if (seam) {
+        const glowSeam = site.warm > 0.74;
+        r = glowSeam ? vr : gr;
+        gc = glowSeam ? vg : gg;
+        b = glowSeam ? vb : gb;
+        glowImg.data[i] = glowSeam ? vr : 0;
+        glowImg.data[i + 1] = glowSeam ? vg : 0;
+        glowImg.data[i + 2] = glowSeam ? vb : 0;
+      } else {
+        r = br + site.tone + lift + n;
+        gc = bg + site.tone * 0.86 + lift * 0.8 + n;
+        b = bb + site.tone * 0.7 + lift * 0.55 + n;
+        if (site.warm > 0.82) {
+          r += 10;
+          gc += 4;
         }
-        g.stroke();
-        g.globalAlpha = 1;
+        glowImg.data[i] = 0;
+        glowImg.data[i + 1] = 0;
+        glowImg.data[i + 2] = 0;
       }
-      x += w;
+      img.data[i] = Math.max(0, Math.min(255, r));
+      img.data[i + 1] = Math.max(0, Math.min(255, gc));
+      img.data[i + 2] = Math.max(0, Math.min(255, b));
+      img.data[i + 3] = 255;
+      glowImg.data[i + 3] = 255;
     }
-    y += rowH;
-    row += 1;
   }
+  g.putImageData(img, 0, 0);
+  emit.g.putImageData(glowImg, 0, 0);
 
-  if (opts.vein) {
-    g.strokeStyle = opts.vein;
-    g.lineWidth = 3.4;
-    g.globalAlpha = 0.55;
-    g.shadowColor = opts.vein;
-    g.shadowBlur = 10;
-    for (let i = 0; i < 7; i++) {
-      g.beginPath();
-      let vx = rand() * size;
-      let vy = rand() * size;
-      g.moveTo(vx, vy);
-      for (let s = 0; s < 8; s++) {
-        vx += (rand() - 0.45) * 90;
-        vy += (rand() - 0.5) * 70;
-        g.lineTo(vx, vy);
-      }
-      g.stroke();
+  g.strokeStyle = opts.crack;
+  g.lineWidth = 1.15;
+  for (let i = 0; i < 28; i++) {
+    g.globalAlpha = 0.22 + rand() * 0.28;
+    g.beginPath();
+    let cx = rand() * size;
+    let cy = rand() * size;
+    g.moveTo(cx, cy);
+    for (let s = 0; s < 4; s++) {
+      cx = wrap(cx + (rand() - 0.5) * 28);
+      cy = wrap(cy + (rand() - 0.5) * 22);
+      g.lineTo(cx, cy);
     }
-    g.shadowBlur = 0;
-    g.globalAlpha = 1;
+    g.stroke();
   }
+  g.globalAlpha = 1;
 
-  if (opts.gold) {
-    g.strokeStyle = opts.gold;
-    g.lineWidth = 2.2;
-    g.globalAlpha = 0.42;
-    for (let i = 0; i < 5; i++) {
-      const gy = 80 + i * 180 + rand() * 40;
-      g.beginPath();
-      g.moveTo(0, gy);
-      for (let x = 0; x <= size; x += 40) g.lineTo(x, gy + Math.sin(x * 0.04 + i) * 10);
-      g.stroke();
-    }
-    g.globalAlpha = 1;
-  }
-
-  const ao = g.createRadialGradient(size / 2, size / 2, size * 0.28, size / 2, size / 2, size * 0.72);
+  const ao = g.createRadialGradient(size / 2, size / 2, size * 0.3, size / 2, size / 2, size * 0.74);
   ao.addColorStop(0, "rgba(0,0,0,0)");
-  ao.addColorStop(1, "rgba(0,0,0,0.38)");
+  ao.addColorStop(1, "rgba(0,0,0,0.34)");
   g.fillStyle = ao;
   g.fillRect(0, 0, size, size);
-
-  noise(g, size, 0.07, opts.base);
-  return mapsFrom(c, 1, 1, false, true);
+  noise(g, size, 0.05, opts.base);
+  return mapsFrom(c, 1, 1, false, true, emit.c);
 }
 
 export function aoOverlay(
@@ -426,4 +438,5 @@ export function disposeMaps(maps: SurfaceMaps): void {
   maps.map.dispose();
   maps.roughnessMap.dispose();
   maps.normalMap.dispose();
+  maps.emissiveMap?.dispose();
 }
