@@ -67,27 +67,63 @@ function paintHp(canvas: HTMLCanvasElement, ratio: number, flash: boolean, enemy
   g.strokeRect(11, 3, 170, 11);
   g.fillStyle = flash ? "#ffe7a3" : "#ff6b4a";
   g.fillRect(13, 5, Math.max(0, 166 * ratio), 7);
-  if (!enemy) return;
-  g.font = "700 13px Trebuchet MS, sans-serif";
-  g.textAlign = "left";
-  let x = 10;
-  const badge = (label: string, color: string) => {
-    g.fillStyle = "rgba(8,4,10,0.82)";
-    const w = g.measureText(label).width + 8;
-    g.fillRect(x - 2, 20, w, 18);
-    g.fillStyle = color;
-    g.fillText(label, x + 2, 34);
-    x += w + 4;
-  };
-  if (enemy.burn > 0) badge(`▲x${enemy.burn}`, "#ff9a4a");
-  if (enemy.frost > 0) badge(`❄x${enemy.frost}`, "#9ad8ff");
-  if (enemy.marked) badge("MARK", "#c9a0ff");
-  if (enemy.vulnerable > 0) badge("VULN", "#ff6b8a");
+  void enemy;
 }
 
 function eyes(root: THREE.Object3D, color: string, y: number, z: number, spread = 1.6): void {
-  put(root, GEO.box, glow(color, 2.4), -spread, y, z, 1.5, 0.42, 0.35, false);
-  put(root, GEO.box, glow(color, 2.4), spread, y, z, 1.5, 0.42, 0.35, false);
+  put(root, GEO.sphere, glow(color, 3.2), -spread, y, z, 0.85, 0.7, 0.55, false);
+  put(root, GEO.sphere, glow(color, 3.2), spread, y, z, 0.85, 0.7, 0.55, false);
+}
+
+function detailMonster(root: THREE.Object3D, kind: Enemy["kind"]): void {
+  const hide = std({ color: "#4a2418", roughness: 0.62, metalness: 0.18 });
+  const bone = std({ color: "#d8c8a8", roughness: 0.45, metalness: 0.12 });
+  const claw = std({ color: "#2a2018", roughness: 0.4, metalness: 0.35 });
+  const jaw = (y: number, z: number, w = 4.2) => {
+    put(root, GEO.box, hide, 0, y, z, w, 1.4, 2.6);
+    put(root, GEO.cone, bone, -1.2, y - 0.6, z + 1.4, 0.35, 1.6, 0.35).rotation.x = Math.PI;
+    put(root, GEO.cone, bone, 1.2, y - 0.6, z + 1.4, 0.35, 1.6, 0.35).rotation.x = Math.PI;
+  };
+  const horns = (y: number, spread = 3.4, h = 8) => {
+    const l = put(root, GEO.cone, bone, -spread, y, -0.4, 1.1, h, 1.1);
+    const r = put(root, GEO.cone, bone, spread, y, -0.4, 1.1, h, 1.1);
+    l.rotation.z = 0.45;
+    r.rotation.z = -0.45;
+  };
+  const claws = (y: number, z: number) => {
+    for (const x of [-6.6, 6.6]) {
+      put(root, GEO.cone, claw, x, y, z, 0.45, 3.4, 0.45).rotation.x = 1.1;
+    }
+  };
+  if (kind === "ashWretch" || kind === "shieldedRusher") {
+    horns(30, 3.2, 7.4);
+    jaw(22.4, 4.6, 3.8);
+    claws(8, 4.2);
+    put(root, GEO.cone, hide, 0, 16, -5.4, 1.4, 10, 1.4).rotation.x = 1.2;
+  } else if (kind === "kilnSpitter") {
+    horns(33, 3.6, 6.2);
+    jaw(25.4, 7.4, 4.4);
+    put(root, GEO.cone, hide, 0, 18, -6, 1.6, 12, 1.6).rotation.x = 1.15;
+    claws(9, 3.4);
+  } else if (kind === "ironPhalanx") {
+    horns(40, 3.8, 6);
+    jaw(32.6, 5.2, 4);
+    claws(10, 3);
+  } else if (kind === "hexWeaver" || kind === "chainBinder" || kind === "riftStalker") {
+    horns(kind === "chainBinder" ? 40 : 36, 2.8, 7);
+    jaw(kind === "chainBinder" ? 34 : 27, 4.4, 3.4);
+    claws(10, 3.6);
+  } else if (kind === "cinderMortar" || kind === "mortarSplitter") {
+    horns(24, 6, 5);
+    jaw(14, 8, 6);
+  } else if (kind === "cinderWarden" || kind === "sovereign" || kind === "solis" || kind === "umbra") {
+    horns(kind === "sovereign" ? 58 : 46, 5.2, 10);
+    jaw(kind === "sovereign" ? 48 : 40, 6.4, 5.4);
+    claws(12, 5);
+  } else if (kind === "kilnHeart" || kind === "ossuaryHeart") {
+    horns(50, 8, 9);
+    jaw(28, 10, 7);
+  }
 }
 
 export function createFoe(kind: Enemy["kind"]): FoeRig {
@@ -328,6 +364,8 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     put(root, GEO.box, gold, 0, 18, 5.4, 10, 1.4, 1.2);
     barY = 80;
   }
+
+  detailMonster(root, kind);
 
   const mark = markRing();
   const telegraph = telegraphRing();

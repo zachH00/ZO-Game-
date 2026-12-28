@@ -33,7 +33,8 @@ export class Renderer {
   private bram: HeroRig;
   private hubVex: HeroRig;
   private hubBram: HeroRig;
-  hubWeapons: Record<"vex" | "bram", WeaponId> = { vex: "twinblades", bram: "aegis" };
+  hubWeapons: Record<"vex" | "bram", WeaponId> = { vex: "sword", bram: "rifle" };
+  hubTiers: Record<"vex" | "bram", number> = { vex: 1, bram: 1 };
   private foes = new Map<number, FoeRig>();
   private actors = new THREE.Group();
   private raycaster = new THREE.Raycaster();
@@ -53,7 +54,7 @@ export class Renderer {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.02;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setClearColor(0x07050b, 1);
@@ -95,7 +96,7 @@ export class Renderer {
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), 0.16, 0.28, 0.94);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), 0.08, 0.22, 0.96);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
 
@@ -148,8 +149,8 @@ export class Renderer {
     this.hubVex.root.rotation.y = 0.35;
     this.hubBram.root.rotation.y = -0.35;
     const now = performance.now() / 1000;
-    idleHero(this.hubVex, "vex", this.hubWeapons.vex, now, dt);
-    idleHero(this.hubBram, "bram", this.hubWeapons.bram, now, dt);
+    idleHero(this.hubVex, "vex", this.hubWeapons.vex, now, dt, this.hubTiers.vex);
+    idleHero(this.hubBram, "bram", this.hubWeapons.bram, now, dt, this.hubTiers.bram);
     this.hubVex.root.position.set(SANCTUARY_SPOTS.vex.x, 0, SANCTUARY_SPOTS.vex.y);
     this.hubBram.root.position.set(SANCTUARY_SPOTS.bram.x, 0, SANCTUARY_SPOTS.bram.y);
     this.hubVex.root.rotation.y = 0.35;
@@ -172,8 +173,8 @@ export class Renderer {
     this.hubBram.root.visible = false;
     this.vex.root.visible = true;
     this.bram.root.visible = true;
-    updateHero(this.vex, world.players.vex, world.time, dt, world.weapons.vex, !!world.evolved.vex);
-    updateHero(this.bram, world.players.bram, world.time, dt, world.weapons.bram, !!world.evolved.bram);
+    updateHero(this.vex, world.players.vex, world.time, dt, world.weapons.vex, !!world.evolved.vex, world.progress.swordTier);
+    updateHero(this.bram, world.players.bram, world.time, dt, world.weapons.bram, !!world.evolved.bram, world.progress.gunTier);
     this.syncFoes(world);
     this.fx.sync(world, world.time);
     this.aimMark.visible = true;
@@ -222,7 +223,7 @@ export class Renderer {
   }
 
   private frameCamera(x: number, z: number, sep: number, shake: number, dt: number, sanctuary: boolean, boss = false, dirX = 0, dirY = 0): void {
-    const dist = sanctuary ? 720 : boss ? 880 : THREE.MathUtils.clamp(500 + sep * 0.4, 530, 780);
+    const dist = sanctuary ? 560 : boss ? 760 : THREE.MathUtils.clamp(360 + sep * 0.28, 390, 560);
     const height = sanctuary ? 196 : boss ? dist * 0.5 : dist * 0.54;
     const back = sanctuary ? 560 : dist * 0.74;
     const sway = sanctuary ? Math.sin(performance.now() / 2400) * 18 : 0;

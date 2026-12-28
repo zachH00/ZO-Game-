@@ -89,6 +89,7 @@ export interface Snapshot {
   boss: boolean;
   weapons: { vex: string; bram: string };
   evolved: { vex: string | null; bram: string | null };
+  progress?: { level: number; xp: number; pending: number; swordTier: number; gunTier: number; dashRank: number; powerRank: number; hpRank: number };
   players: { vex: SnapPlayer; bram: SnapPlayer };
   enemies: SnapEnemy[];
   events: SnapEvent[];
@@ -107,6 +108,7 @@ export interface SnapshotSource {
   revive: { soulEmbers: number };
   weapons: { vex: string; bram: string };
   evolved: { vex: string | null; bram: string | null };
+  progress?: { level: number; xp: number; pending: number; swordTier: number; gunTier: number; dashRank: number; powerRank: number; hpRank: number };
   players: { vex: Player; bram: Player };
   enemies: Enemy[];
   events: SnapEvent[];
@@ -179,6 +181,7 @@ export function buildSnapshot(world: SnapshotSource, phase: string): Snapshot {
     boss: world.boss,
     weapons: { vex: world.weapons.vex, bram: world.weapons.bram },
     evolved: { vex: world.evolved.vex, bram: world.evolved.bram },
+    progress: world.progress,
     players: { vex: packPlayer(world.players.vex), bram: packPlayer(world.players.bram) },
     enemies: world.enemies.map(packEnemy),
     events: world.events.map((ev) => ({ type: ev.type, cue: ev.cue, weight: ev.weight })),
@@ -198,6 +201,7 @@ export interface SnapshotTarget {
   revive: { soulEmbers: number };
   weapons: { vex: string; bram: string };
   evolved: { vex: string | null; bram: string | null };
+  progress?: { level: number; xp: number; pending: number; swordTier: number; gunTier: number; dashRank: number; powerRank: number; hpRank: number };
   players: { vex: Player; bram: Player };
   enemies: Enemy[];
   events: SnapEvent[];
@@ -219,6 +223,7 @@ export function applySnapshot(world: SnapshotTarget, snap: Snapshot): void {
   world.weapons.bram = snap.weapons.bram;
   world.evolved.vex = snap.evolved.vex;
   world.evolved.bram = snap.evolved.bram;
+  if (snap.progress && world.progress) world.progress = { ...snap.progress };
   Object.assign(world.players.vex, snap.players.vex);
   Object.assign(world.players.bram, snap.players.bram);
   const live = new Set(snap.enemies.map((e) => e.id));

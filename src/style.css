@@ -524,6 +524,46 @@ button.ghost:hover,
   bottom: 16px;
 }
 
+.sound-pill {
+  z-index: 8;
+  letter-spacing: 0.12em;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.sound-pill.on {
+  border-color: #7dffb0;
+  color: #d8ffe8;
+}
+
+.sound-pill.off {
+  border-color: #ff7a3c;
+  color: #ffd0a8;
+}
+
+.xp-bar {
+  margin: 6px auto 0;
+  width: min(240px, 70%);
+  height: 10px;
+  background: #102018;
+  border: 1px solid rgba(125, 255, 176, 0.45);
+}
+
+.xp-bar > i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #2f9d62, #7dffb0);
+}
+
+.card.gear {
+  min-height: 140px;
+  text-align: center;
+}
+
+.card.gear em {
+  font-size: 13px;
+}
+
 .puzzle-banner {
   margin-top: 6px;
   padding: 4px 8px;

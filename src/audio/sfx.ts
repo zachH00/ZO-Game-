@@ -15,15 +15,23 @@ export class Sfx {
   private groove: FloorGroove = FLOOR_GROOVES[0]!;
 
   unlock(): void {
+    const first = !this.unlocked;
     this.unlocked = true;
     const ctx = this.ensure();
+    if (ctx?.state === "suspended") void ctx.resume().then(() => this.kickBed());
+    else this.kickBed();
+    if (first && !this.muted) this.play("ui.unlock");
+  }
+
+  resumeIfNeeded(): void {
+    if (!this.unlocked || this.muted) return;
+    const ctx = this.ensure();
     if (ctx?.state === "suspended") void ctx.resume();
-    this.kickBed();
   }
 
   toggle(): boolean {
     this.muted = !this.muted;
-    if (this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.9, this.ctx?.currentTime ?? 0, 0.02);
+    if (this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : 1, this.ctx?.currentTime ?? 0, 0.02);
     if (this.muted) this.stopBed();
     else this.kickBed();
     return this.muted;
@@ -92,7 +100,7 @@ export class Sfx {
       const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new Ctor();
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.9;
+      this.master.gain.value = this.muted ? 0 : 1;
       const comp = this.ctx.createDynamicsCompressor();
       comp.threshold.value = -18;
       comp.knee.value = 20;

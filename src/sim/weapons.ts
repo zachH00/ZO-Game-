@@ -1,6 +1,6 @@
 import type { CharId } from "./types";
 
-export type WeaponId = "twinblades" | "glaive" | "chakrams" | "aegis" | "greathammer" | "halberd";
+export type WeaponId = "twinblades" | "glaive" | "chakrams" | "sword" | "aegis" | "greathammer" | "halberd" | "rifle";
 
 export interface WeaponDef {
   id: WeaponId;
@@ -17,6 +17,19 @@ export interface WeaponDef {
 }
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
+  sword: {
+    id: "sword",
+    owner: "vex",
+    name: "Iron Sword",
+    style: "A heavy sword slash with knockback.",
+    dash: "Dash cuts through the pack.",
+    special: "Cleave hits everything in front.",
+    guard: "Stay mobile.",
+    attackCd: 0.28,
+    range: 58,
+    damage: 12,
+    arc: 1.05,
+  },
   twinblades: {
     id: "twinblades",
     owner: "vex",
@@ -82,6 +95,19 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 26,
     arc: 0.85,
   },
+  rifle: {
+    id: "rifle",
+    owner: "bram",
+    name: "Flintlock",
+    style: "A loud gunshot that punches through a line.",
+    dash: "Dodge roll with a short guard.",
+    special: "Blast fires a wide shotgun cone.",
+    guard: "Dodge also raises a brief guard.",
+    attackCd: 0.38,
+    range: 220,
+    damage: 11,
+    arc: 0.22,
+  },
   halberd: {
     id: "halberd",
     owner: "bram",
@@ -97,8 +123,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   },
 };
 
-export const VEX_WEAPONS: WeaponId[] = ["twinblades", "glaive", "chakrams"];
-export const BRAM_WEAPONS: WeaponId[] = ["aegis", "greathammer", "halberd"];
+export const VEX_WEAPONS: WeaponId[] = ["sword", "twinblades", "glaive", "chakrams"];
+export const BRAM_WEAPONS: WeaponId[] = ["rifle", "aegis", "greathammer", "halberd"];
 
 export function weaponsFor(owner: CharId): WeaponId[] {
   return owner === "vex" ? VEX_WEAPONS : BRAM_WEAPONS;

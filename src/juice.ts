@@ -23,7 +23,7 @@ export function juiceKindFor(ev: { type: string; cue?: string; weight?: number }
   const cue = ev.cue ?? "";
   if (ev.type === "phase" || cue.endsWith(".phase")) return "phase";
   if (ev.type === "shatter" || cue === "ability.shatterSpark" || cue === "ability.detonate") return "shatter";
-  if ((ev.weight ?? 0) >= 0.85 || cue === "weapon.greathammer") return "heavy";
+  if ((ev.weight ?? 0) >= 0.85 || cue === "weapon.greathammer" || cue === "weapon.sword" || cue === "weapon.rifle") return "heavy";
   if (ev.type === "hit" || ev.type === "boom" || ev.type === "parry" || ev.type === "hurt") return "light";
   return null;
 }

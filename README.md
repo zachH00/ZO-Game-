@@ -4,9 +4,9 @@
 
 Public desktop build. Open the link in a PC browser and play. No sign-in required.
 
-A desktop PC prototype of Zach and Owen's two-player co-op action roguelike. Two distinct heroes share one flask, one revive budget, and a four-floor dungeon that learns how you fight. The live build uses a **Three.js 3D renderer** with an angled co-op camera, procedural biome materials, and articulated hero silhouettes.
+A desktop PC prototype of Zach and Owen's two-player co-op action game. Two human hunters — Vex with a sword, Bram with a gun — fight detailed monsters across four floors. The live build uses a **Three.js 3D renderer** with an angled co-op camera, grounded hero models, and readable combat HUD.
 
-This repo is the playable feel-test: snappy combat, co-op combos, co-op puzzle rooms, short escalating runs, and a Sanctuary hub between deaths. Target **widescreen desktop browsers** with keyboard + mouse, shared 2P keyboard, and PC gamepads.
+This repo is the playable feel-test: punchy combat, XP and gear upgrades, co-op puzzle rooms, short escalating runs, and room-code online co-op. Target **widescreen desktop browsers** with keyboard + mouse, shared 2P keyboard, and PC gamepads.
 
 Owen and Owen's bot: this README is the current map of the game. Simulation lives in `src/sim`, rendering in `src/render`, and the scene loop in `src/game.ts`.
 
@@ -21,7 +21,7 @@ Owen and Owen's bot: this README is the current map of the game. Simulation live
 - **Slay the Spire:** Burn, Frost, Mark, and Vulnerable stacks with Catalyst, Thermal Detonate, and Chain Exposure.
 - **Cult of the Lamb:** crisp dark-occult shapes and a Sanctuary between runs.
 
-You descend four floors, draft synergistic boons after rooms, solve a co-op puzzle on room 2 of each floor, and try to break **The Mirror Twins** in the Astral Spire. If both heroes fall, the run ends. The Sanctuary Keeper remembers what killed you.
+You descend four floors, earn XP from monster kills, pick a sword, gun, or stat upgrade on level-up, solve a co-op puzzle on room 2 of each floor, and try to break **The Mirror Twins** in the Astral Spire. If both heroes fall, the run ends.
 
 ## Design pillars
 
@@ -36,13 +36,13 @@ You descend four floors, draft synergistic boons after rooms, solve a co-op puzz
 
 Players choose who plays whom. In local 2P, P1 starts on Vex and P2 on Bram.
 
-### Vex — The Spark (Striker)
+### Vex — Sword hunter
 
-Fast blink-dash with brief i-frames. Attacks apply **Marked**. **Tether Anchor** plants a point Bram can slam off, or that the Tether Beam can arc through.
+Sword slash, dash, and a wide **Cleave**. Level-ups can upgrade the equipped sword, which changes in the 3D view.
 
-### Bram — The Ward (Vanguard)
+### Bram — Gun hunter
 
-Directional guard that blocks and parries. **Shatter Slam** detonates Marked enemies for co-op burst + stun. **Link Pulse** fires a **Tether Beam** between Vex and Bram.
+Gunshot, dodge, and a shotgun **Blast**. Level-ups can upgrade the equipped gun. Guard still works for puzzle rooms and shot blocking.
 
 ### Weapons and fighting styles
 
@@ -78,7 +78,7 @@ Each weapon mutates dash, guard or special, and the co-op combo that weapon want
 - **Isaac modifiers** stack: Split, Homing, Bounce, Orbit, Trail.
 - **Status engine:** attacks apply Burn, Frost, Mark, and Vulnerable. Catalyst doubles stacks on Special/Slam. Thermal Detonate pops Burn and Frost. Chain Exposure spreads Vulnerable. Boss detonations are capped so a stacked pop takes a chunk of the bar and leaves the phase fight intact.
 
-Open the **Build & Synergy Sheet** with `Esc` or `B`, or the HUD **Build** button, to inspect both weapons, Hammers, Evolutions, modifiers, statuses, and boons. Combat pauses while the sheet is open.
+The combat HUD shows HP, **level**, an **XP bar**, and short cooldown slots. Level-up pauses the fight and offers three short upgrade cards.
 
 ## Co-op puzzle rooms
 
@@ -107,7 +107,7 @@ Room 2 of every floor is a puzzle, not a combat pack. A one-line objective sits 
 | 3 | The Crown Vault | The Split Sovereign |
 | 4 | The Astral Spire | The Mirror Twins — Solis & Umbra |
 
-Each floor is room 1 combat, room 2 puzzle, room 3 combat (Floor 2 room 3 is the Cinder Warden), then the boss. Between rooms, **each character drafts a boon**. Floor 3's Split Sovereign splits and wants the Tether crossed. Floor 4's twins share a dual boss bar: Solis answers Vex's Mark, Umbra answers Bram's slam, and Phase 2's arena sweep is safe if the pair crosses the Tether or stands together inside Bram's Ward.
+Each floor is room 1 combat, room 2 puzzle, room 3 combat (Floor 2 room 3 is the Cinder Warden), then the boss. Kills drop XP orbs. Later floors and higher levels spawn tougher, faster packs. Floor 3's Split Sovereign splits. Floor 4's twins share a dual boss bar.
 
 ## Stakes and systems
 
@@ -127,19 +127,7 @@ One flask, limited charges, both heroes. A room clear restores at most a single 
 
 Floor transitions surface `The Dungeon Adapts: ...`
 
-The **Sanctuary** is the hub: Keeper dialogue, seat select, armory, The Bond Forge, Online Co-op, and the gate down.
-
-## The Bond Forge
-
-Open it from the Sanctuary with the **Bond Forge** button or `U`. The purse of Embers and Crowns persists in `localStorage` (`vex-bram-bond-forge`). A new profile starts with a small Keeper's stipend so the first choice is available before a clear. Data lives in `src/meta.ts`.
-
-The forge is one panel with three sections:
-
-1. **Toggleable Hero Perk Pairs.** Each row is a real build choice, not a flat stat. Spend Embers and Crowns once, then flip sides for free. Vex chooses **Quick-Step** or **Afterimage Dash**. Bram chooses **Bulwark Parry** or **Seismic Guard**. The pair chooses **Relic Favor** or **Hammer Favor**, which leans the next boon draft.
-2. **Shared Bond Constellation.** Permanent co-op upgrades: **Soul Flask Surge** (a drink boosts both heroes briefly), **Tether Conduit** (Tether pops restore a sliver of HP), **Twin Momentum** (alternating hits stack a co-op crit bonus), and **Extra Soul Flask** (+1 max charge).
-3. **Kiln Trials.** Toggle **Swift Foes**, **Armored Elites**, **Scarce Flask**, **Boss Frenzy**, and the high-risk **Glass Cannon** mutator. Each adds Trial Heat. Heat multiplies Ember and Crown payouts (`1 + Heat × 0.25`). When Heat is above zero, the combat HUD shows a Trial Heat badge.
-
-Floor boons still vanish on permadeath. The forge does not.
+The start flow is short: Play → Solo + AI, Local 2P, or Online. The hub is **Start Run** plus **Online Co-op**.
 
 ## Online co-op
 
@@ -152,7 +140,7 @@ From the Sanctuary, **Online Co-op** opens Host / Join.
 
 ## Feel: audio, juice, and motion
 
-There are still no audio files. `src/audio/sfx.ts` builds a Web Audio graph: gentle attack/decay, a few percent of pitch jitter so repeated hits do not machine-gun, and a master compressor into a limiter so stacked co-op hits stay loud without clipping. The context unlocks on the first click or key. `M` mutes combat cues and the music bed together.
+There are still no audio files. `src/audio/sfx.ts` builds a Web Audio graph with a loud master gain, compressor, and limiter. The context unlocks on the first click, tap, or key, then plays an unlock chirp. A **SOUND ON / MUTED / CLICK FOR SOUND** pill stays on screen. `M` mutes combat cues and the music bed together.
 
 Cues are keyed by family: Ember Twinblades, Sunfire Glaive, Cinder Chakrams, Aegis bash, Frostforged Greathammer, Runic Halberd; Iron Phalanx, Hex-Weaver, Cinder Mortar, Chain-Binder, and imp tells; boss stings for Kiln Heart, the Ossuary Heart, the Split Sovereign, Cinder Warden, and the Mirror Twins; plus dash, parry, combo pops, evolution, detonate, draft, puzzle lock-in, and room changes.
 
@@ -196,9 +184,9 @@ The AI partner Marks, Shatters, lines up Tether Beams, revives, and solves all t
 | --- | --- |
 | WASD | Move |
 | Mouse | Aim |
-| LMB or J | Attack / Mark combo |
-| RMB or K | Blink dash |
-| L or Q | Tether Anchor / weapon special |
+| LMB or J | Sword slash |
+| RMB or K | Dash |
+| L or Q | Cleave |
 | Space or E | Shared Soul Flask |
 
 **Playing Bram** (after Tab, or start as Bram)
@@ -207,10 +195,10 @@ The AI partner Marks, Shatters, lines up Tether Beams, revives, and solves all t
 | --- | --- |
 | WASD | Move |
 | Mouse | Aim / shield facing |
-| LMB or J | Heavy strike |
-| RMB or K | Shield / parry step |
-| L | Shatter Slam |
-| R | Link Pulse / Tether Beam |
+| LMB or J | Gunshot |
+| RMB or K | Dodge / guard |
+| L | Blast |
+| R | Tether Beam (puzzles / co-op) |
 | Space or E | Shared Soul Flask |
 
 ### 2P local co-op (shared keyboard)
