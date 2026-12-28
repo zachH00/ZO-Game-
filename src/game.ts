@@ -6,6 +6,7 @@ import { thinkPartner } from "./sim/ai";
 import { adaptFloor, createDuoStats, type FloorAdapt } from "./sim/director";
 import { CombatWorld } from "./sim/world";
 import type { CharId } from "./sim/types";
+import { WEAPONS, weaponsFor, type WeaponId } from "./sim/weapons";
 
 type Scene = "title" | "select" | "sanctuary" | "combat" | "draft" | "adapt" | "story" | "victory";
 type Mode = "solo" | "coop";
@@ -21,7 +22,8 @@ function boonIcon(id: string): string {
 }
 
 function boonRarity(id: string): string {
-  if (id.startsWith("risk")) return "relic";
+  if (id.startsWith("risk") || id.startsWith("duo")) return "relic";
+  if (id.startsWith("weapon")) return "rare";
   if (id.includes("heart") || id.includes("burst") || id.includes("parry") || id.includes("beam")) return "rare";
   return "common";
 }
@@ -53,6 +55,8 @@ export class Game {
   private fpsClock = 0;
   overlay: HTMLElement;
   hud: HTMLElement;
+  private loadout: Record<CharId, WeaponId> = { vex: "twinblades", bram: "aegis" };
+  private padArmory = false;
 
   constructor(canvas: HTMLCanvasElement, overlay: HTMLElement, hud: HTMLElement) {
     this.renderer = new Renderer(canvas);
@@ -102,6 +106,106 @@ export class Game {
     this.world.players.bram.abilityCd = 3.28;
   }
 
+  debugArmory(): void {
+    this.startSolo("vex");
+    this.chooseWeapon("vex", "glaive");
+    this.chooseWeapon("bram", "greathammer");
+  }
+
+  debugWeaponCombat(): void {
+    this.mode = "coop";
+    this.loadout = { vex: "glaive", bram: "greathammer" };
+    this.floor = 1;
+    this.room = 1;
+    this.startRoom();
+    this.world.players.vex.x = 520;
+    this.world.players.bram.x = 700;
+    this.world.step(0.016, {
+      vex: { ...emptyIntent(), attack: true, ax: 1, ay: 0 },
+      bram: { ...emptyIntent(), ability: true, shield: true },
+    });
+  }
+
+  debugCombo(): void {
+    this.mode = "coop";
+    this.loadout = { vex: "twinblades", bram: "aegis" };
+    this.floor = 1;
+    this.room = 1;
+    this.startRoom();
+    this.world.enemies = [];
+    this.world.players.vex.x = 620;
+    this.world.players.vex.y = 360;
+    this.world.players.vex.facing = 0;
+    this.world.players.bram.x = 660;
+    this.world.players.bram.y = 360;
+    this.world.spawn("ashWretch", 690, 360, 400);
+    this.world.players.bram.shieldUp = true;
+    this.world.step(0.016, {
+      vex: { ...emptyIntent(), attack: true, ax: 1, ay: 0 },
+      bram: { ...emptyIntent(), shield: true, ax: 1, ay: 0 },
+    });
+  }
+
+  debugDraftDuo(): void {
+    this.mode = "solo";
+    this.loadout = { vex: "glaive", bram: "greathammer" };
+    this.floor = 1;
+    this.room = 1;
+    this.startRoom();
+    this.taken.clear();
+    this.draftOwner = "vex";
+    this.draftPicks = [
+      { id: "duo-spark", owner: "shared", name: "Shatter-Spark", desc: "Duo: Vex striking a Greathammer-chilled foe detonates a thermal burst.", tag: "duo" },
+      { id: "weapon-glaive", owner: "vex", name: "Long Sunfire", desc: "Weapon: Sunfire Glaive arcs reach farther.", tag: "weapon", weapon: "glaive" },
+      { id: "duo-bulwark", owner: "shared", name: "Solar Vow", desc: "Duo: Sunfire Bulwark grows when Vex strikes inside the Aegis dome.", tag: "duo" },
+    ];
+    this.scene = "draft";
+    this.renderMenus();
+  }
+
+  private chooseWeapon(owner: CharId, weapon: WeaponId): void {
+    if (!this.world.equipWeapon(owner, weapon) && WEAPONS[weapon].owner !== owner) return;
+    this.loadout[owner] = weapon;
+    this.world.equipWeapon(owner, weapon);
+    this.renderer.hubWeapons = { ...this.loadout };
+    this.sfx.ui();
+    if (this.scene === "sanctuary") this.renderMenus();
+  }
+
+  private stepArmory(): void {
+    const cycle = (owner: CharId, dir: number) => {
+      const list = weaponsFor(owner);
+      const i = list.indexOf(this.loadout[owner]);
+      this.chooseWeapon(owner, list[(i + dir + list.length) % list.length]!);
+    };
+    if (this.input.consume("Digit1")) this.chooseWeapon("vex", "twinblades");
+    if (this.input.consume("Digit2")) this.chooseWeapon("vex", "glaive");
+    if (this.input.consume("Digit3")) this.chooseWeapon("vex", "chakrams");
+    if (this.input.consume("Digit8")) this.chooseWeapon("bram", "aegis");
+    if (this.input.consume("Digit9")) this.chooseWeapon("bram", "greathammer");
+    if (this.input.consume("Digit0")) this.chooseWeapon("bram", "halberd");
+    if (this.input.consume("KeyQ")) cycle("vex", 1);
+    if (this.input.consume("KeyE")) cycle("bram", 1);
+    const pad = this.input.pollPads()[0];
+    if (pad?.buttons[4]?.pressed && !this.padArmory) cycle("vex", 1);
+    if (pad?.buttons[5]?.pressed && !this.padArmory) cycle("bram", 1);
+    this.padArmory = !!(pad?.buttons[4]?.pressed || pad?.buttons[5]?.pressed);
+  }
+
+  private armoryPanel(owner: CharId): string {
+    const weapon = WEAPONS[this.loadout[owner]];
+    return `<div class="armory-card ${owner}">
+      <p class="kicker">${owner === "vex" ? "Vex Armory" : "Bram Armory"}</p>
+      <strong>${weapon.name}</strong>
+      <span>${weapon.style}</span>
+      <em>${weapon.dash}</em>
+      <em>${owner === "bram" ? weapon.guard : weapon.special}</em>
+      <div class="row">${weaponsFor(owner)
+        .map((id) => `<button class="choice ${this.loadout[owner] === id ? "selected" : ""}" data-weapon="${id}">${WEAPONS[id].name}</button>`)
+        .join("")}</div>
+    </div>`;
+  }
+
   startSolo(as: CharId): void {
     this.mode = "solo";
     this.p1Char = as;
@@ -138,6 +242,8 @@ export class Game {
     const boss = this.room > this.roomsPerFloor;
     const bias = this.adapt?.spawnBias ?? ["ashWretch", "kilnSpitter"];
     this.world.startRoom(this.floor, this.room, boss, bias);
+    this.world.equipWeapon("vex", this.loadout.vex);
+    this.world.equipWeapon("bram", this.loadout.bram);
     this.scene = "combat";
     this.renderMenus();
   }
@@ -160,6 +266,7 @@ export class Game {
       this.sfx.ui();
     }
 
+    if (this.scene === "sanctuary") this.stepArmory();
     if (this.scene === "combat") this.stepCombat(dt);
 
     if (this.scene === "combat") this.renderer.drawWorld(this.world, this.world.shake);
@@ -241,7 +348,7 @@ export class Game {
 
   private openDraft(owner: CharId): void {
     this.draftOwner = owner;
-    this.draftPicks = draftChoices(owner, this.taken);
+    this.draftPicks = draftChoices(owner, this.taken, this.world.weapons);
     this.scene = "draft";
     this.renderMenus();
   }
@@ -305,7 +412,7 @@ export class Game {
         <div class="portrait vex">
           <div class="badge">${VEX_EMBLEM}</div>
           <div>
-            <div class="name">Vex · Spark ${v.state !== "alive" ? "· BLEEDING" : ""}</div>
+            <div class="name">Vex · ${WEAPONS[this.world.weapons.vex].name} ${v.state !== "alive" ? "· BLEEDING" : ""}</div>
             <div class="bar"><i style="width:${(v.hp / v.maxHp) * 100}%"></i></div>
             <div class="hpnum">${Math.max(0, Math.ceil(v.hp))}/${v.maxHp}</div>
           </div>
@@ -318,7 +425,7 @@ export class Game {
         <div class="portrait bram">
           <div class="badge">${BRAM_EMBLEM}</div>
           <div>
-            <div class="name">Bram · Ward ${b.state !== "alive" ? "· BLEEDING" : ""}</div>
+            <div class="name">Bram · ${WEAPONS[this.world.weapons.bram].name} ${b.state !== "alive" ? "· BLEEDING" : ""}</div>
             <div class="bar"><i style="width:${(b.hp / b.maxHp) * 100}%"></i></div>
             <div class="hpnum">${Math.max(0, Math.ceil(b.hp))}/${b.maxHp}</div>
           </div>
@@ -408,12 +515,23 @@ export class Game {
             <button class="ghost" id="rechoose">Change seats</button>
           </div>
           <p class="hintline">Deaths ${this.deaths} · Crowns broken ${this.wins}. Floor boons are lost on permadeath.</p>
-        </div></div>`;
+        </div></div>
+        <div class="armory">
+          ${this.armoryPanel("vex")}
+          ${this.armoryPanel("bram")}
+        </div>`;
       this.overlay.querySelector("#descend")?.addEventListener("click", () => this.beginRun());
       this.overlay.querySelector("#rechoose")?.addEventListener("click", () => {
         this.scene = "select";
         this.renderMenus();
       });
+      this.overlay.querySelectorAll("[data-weapon]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const id = (el as HTMLElement).dataset.weapon as WeaponId;
+          this.chooseWeapon(WEAPONS[id].owner, id);
+        });
+      });
+      this.renderer.hubWeapons = { ...this.loadout };
       return;
     }
     if (this.scene === "draft") {

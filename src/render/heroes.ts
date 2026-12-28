@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GEO, glow, put, std } from "./kit";
 import { facingYaw } from "./coords";
 import type { Player } from "../sim/types";
+import type { WeaponId } from "../sim/weapons";
 
 export interface HeroRig {
   root: THREE.Group;
@@ -21,6 +22,8 @@ export interface HeroRig {
   slashB?: THREE.Mesh;
   lastAttackCd: number;
   swing: number;
+  weapon: WeaponId;
+  kits: Partial<Record<WeaponId, THREE.Object3D[]>>;
 }
 
 function limb(parent: THREE.Object3D, mat: THREE.Material, y: number, sx: number, sy: number): THREE.Mesh {
@@ -146,7 +149,35 @@ export function createVex(): HeroRig {
   shadow.rotation.x = -Math.PI / 2;
   root.scale.setScalar(2.28);
 
-  return { root, body, cloak, scarf, weaponL, weaponR, armL, armR, legL, legR, sigils, clones, slash, slashB, lastAttackCd: 0, swing: 0 };
+  const rig: HeroRig = { root, body, cloak, scarf, weaponL, weaponR, armL, armR, legL, legR, sigils, clones, slash, slashB, lastAttackCd: 0, swing: 0, weapon: "twinblades", kits: {} };
+  dressVex(rig);
+  return rig;
+}
+
+function dressVex(rig: HeroRig): void {
+  const blade = glow("#ffb15a", 1.8);
+  const haft = std({ color: "#5a3420", roughness: 0.5, metalness: 0.3 });
+  const glaive = new THREE.Group();
+  put(glaive, GEO.cyl, haft, 0, 0, 10, 0.7, 28, 0.7);
+  const head = put(glaive, GEO.crescent, blade, 0, 0, 26, 8, 8, 8, false);
+  head.rotation.y = Math.PI / 2;
+  glaive.visible = false;
+  rig.weaponR.add(glaive);
+
+  const chakL = new THREE.Group();
+  const chakR = new THREE.Group();
+  const disc = glow("#ff9a4a", 2);
+  const ringL = put(chakL, GEO.torus, disc, 0, 0, 2, 5.2, 5.2, 5.2, false);
+  ringL.rotation.x = Math.PI / 2;
+  const ringR = put(chakR, GEO.torus, disc, 0, 0, 2, 5.2, 5.2, 5.2, false);
+  ringR.rotation.x = Math.PI / 2;
+  chakL.visible = false;
+  chakR.visible = false;
+  rig.weaponL.add(chakL);
+  rig.weaponR.add(chakR);
+  rig.kits.glaive = [glaive];
+  rig.kits.chakrams = [chakL, chakR];
+  rig.kits.twinblades = rig.weaponL.children.filter((c) => c !== chakL).concat(rig.weaponR.children.filter((c) => c !== glaive && c !== chakR));
 }
 
 function kiteShield(): THREE.ExtrudeGeometry {
@@ -268,7 +299,7 @@ export function createBram(): HeroRig {
   shadow.rotation.x = -Math.PI / 2;
   root.scale.setScalar(2.36);
 
-  return {
+  const rig: HeroRig = {
     root,
     body,
     cloak: cape,
@@ -285,10 +316,48 @@ export function createBram(): HeroRig {
     slash,
     lastAttackCd: 0,
     swing: 0,
+    weapon: "aegis",
+    kits: {},
   };
+  dressBram(rig);
+  return rig;
 }
 
-export function updateHero(rig: HeroRig, p: Player, time: number, dt: number): void {
+function dressBram(rig: HeroRig): void {
+  const iron = std({ color: "#6a7c88", roughness: 0.32, metalness: 0.8 });
+  const frost = glow("#9ad8ff", 1.4);
+  const gold = std({ color: "#e8c27a", roughness: 0.28, metalness: 0.88 });
+  const hammer = new THREE.Group();
+  put(hammer, GEO.cyl, iron, 0, 0, 8, 1.2, 18, 1.2);
+  put(hammer, GEO.box, iron, 0, 0, 18, 12, 7, 7);
+  put(hammer, GEO.box, frost, 0, 0, 18, 12.6, 1.4, 7.4, false);
+  hammer.visible = false;
+  rig.weaponR.add(hammer);
+
+  const halberd = new THREE.Group();
+  put(halberd, GEO.cyl, gold, 0, 0, 14, 0.7, 34, 0.7);
+  put(halberd, GEO.cone, glow("#e8c27a", 1.5), 0, 0, 32, 2.2, 8, 2.2, false).rotation.x = Math.PI / 2;
+  put(halberd, GEO.box, iron, 2.4, 0, 28, 6, 1.2, 3);
+  halberd.visible = false;
+  rig.weaponR.add(halberd);
+
+  const aegisBits = [...rig.weaponL.children, ...rig.weaponR.children.filter((c) => c !== hammer && c !== halberd)];
+  rig.kits.aegis = aegisBits;
+  rig.kits.greathammer = [hammer];
+  rig.kits.halberd = [halberd];
+}
+
+export function applyWeapon(rig: HeroRig, weapon: WeaponId): void {
+  if (rig.weapon === weapon) return;
+  rig.weapon = weapon;
+  for (const [id, parts] of Object.entries(rig.kits)) {
+    const on = id === weapon;
+    for (const part of parts ?? []) part.visible = on;
+  }
+}
+
+export function updateHero(rig: HeroRig, p: Player, time: number, dt: number, weapon?: WeaponId): void {
+  if (weapon) applyWeapon(rig, weapon);
   rig.root.position.set(p.x, 0, p.y);
   rig.root.rotation.y = facingYaw(p.facing);
   const speed = Math.hypot(p.vx, p.vy);

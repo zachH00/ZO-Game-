@@ -5,6 +5,8 @@ export interface Boon {
   owner: "vex" | "bram" | "shared";
   name: string;
   desc: string;
+  tag?: "duo" | "weapon";
+  weapon?: string;
 }
 
 export const BOONS: Boon[] = [
@@ -23,16 +25,37 @@ export const BOONS: Boon[] = [
   { id: "bram-heart", owner: "bram", name: "Bastion Heart", desc: "Bram gains max HP." },
   { id: "shared-flask", owner: "shared", name: "Shared Mercy", desc: "The Soul Flask gains a charge. Spend it wisely." },
   { id: "risk-glass", owner: "shared", name: "Glass Vow", desc: "Relic: both hit harder, but max HP drops and the flask starts thinner." },
+  { id: "weapon-glaive", owner: "vex", name: "Long Sunfire", desc: "Weapon: Sunfire Glaive arcs reach farther.", tag: "weapon", weapon: "glaive" },
+  { id: "weapon-chakram", owner: "vex", name: "Echo Discs", desc: "Weapon: recalled Chakrams hit harder on the way home.", tag: "weapon", weapon: "chakrams" },
+  { id: "weapon-frost", owner: "bram", name: "Rime Heart", desc: "Weapon: Greathammer chill and fissures last longer.", tag: "weapon", weapon: "greathammer" },
+  { id: "weapon-halberd", owner: "bram", name: "Lance Psalm", desc: "Weapon: Halberd thrusts Mark, and the Tether lance bites deeper.", tag: "weapon", weapon: "halberd" },
+  { id: "duo-spark", owner: "shared", name: "Shatter-Spark", desc: "Duo: Vex striking a Greathammer-chilled foe detonates a thermal burst.", tag: "duo" },
+  { id: "duo-ricochet", owner: "shared", name: "Chain Hymn", desc: "Duo: Chakrams or a dash across the Tether chain farther.", tag: "duo" },
+  { id: "duo-bulwark", owner: "shared", name: "Solar Vow", desc: "Duo: Sunfire Bulwark grows when Vex strikes inside the Aegis dome.", tag: "duo" },
 ];
 
-export function draftChoices(owner: "vex" | "bram", taken: Set<string>): Boon[] {
+export function draftChoices(
+  owner: "vex" | "bram",
+  taken: Set<string>,
+  weapons?: { vex: string; bram: string },
+): Boon[] {
   const pool = BOONS.filter((b) => (b.owner === owner || b.owner === "shared") && !taken.has(b.id));
+  const preferred = pool.filter((b) => {
+    if (b.tag === "duo") return true;
+    if (b.weapon && weapons && (b.weapon === weapons.vex || b.weapon === weapons.bram)) return true;
+    return false;
+  });
   const picks: Boon[] = [];
-  const copy = [...pool];
-  while (picks.length < 3 && copy.length) {
-    const i = Math.floor(Math.random() * copy.length);
-    picks.push(copy.splice(i, 1)[0]!);
-  }
+  const take = (from: Boon[]) => {
+    if (!from.length || picks.length >= 3) return;
+    const i = Math.floor(Math.random() * from.length);
+    const boon = from.splice(i, 1)[0]!;
+    if (!picks.includes(boon)) picks.push(boon);
+  };
+  const fav = [...preferred];
+  const rest = pool.filter((b) => !preferred.includes(b));
+  if (fav.length) take(fav);
+  while (picks.length < 3 && (fav.length || rest.length)) take(fav.length && Math.random() < 0.55 ? fav : rest.length ? rest : fav);
   return picks;
 }
 

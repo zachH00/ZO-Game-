@@ -21,6 +21,8 @@ export function createEnemy(opts: {
     maxHp: hp,
     marked: false,
     markTimer: 0,
+    chilled: 0,
+    brittle: 0,
     stunned: 0,
     attackCd: 0.6,
     telegraph: 0,

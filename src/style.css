@@ -347,6 +347,31 @@ button.ghost:hover,
   max-width: 420px;
 }
 
+.armory {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  pointer-events: none;
+}
+.armory-card {
+  pointer-events: auto;
+  width: min(420px, 42vw);
+  background: var(--panel);
+  border: 1px solid rgba(232, 194, 122, 0.45);
+  padding: 12px 14px;
+  display: grid;
+  gap: 4px;
+}
+.armory-card.vex { border-color: rgba(108, 240, 255, 0.55); }
+.armory-card strong { font-size: 18px; }
+.armory-card span, .armory-card em { color: var(--muted); font-style: normal; font-size: 13px; }
+.armory-card .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.armory-card .choice { font-size: 12px; padding: 6px 8px; }
+
 .ability-bar {
   position: absolute;
   left: 50%;

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { ARENA_BOUNDS, type CombatWorld, type Pillar } from "../sim/world";
 import { GEO, clearGroup, glow, put, std } from "./kit";
 import { abyssTexture, aoOverlay, disposeMaps, medallionTexture, moteSprite, stoneTiles, wallStone, type SurfaceMaps } from "./textures";
+import { SANCTUARY_SPOTS } from "../sim/sanctuary";
 
 export type BiomeId = "sanctuary" | "kiln" | "ossuary" | "vault";
 
@@ -422,7 +423,7 @@ export class Worldscape {
 
   private addSanctuary(wallMat: THREE.Material, iron: THREE.Material, accent: string): void {
     const keeper = new THREE.Group();
-    keeper.position.set(468, 0, 408);
+    keeper.position.set(SANCTUARY_SPOTS.keeper.x, 0, SANCTUARY_SPOTS.keeper.y);
     put(keeper, GEO.cyl8, wallMat, 0, 6, 0, 36, 12, 36);
     put(keeper, GEO.cyl8, wallMat, 0, 14, 0, 28, 6, 28);
     put(keeper, GEO.cyl8, std({ color: "#3a2818", metalness: 0.4, roughness: 0.4 }), 0, 18, 0, 22, 2, 22);
@@ -486,20 +487,38 @@ export class Worldscape {
       this.root.add(brazier);
     }
 
-    for (const [x, color] of [
-      [500, "#6cf0ff"],
-      [780, "#f0b35a"],
+    for (const [spot, color] of [
+      [SANCTUARY_SPOTS.vex, "#6cf0ff"],
+      [SANCTUARY_SPOTS.bram, "#f0b35a"],
     ] as const) {
-      put(this.root, GEO.cyl8, wallMat, x, 1.4, 390, 22, 2.4, 22);
-      const rune = put(this.root, GEO.torus, glow(color, 1.8), x, 2.6, 390, 16, 16, 16, false);
+      put(this.root, GEO.cyl8, wallMat, spot.x, 1.4, spot.y, 22, 2.4, 22);
+      const rune = put(this.root, GEO.torus, glow(color, 1.8), spot.x, 2.6, spot.y, 16, 16, 16, false);
       rune.rotation.x = Math.PI / 2;
-      put(this.root, GEO.circle, glow(color, 1.2, 0.35), x, 2.7, 390, 12, 12, 1, false).rotation.x = -Math.PI / 2;
+      put(this.root, GEO.circle, glow(color, 1.2, 0.35), spot.x, 2.7, spot.y, 12, 12, 1, false).rotation.x = -Math.PI / 2;
     }
+
+    this.addArmory(SANCTUARY_SPOTS.vexArmory.x, SANCTUARY_SPOTS.vexArmory.y, "#6cf0ff", wallMat);
+    this.addArmory(SANCTUARY_SPOTS.bramArmory.x, SANCTUARY_SPOTS.bramArmory.y, "#f0b35a", wallMat);
 
     for (const x of [250, 1030]) {
       const banner = put(this.root, GEO.plane, std({ color: "#6a2418", side: THREE.DoubleSide }), x, 48, 120, 18, 36, 1);
       banner.rotation.y = x < 640 ? 0.3 : -0.3;
     }
+  }
+
+  private addArmory(x: number, z: number, color: string, wallMat: THREE.Material): void {
+    const stand = new THREE.Group();
+    stand.position.set(x, 0, z);
+    put(stand, GEO.cyl8, wallMat, 0, 8, 0, 16, 16, 16);
+    put(stand, GEO.cyl8, wallMat, 0, 18, 0, 12, 6, 12);
+    const ring = put(stand, GEO.torus, glow(color, 1.8), 0, 28, 0, 10, 10, 10, false);
+    ring.rotation.x = Math.PI / 2.4;
+    put(stand, GEO.octa, glow(color, 2.1), 0, 40, 0, 4.5, 7, 4.5, false);
+    this.root.add(stand);
+    this.vortex.push(ring);
+    const light = new THREE.PointLight(color, 14, 180, 2);
+    light.position.set(x, 42, z);
+    this.lights.add(light);
   }
 
   tick(time: number): void {

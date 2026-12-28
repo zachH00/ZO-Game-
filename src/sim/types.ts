@@ -27,6 +27,8 @@ export interface Enemy {
   maxHp: number;
   marked: boolean;
   markTimer: number;
+  chilled: number;
+  brittle: number;
   stunned: number;
   attackCd: number;
   telegraph: number;

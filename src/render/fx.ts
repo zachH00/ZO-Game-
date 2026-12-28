@@ -20,6 +20,8 @@ export class CombatFx {
   private projMatHostile = glow("#ff6b4a", 2);
   private projMatVex = glow("#6cf0ff", 2);
   private projMatParry = glow("#ffe7a3", 2.2);
+  private projMatChakram = glow("#ff9a4a", 2.3);
+  private zones: THREE.Mesh[] = [];
   private particlePool: THREE.Mesh[] = [];
 
   constructor() {
@@ -84,7 +86,8 @@ export class CombatFx {
       m.visible = true;
       m.position.set(p.x, 12, p.y);
       m.scale.setScalar(p.r);
-      m.material = p.hostile ? this.projMatHostile : p.from === "parry" ? this.projMatParry : this.projMatVex;
+      m.material = p.kind === "chakram" ? this.projMatChakram : p.hostile ? this.projMatHostile : p.from === "parry" ? this.projMatParry : this.projMatVex;
+      if (p.kind === "chakram") m.rotation.z = time * 10;
     });
     for (let i = world.projectiles.length; i < this.projectiles.length; i++) this.projectiles[i]!.visible = false;
 
@@ -172,6 +175,23 @@ export class CombatFx {
       crackMat.opacity *= 0.82;
       fracMat.opacity *= 0.88;
     }
+
+    this.syncList(this.zones, world.zones.length, () => {
+      const m = new THREE.Mesh(GEO.ring, new THREE.MeshBasicMaterial({ color: "#9ad8ff", transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }));
+      m.rotation.x = -Math.PI / 2;
+      this.root.add(m);
+      return m;
+    });
+    world.zones.forEach((z, i) => {
+      const m = this.zones[i]!;
+      m.visible = true;
+      m.position.set(z.x, 0.7, z.y);
+      m.scale.setScalar(z.r);
+      const mat = m.material as THREE.MeshBasicMaterial;
+      mat.color.set(z.kind === "vortex" ? "#ffb15a" : z.kind === "fissure" ? "#9ad8ff" : "#d7f4ff");
+      mat.opacity = Math.min(0.8, z.life);
+    });
+    for (let i = world.zones.length; i < this.zones.length; i++) this.zones[i]!.visible = false;
 
     this.syncFloaters(world);
   }

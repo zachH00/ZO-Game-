@@ -6,7 +6,9 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import type { CombatWorld } from "../sim/world";
 import { CombatFx } from "./fx";
 import { createFoe, updateFoe, type FoeRig } from "./foes";
-import { createBram, createVex, updateHero, type HeroRig } from "./heroes";
+import { applyWeapon, createBram, createVex, updateHero, type HeroRig } from "./heroes";
+import { SANCTUARY_SPOTS } from "../sim/sanctuary";
+import type { WeaponId } from "../sim/weapons";
 import { BIOMES, Worldscape, biomeForFloor, combatPillars, sanctuaryPillars } from "./worldscape";
 
 export const VIEW_W = 1280;
@@ -31,6 +33,7 @@ export class Renderer {
   private bram: HeroRig;
   private hubVex: HeroRig;
   private hubBram: HeroRig;
+  hubWeapons: Record<"vex" | "bram", WeaponId> = { vex: "twinblades", bram: "aegis" };
   private foes = new Map<number, FoeRig>();
   private actors = new THREE.Group();
   private raycaster = new THREE.Raycaster();
@@ -139,10 +142,12 @@ export class Renderer {
     this.bram.root.visible = false;
     this.hubVex.root.visible = true;
     this.hubBram.root.visible = true;
-    this.hubVex.root.position.set(500, 0, 390);
-    this.hubBram.root.position.set(780, 0, 390);
+    this.hubVex.root.position.set(SANCTUARY_SPOTS.vex.x, 0, SANCTUARY_SPOTS.vex.y);
+    this.hubBram.root.position.set(SANCTUARY_SPOTS.bram.x, 0, SANCTUARY_SPOTS.bram.y);
     this.hubVex.root.rotation.y = 0.35;
     this.hubBram.root.rotation.y = -0.35;
+    applyWeapon(this.hubVex, this.hubWeapons.vex);
+    applyWeapon(this.hubBram, this.hubWeapons.bram);
     this.hubVex.body.position.y = Math.sin(performance.now() / 400) * 0.6;
     this.hubBram.body.position.y = Math.sin(performance.now() / 460) * 0.5;
     this.hideFoes();
@@ -163,8 +168,8 @@ export class Renderer {
     this.hubBram.root.visible = false;
     this.vex.root.visible = true;
     this.bram.root.visible = true;
-    updateHero(this.vex, world.players.vex, world.time, dt);
-    updateHero(this.bram, world.players.bram, world.time, dt);
+    updateHero(this.vex, world.players.vex, world.time, dt, world.weapons.vex);
+    updateHero(this.bram, world.players.bram, world.time, dt, world.weapons.bram);
     this.syncFoes(world);
     this.fx.sync(world, world.time);
     this.aimMark.visible = true;
