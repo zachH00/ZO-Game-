@@ -1,4 +1,7 @@
 import type { Intent } from "../input/input";
+import { attackCue, phaseCue, telegraphCue, weaponCue } from "../audio/catalog";
+import { impactJuice, type ImpactKind } from "../juice";
+import { neutralForge, type ForgeMods } from "../meta";
 import { applyMark, clamp, createEnemy, createPlayer, dist, norm, shatterSlam, tickMarks } from "./combat";
 import { createDuoStats, recordRoomBehavior, type DuoStats, type RoomBehavior } from "./director";
 import { createFlask, drinkFlask } from "./flask";
@@ -78,7 +81,11 @@ export interface Anchor {
 }
 
 export interface CombatEvent {
-  type: "hit" | "mark" | "shatter" | "dash" | "beam" | "parry" | "flask" | "hurt" | "boom" | "down";
+  type: "hit" | "mark" | "shatter" | "dash" | "beam" | "parry" | "flask" | "hurt" | "boom" | "down" | "cue" | "phase";
+  cue?: string;
+  weight?: number;
+  dirX?: number;
+  dirY?: number;
 }
 
 const ARENA = { minX: 70, maxX: 1210, minY: 90, maxY: 640 };
@@ -98,8 +105,15 @@ export class CombatWorld {
   beamA: Vec2 = { x: 0, y: 0 };
   beamB: Vec2 = { x: 0, y: 0 };
   shake = 0;
+  shakeX = 0;
+  shakeY = 0;
   hitstop = 0;
   events: CombatEvent[] = [];
+  forge: ForgeMods = neutralForge();
+  forgeApplied = false;
+  surge = 0;
+  momentum = 0;
+  lastStriker: CharId | null = null;
   nextId = 1;
   floor = 1;
   room = 1;
@@ -119,6 +133,8 @@ export class CombatWorld {
   zones: WeaponZone[] = [];
   private vexDashWeapon: WeaponId | null = null;
   private comboLock = 0;
+  private winding = new Set<number>();
+  private phaseSeen = new Map<number, number>();
 
   constructor() {
     this.players = {
@@ -152,6 +168,7 @@ export class CombatWorld {
     this.twinSweep = 0;
     this.zones = [];
     this.vexDashWeapon = null;
+    this.winding.clear();
     this.roomStats = { rangedAttacks: 0, meleeAttacks: 0, clumpSeconds: 0, splitSeconds: 0, tetherUses: 0 };
     this.players.vex.x = 500;
     this.players.vex.y = 390;
@@ -263,7 +280,8 @@ export class CombatWorld {
           : kind === "ironPhalanx"
             ? 20
             : 16;
-    const e = createEnemy({ id: this.nextId++, x, y, hp, kind, radius: radius ?? bossRadius });
+    const scaledHp = hp * (this.eliteKind(kind) ? this.forge.eliteHp : 1);
+    const e = createEnemy({ id: this.nextId++, x, y, hp: scaledHp, kind, radius: radius ?? bossRadius });
     if (kind === "shieldedRusher" || kind === "ironPhalanx" || kind === "cinderWarden") e.shielded = true;
     if (kind === "sovereign" || kind === "kilnHeart" || kind === "ossuaryHeart" || kind === "solis" || kind === "umbra" || kind === "cinderWarden") e.phase = 1;
     this.enemies.push(e);
@@ -274,6 +292,68 @@ export class CombatWorld {
     if (WEAPONS[weapon].owner !== owner) return false;
     this.weapons[owner] = weapon;
     return true;
+  }
+
+  applyForge(mods: ForgeMods): void {
+    this.forge = mods;
+    if (this.forgeApplied) return;
+    this.forgeApplied = true;
+    if (mods.extraFlask) {
+      this.flask.maxCharges += 1;
+      this.flask.charges += 1;
+    }
+    if (mods.scarceFlask) {
+      this.flask.maxCharges = Math.max(1, this.flask.maxCharges - 1);
+      this.flask.charges = Math.min(this.flask.charges, this.flask.maxCharges);
+    }
+  }
+
+  private punch(kind: ImpactKind, dirX = 1, dirY = 0): void {
+    const juice = impactJuice(kind, dirX, dirY);
+    if (juice.hitstop > this.hitstop) this.hitstop = juice.hitstop;
+    this.shake = Math.max(this.shake, juice.shake);
+    this.shakeX = juice.dirX * juice.shake;
+    this.shakeY = juice.dirY * juice.shake;
+  }
+
+  private easeShake(dt: number): void {
+    this.shake = Math.max(0, this.shake - dt * 18);
+    const ease = Math.exp(-dt * 8);
+    this.shakeX *= ease;
+    this.shakeY *= ease;
+  }
+
+  private bossKind(kind: EnemyKind): boolean {
+    return kind === "kilnHeart" || kind === "ossuaryHeart" || kind === "sovereign" || kind === "cinderWarden" || kind === "solis" || kind === "umbra";
+  }
+
+  private eliteKind(kind: EnemyKind): boolean {
+    return kind !== "ashWretch" && kind !== "kilnSpitter";
+  }
+
+  private mendPair(amount: number): void {
+    if (amount <= 0) return;
+    for (const id of ["vex", "bram"] as CharId[]) {
+      const p = this.players[id];
+      if (p.state !== "alive") continue;
+      p.hp = Math.min(p.maxHp, p.hp + amount);
+    }
+  }
+
+  private noteStrike(from: Player): void {
+    if (!this.forge.twinMomentum) return;
+    if (this.lastStriker && this.lastStriker !== from.id) this.momentum = Math.min(5, this.momentum + 1);
+    else this.momentum = Math.max(0, this.momentum - 1);
+    this.lastStriker = from.id;
+  }
+
+  private notePhase(e: Enemy): void {
+    const prev = this.phaseSeen.get(e.id);
+    if (prev !== undefined && e.phase > prev) {
+      this.events.push({ type: "phase", cue: phaseCue(e.kind), weight: 1, dirX: Math.cos(e.facing), dirY: Math.sin(e.facing) });
+      this.punch("phase", Math.cos(e.facing), Math.sin(e.facing));
+    }
+    this.phaseSeen.set(e.id, e.phase);
   }
 
   evolutionReady(owner: CharId): boolean {
@@ -308,6 +388,7 @@ export class CombatWorld {
       this.evolved[owner] = names[id] ?? id;
       const p = this.players[owner];
       this.float(p.x, p.y - 28, "EVOLVED", "#ffe7a3");
+      this.events.push({ type: "cue", cue: "ability.evolution", weight: 0.8 });
     }
     if (id === "vex-heart") {
       this.players.vex.maxHp += 18;
@@ -332,8 +413,10 @@ export class CombatWorld {
     if (this.hitstop > 0) {
       this.hitstop -= dt;
       this.decayFx(dt * 0.25);
+      this.easeShake(dt);
       return;
     }
+    if (this.surge > 0) this.surge = Math.max(0, this.surge - dt);
     this.time += dt;
     this.trackBehavior(dt);
     this.updatePlayer("bram", intents.bram, dt);
@@ -385,7 +468,7 @@ export class CombatWorld {
       this.stats = recordRoomBehavior(this.stats, this.roomStats);
     }
     this.decayFx(dt);
-    this.shake = Math.max(0, this.shake - dt * 18);
+    this.easeShake(dt);
   }
 
   outcome(): "ongoing" | "permadeath" | "cleared" {
@@ -444,15 +527,16 @@ export class CombatWorld {
 
     if (intent.dash && p.dashCd <= 0 && p.dashTimer <= 0) {
       const dir = intent.mx || intent.my ? norm(intent.mx, intent.my) : { x: Math.cos(p.facing), y: Math.sin(p.facing) };
-      const dashSpeed = id === "vex" ? 620 : 340;
+      const dashSpeed = (id === "vex" ? 620 : 340) * this.forge.dashRangeMul;
       p.vx = dir.x * dashSpeed;
       p.vy = dir.y * dashSpeed;
       p.dashTimer = id === "vex" ? 0.13 : 0.16;
-      p.dashCd = id === "vex" ? (this.boons.has("vex-dash") ? 0.48 : 0.68) : 0.82;
+      p.dashCd = (id === "vex" ? (this.boons.has("vex-dash") ? 0.48 : 0.68) : 0.82) * this.forge.dashCdMul;
       p.iframe = id === "vex" ? 0.18 : 0.12;
-      if (id === "bram") p.parryWindow = 0.18;
-      this.events.push({ type: "dash" });
+      if (id === "bram") p.parryWindow = 0.18 + this.forge.parryBonus;
+      this.events.push({ type: "dash", cue: "ability.dash" });
       this.burst(p.x, p.y, id === "vex" ? "#6cf0ff" : "#f0b35a", 8);
+      if (id === "vex" && this.forge.afterimage) this.zones.push({ x: p.x, y: p.y, r: 34, life: 0.45, kind: "trail" });
       if (id === "vex") this.beginVexDash();
       if (this.boons.has("mod-trail")) this.zones.push({ x: p.x, y: p.y, r: 26, life: 0.9, kind: "trail" });
     }
@@ -464,8 +548,13 @@ export class CombatWorld {
     if (intent.flask) {
       const drank = drinkFlask(this.flask, p);
       if (drank.ok) {
-        this.events.push({ type: "flask" });
+        this.events.push({ type: "flask", cue: "ability.flask" });
         this.float(p.x, p.y - 20, `+${drank.healed}`, "#9dffb0");
+        if (this.forge.flaskSurge) {
+          this.surge = 3.2;
+          this.float(this.players.vex.x, this.players.vex.y - 36, "SURGE", "#ffe7a3");
+          this.float(this.players.bram.x, this.players.bram.y - 36, "SURGE", "#ffe7a3");
+        }
       }
     }
   }
@@ -481,7 +570,7 @@ export class CombatWorld {
       this.roomStats.rangedAttacks += 1;
       for (const spread of [-0.16, 0.16]) this.spawnChakram(p, p.facing + spread, 340, weapon.damage * this.hitMul());
       this.burst(p.x + Math.cos(p.facing) * 24, p.y + Math.sin(p.facing) * 24, "#ff9a4a", 8);
-      this.events.push({ type: "hit" });
+      this.events.push({ type: "hit", cue: weaponCue(weapon.id), weight: 0.45, dirX: Math.cos(p.facing), dirY: Math.sin(p.facing) });
       this.afterAttack(id, weapon.id);
       this.tryBulwark();
       return;
@@ -530,7 +619,15 @@ export class CombatWorld {
       this.zones.push({ x: p.x + Math.cos(p.facing) * 28, y: p.y + Math.sin(p.facing) * 28, r: 42, life: 1.6, kind: "chill" });
     }
     this.burst(p.x + Math.cos(p.facing) * 28, p.y + Math.sin(p.facing) * 28, id === "vex" ? "#6cf0ff" : "#f0b35a", hit ? 10 : 5);
-    this.events.push({ type: "hit" });
+    const heavy = weapon.id === "greathammer" && hit;
+    this.events.push({
+      type: "hit",
+      cue: weaponCue(weapon.id),
+      weight: heavy ? 1 : 0.4,
+      dirX: Math.cos(p.facing),
+      dirY: Math.sin(p.facing),
+    });
+    if (heavy) this.punch("heavy", Math.cos(p.facing), Math.sin(p.facing));
     this.afterAttack(id, weapon.id);
     if (id === "vex") this.tryBulwark();
   }
@@ -597,9 +694,8 @@ export class CombatWorld {
       this.burst(this.anchor.x, this.anchor.y, "#ffe7a3", 16);
     }
     if (result.detonatedIds.length) {
-      this.events.push({ type: "shatter" });
-      this.hitstop = 0.08;
-      this.shake = 10;
+      this.events.push({ type: "shatter", cue: "ability.shatter", weight: 1, dirX: Math.cos(p.facing), dirY: Math.sin(p.facing) });
+      this.punch("shatter", Math.cos(p.facing), Math.sin(p.facing));
       for (const id of result.detonatedIds) {
         const e = this.enemies.find((x) => x.id === id);
         if (e) {
@@ -678,9 +774,10 @@ export class CombatWorld {
       this.beamB = { x: bram.x, y: bram.y };
     }
     this.beamTimer = 0.22;
-    this.events.push({ type: "beam" });
-    this.hitstop = this.puzzle?.kind === "conduit" ? 0 : 0.05;
-    this.shake = 7;
+    this.events.push({ type: "beam", cue: "ability.beam" });
+    if (this.puzzle?.kind !== "conduit") this.hitstop = Math.max(this.hitstop, 0.03);
+    this.punch("light", bram.x - vex.x, bram.y - vex.y);
+    if (this.forge.tetherHeal > 0) this.mendPair(this.forge.tetherHeal);
     for (const id of hit) {
       const e = this.enemies.find((x) => x.id === id);
       if (e) this.float(e.x, e.y - 16, "TETHER", "#d7b8ff");
@@ -699,7 +796,11 @@ export class CombatWorld {
   }
 
   private hitMul(): number {
-    return this.boons.has("risk-glass") ? 1.25 : 1;
+    let mul = this.boons.has("risk-glass") ? 1.25 : 1;
+    mul *= this.forge.damageDealt;
+    if (this.surge > 0) mul *= 1.18;
+    if (this.forge.twinMomentum && this.momentum > 0) mul *= 1 + this.momentum * 0.06;
+    return mul;
   }
 
   private capBossBurst(enemy: Enemy, amount: number): number {
@@ -732,6 +833,7 @@ export class CombatWorld {
     if (e.brittle > 0 || e.frost >= 3) dmg *= 1.2;
     if (e.vulnerable > 0) dmg *= 1.35;
     e.hp -= dmg;
+    this.noteStrike(from);
     this.float(e.x, e.y - 12, `${Math.round(dmg)}`, "#fff4d8");
     if (from.id === "vex") {
       applyMark(e, 3.2);
@@ -762,15 +864,27 @@ export class CombatWorld {
     if (!living.length) return;
     for (const e of this.enemies) {
       if (e.hp <= 0) continue;
-      e.attackCd -= dt;
+      e.attackCd -= dt * (this.bossKind(e.kind) ? this.forge.bossRate : 1);
       if (e.stunned > 0) continue;
       const target = living.slice().sort((a, b) => dist(e, a) - dist(e, b))[0]!;
       e.facing = Math.atan2(target.y - e.y, target.x - e.x);
       const d = dist(e, target);
+      const originX = e.x;
+      const originY = e.y;
 
       if (e.telegraph > 0) {
+        if (!this.winding.has(e.id)) {
+          this.winding.add(e.id);
+          this.events.push({ type: "cue", cue: telegraphCue(e.kind), weight: 0.35 });
+        }
         e.telegraph -= dt;
-        if (e.telegraph <= 0) this.resolveEnemyAttack(e, target);
+        if (e.telegraph <= 0) {
+          this.winding.delete(e.id);
+          this.events.push({ type: "cue", cue: attackCue(e.kind), weight: 0.7, dirX: Math.cos(e.facing), dirY: Math.sin(e.facing) });
+          this.punch("light", Math.cos(e.facing), Math.sin(e.facing));
+          this.resolveEnemyAttack(e, target);
+        }
+        this.notePhase(e);
         continue;
       }
 
@@ -919,9 +1033,14 @@ export class CombatWorld {
         }
       }
 
+      if (this.forge.foeSpeed !== 1) {
+        e.x = originX + (e.x - originX) * this.forge.foeSpeed;
+        e.y = originY + (e.y - originY) * this.forge.foeSpeed;
+      }
       e.x = clamp(e.x, ARENA.minX, ARENA.maxX);
       e.y = clamp(e.y, ARENA.minY, ARENA.maxY);
       this.resolvePillars(e);
+      this.notePhase(e);
 
       if (d < e.radius + target.radius + 2 && e.kind !== "kilnSpitter" && e.kind !== "ossuaryHeart" && e.kind !== "hexWeaver" && e.kind !== "cinderMortar" && e.kind !== "chainBinder") {
         this.hurtPlayer(target, (e.kind === "kilnHeart" ? 14 : 8) + this.floor * 1.5, e.kind);
@@ -1317,11 +1436,11 @@ export class CombatWorld {
       amount *= 0.45;
       this.frostNova(p);
     }
-    p.hp -= amount;
+    p.hp -= amount * this.forge.damageTaken;
     p.hurtFlash = 0.18;
     p.iframe = 0.35;
-    this.events.push({ type: "hurt" });
-    this.shake = Math.max(this.shake, 6);
+    this.events.push({ type: "hurt", cue: "ability.hurt" });
+    this.punch("light", p.x - 640, p.y - 360);
     this.lastKiller = killer;
     if (p.hp <= 0) {
       p.hp = 0;
@@ -1486,7 +1605,11 @@ export class CombatWorld {
         this.zones.push({ x: e.x, y: e.y, r: 54, life: 0.55, kind: "vortex" });
       }
     }
-    if (popped) this.float(p.x - 70, p.y - 86, "DETONATE", "#ffb15a");
+    if (popped) {
+      this.float(p.x - 70, p.y - 86, "DETONATE", "#ffb15a");
+      this.events.push({ type: "shatter", cue: "ability.detonate", weight: 1 });
+      this.punch("shatter", Math.cos(p.facing), Math.sin(p.facing));
+    }
   }
 
   private spreadStacks(dead: Enemy): void {
@@ -1561,8 +1684,17 @@ export class CombatWorld {
   }
 
   private onGuardRaise(): void {
-    if (this.weapons.bram !== "halberd") return;
     const p = this.players.bram;
+    this.events.push({ type: "cue", cue: "ability.guard" });
+    if (this.forge.seismicGuard) {
+      for (const e of this.enemies) {
+        if (dist(p, e) < 78 + e.radius) this.damageEnemy(e, 9 * this.hitMul(), p);
+      }
+      this.events.push({ type: "cue", cue: "ability.seismic", weight: 0.9 });
+      this.punch("heavy", 0, 1);
+      this.float(p.x, p.y - 26, "SEISMIC", "#f0b35a");
+    }
+    if (this.weapons.bram !== "halberd") return;
     for (const e of this.enemies) {
       if (!this.inArc(p, e, 78, 1.3) && dist(p, e) > 70) continue;
       const n = norm(e.x - p.x, e.y - p.y);
@@ -1594,7 +1726,8 @@ export class CombatWorld {
     e.chilled = 0;
     this.float(e.x, e.y - 28, "SHATTER-SPARK", "#ffd27a");
     this.burst(e.x, e.y, "#ffb15a", 18);
-    this.events.push({ type: "shatter" });
+    this.events.push({ type: "shatter", cue: "ability.shatterSpark", weight: 1 });
+    this.punch("shatter", e.x - this.players.vex.x, e.y - this.players.vex.y);
   }
 
   private tryBulwark(): void {
@@ -1608,6 +1741,7 @@ export class CombatWorld {
     }
     this.zones.push({ x: bram.x, y: bram.y, r: radius, life: 0.45, kind: "vortex" });
     this.float(bram.x, bram.y - 30, "SUNFIRE BULWARK", "#ffb15a");
+    this.events.push({ type: "cue", cue: "ability.bulwark", weight: 0.7 });
   }
 
   private tickCombos(): void {
@@ -1627,6 +1761,8 @@ export class CombatWorld {
       }
     }
     this.float((this.beamA.x + this.beamB.x) / 2, (this.beamA.y + this.beamB.y) / 2 - 18, "TETHER RICOCHET", "#d7b8ff");
+    this.events.push({ type: "cue", cue: "ability.tetherRicochet", weight: 0.75 });
+    if (this.forge.tetherHeal > 0) this.mendPair(this.forge.tetherHeal);
   }
 
   private nearBeam(p: Vec2): boolean {
@@ -1723,6 +1859,7 @@ export class CombatWorld {
     }
     this.flask.charges = Math.min(this.flask.maxCharges, this.flask.charges + 1);
     this.float(640, 300, "RELIQUARY", "#ffe7a3");
+    this.events.push({ type: "cue", cue: "ui.puzzle" });
   }
 
   private updateTwinPhase(): void {

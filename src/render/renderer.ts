@@ -6,7 +6,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import type { CombatWorld } from "../sim/world";
 import { CombatFx } from "./fx";
 import { createFoe, updateFoe, type FoeRig } from "./foes";
-import { applyWeapon, createBram, createVex, updateHero, type HeroRig } from "./heroes";
+import { createBram, createVex, idleHero, updateHero, type HeroRig } from "./heroes";
 import { SANCTUARY_SPOTS } from "../sim/sanctuary";
 import type { WeaponId } from "../sim/weapons";
 import { BIOMES, Worldscape, biomeForFloor, combatPillars, sanctuaryPillars } from "./worldscape";
@@ -47,6 +47,7 @@ export class Renderer {
   private last = performance.now();
   private sceneKey = "";
   private useBloom = true;
+  private deltaHint = 1 / 60;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
@@ -146,10 +147,13 @@ export class Renderer {
     this.hubBram.root.position.set(SANCTUARY_SPOTS.bram.x, 0, SANCTUARY_SPOTS.bram.y);
     this.hubVex.root.rotation.y = 0.35;
     this.hubBram.root.rotation.y = -0.35;
-    applyWeapon(this.hubVex, this.hubWeapons.vex);
-    applyWeapon(this.hubBram, this.hubWeapons.bram);
-    this.hubVex.body.position.y = Math.sin(performance.now() / 400) * 0.6;
-    this.hubBram.body.position.y = Math.sin(performance.now() / 460) * 0.5;
+    const now = performance.now() / 1000;
+    idleHero(this.hubVex, "vex", this.hubWeapons.vex, now, dt);
+    idleHero(this.hubBram, "bram", this.hubWeapons.bram, now, dt);
+    this.hubVex.root.position.set(SANCTUARY_SPOTS.vex.x, 0, SANCTUARY_SPOTS.vex.y);
+    this.hubBram.root.position.set(SANCTUARY_SPOTS.bram.x, 0, SANCTUARY_SPOTS.bram.y);
+    this.hubVex.root.rotation.y = 0.35;
+    this.hubBram.root.rotation.y = -0.35;
     this.hideFoes();
     this.fx.root.visible = false;
     this.aimMark.visible = false;
@@ -180,7 +184,7 @@ export class Renderer {
     const boss = world.enemies.find((e) => e.kind === "kilnHeart" || e.kind === "ossuaryHeart" || e.kind === "sovereign" || e.kind === "cinderWarden" || e.kind === "solis" || e.kind === "umbra");
     const lookX = boss ? (midX + boss.x) / 2 : midX;
     const lookZ = boss ? (midZ + boss.y) / 2 : midZ;
-    this.frameCamera(lookX, lookZ, world.boss ? Math.max(sep, 420) : sep, camShake, dt, false, world.boss);
+    this.frameCamera(lookX, lookZ, world.boss ? Math.max(sep, 420) : sep, camShake, dt, false, world.boss, world.shakeX, world.shakeY);
     this.fill.position.set(world.players.vex.x, 40, world.players.vex.y);
     this.worldscape.tick(world.time);
     this.present();
@@ -190,6 +194,7 @@ export class Renderer {
     const now = performance.now();
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
+    this.deltaHint = dt;
     return dt;
   }
 
@@ -216,7 +221,7 @@ export class Renderer {
     this.renderer.setClearColor(look.fog, 1);
   }
 
-  private frameCamera(x: number, z: number, sep: number, shake: number, dt: number, sanctuary: boolean, boss = false): void {
+  private frameCamera(x: number, z: number, sep: number, shake: number, dt: number, sanctuary: boolean, boss = false, dirX = 0, dirY = 0): void {
     const dist = sanctuary ? 720 : boss ? 880 : THREE.MathUtils.clamp(500 + sep * 0.4, 530, 780);
     const height = sanctuary ? 196 : boss ? dist * 0.5 : dist * 0.54;
     const back = sanctuary ? 560 : dist * 0.74;
@@ -226,8 +231,10 @@ export class Renderer {
     const k = 1 - Math.exp(-dt * 4.2);
     this.camPos.lerp(targetPos, k);
     this.camTarget.lerp(targetLook, k);
-    const jx = (Math.random() - 0.5) * shake * 0.55;
-    const jz = (Math.random() - 0.5) * shake * 0.55;
+    const weight = shake * 0.42;
+    const wobble = Math.sin(performance.now() * 0.048) * weight * 0.22;
+    const jx = dirX * 0.62 + wobble;
+    const jz = dirY * 0.62 - wobble * 0.65;
     this.camera.position.set(this.camPos.x + jx, this.camPos.y, this.camPos.z + jz);
     this.camera.lookAt(this.camTarget);
     this.sun.position.set(x - 220, 640, z - 280);
@@ -253,7 +260,7 @@ export class Renderer {
         this.foes.set(e.id, rig);
         this.actors.add(rig.root);
       }
-      updateFoe(rig, e, world.time, world.sovereignSplit);
+      updateFoe(rig, e, world.time, world.sovereignSplit, this.deltaHint);
     }
   }
 

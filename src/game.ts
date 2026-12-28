@@ -1,17 +1,20 @@
 import { Sfx } from "./audio/sfx";
 import { boonKind, draftChoices, FLOOR_NAMES, keeperLine, type Boon } from "./content";
-import { buildSheet } from "./sim/build";
-import { puzzleObjective } from "./sim/puzzles";
 import { Input, emptyIntent, type Intent } from "./input/input";
+import { BOND_NODES, PERK_PAIRS, TRIALS, buyBond, choosePerk, favorDraft, forgeMods, freshMeta, grantPayout, loadMeta, saveMeta, toggleTrial, trialHeat, type MetaState } from "./meta";
+import { applySnapshot, buildSnapshot, makeRoomCode, normalizeRoomCode, partnerDriver, type NetMessage } from "./net/protocol";
+import { NetSession } from "./net/session";
 import { Renderer } from "./render/renderer";
 import { thinkPartner } from "./sim/ai";
+import { buildSheet } from "./sim/build";
 import { adaptFloor, createDuoStats, type FloorAdapt } from "./sim/director";
-import { CombatWorld } from "./sim/world";
+import { puzzleObjective } from "./sim/puzzles";
 import type { CharId } from "./sim/types";
 import { WEAPONS, weaponsFor, type WeaponId } from "./sim/weapons";
+import { CombatWorld } from "./sim/world";
 
 type Scene = "title" | "select" | "sanctuary" | "combat" | "draft" | "adapt" | "story" | "victory";
-type Mode = "solo" | "coop";
+type Mode = "solo" | "coop" | "online";
 
 const VEX_EMBLEM = `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4 L34 16 L32 28 L24 44 L16 28 L14 16 Z" fill="#12343c" stroke="#6cf0ff" stroke-width="2"/><path d="M18 20 H22 M26 20 H30" stroke="#9af7ff" stroke-width="2.4" stroke-linecap="round"/><path d="M10 30 C16 22 20 34 24 26 C28 34 32 22 38 30" fill="none" stroke="#b48cff" stroke-width="2"/></svg>`;
 const BRAM_EMBLEM = `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 5 L40 14 L37 32 L24 43 L11 32 L8 14 Z" fill="#3a2a18" stroke="#f0b35a" stroke-width="2"/><path d="M24 12 L33 18 L31 30 L24 36 L17 30 L15 18 Z" fill="none" stroke="#ffe7a3" stroke-width="1.6"/><circle cx="24" cy="24" r="3.2" fill="#f0b35a"/></svg>`;
@@ -68,6 +71,21 @@ export class Game {
   private padArmory = false;
   private buildOpen = false;
   private puzzleChimed = false;
+  private meta: MetaState = loadMeta(localStorage);
+  private runHeat = 0;
+  private forgeOpen = false;
+  private onlineOpen = false;
+  private onlineTab: "room" | "sdp" = "room";
+  private net = new NetSession();
+  private onlineRole: "off" | "host" | "guest" = "off";
+  private guestIntent: Intent = emptyIntent();
+  private inputSeq = 0;
+  private snapAcc = 0;
+  private previewCode = "";
+  private previewStatus = "";
+  private sdpOffer = "";
+  private sdpAnswer = "";
+  private forgeNote = "";
 
   constructor(canvas: HTMLCanvasElement, overlay: HTMLElement, hud: HTMLElement) {
     this.renderer = new Renderer(canvas);
@@ -81,6 +99,13 @@ export class Game {
       this.input.mouse.x = v.x;
       this.input.mouse.y = v.y;
     });
+    this.net.setHandlers(
+      (msg) => this.onNet(msg),
+      () => this.onNetStatus(),
+    );
+    const unlock = () => this.sfx.unlock();
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
     this.renderMenus();
     requestAnimationFrame((t) => this.frame(t));
     (window as unknown as { __ZO_GAME__: Game }).__ZO_GAME__ = this;
@@ -333,6 +358,74 @@ export class Game {
     this.renderMenus();
   }
 
+  debugBondForge(): void {
+    this.startSolo("vex");
+    let state = { ...freshMeta(), embers: 260, crowns: 4, unlocked: [] as string[], choice: {}, bonds: [] as string[], trials: [] as string[] };
+    state = choosePerk(state, "vex-dash", "b").state;
+    state = choosePerk(state, "bram-guard", "a").state;
+    state = choosePerk(state, "shared-favor", "a").state;
+    state = buyBond(state, "soulFlaskSurge").state;
+    state = buyBond(state, "tetherConduit").state;
+    state = buyBond(state, "twinMomentum").state;
+    state = toggleTrial(state, "swiftFoes");
+    state = toggleTrial(state, "glassCannon");
+    this.meta = state;
+    saveMeta(this.meta, localStorage);
+    this.forgeOpen = true;
+    this.onlineOpen = false;
+    this.forgeNote = "";
+    this.renderMenus();
+  }
+
+  debugOnlineRoom(): void {
+    this.startSolo("vex");
+    this.forgeOpen = false;
+    this.onlineOpen = true;
+    this.onlineTab = "room";
+    this.previewCode = "KILN42";
+    this.previewStatus = "Waiting for partner…";
+    this.onlineRole = "host";
+    this.renderMenus();
+  }
+
+  debugShowcase(): void {
+    this.mode = "coop";
+    this.onlineRole = "off";
+    this.meta = toggleTrial(toggleTrial({ ...freshMeta(), trials: [] }, "swiftFoes"), "bossFrenzy");
+    this.runHeat = trialHeat(this.meta);
+    this.floor = 1;
+    this.room = 1;
+    this.world = new CombatWorld();
+    this.world.applyForge(forgeMods(this.meta));
+    this.loadout = { vex: "twinblades", bram: "aegis" };
+    this.world.startRoom(1, 1, false, ["ashWretch"]);
+    this.world.enemies = [];
+    this.world.equipWeapon("vex", "twinblades");
+    this.world.equipWeapon("bram", "aegis");
+    const phalanx = this.world.spawn("ironPhalanx", 900, 280, 140);
+    phalanx.telegraph = 0.48;
+    const hex = this.world.spawn("hexWeaver", 1040, 430, 90);
+    hex.telegraph = 0.62;
+    const mortar = this.world.spawn("cinderMortar", 760, 540, 90);
+    mortar.telegraph = 0.5;
+    const binder = this.world.spawn("chainBinder", 390, 250, 90);
+    binder.telegraph = 0.46;
+    this.world.spawn("ashWretch", 730, 360, 48);
+    this.world.players.vex.x = 540;
+    this.world.players.vex.y = 390;
+    this.world.players.vex.facing = 0.35;
+    this.world.players.vex.vx = 40;
+    this.world.players.vex.attackCd = 0.2;
+    this.world.players.vex.combo = 1;
+    this.world.players.bram.x = 690;
+    this.world.players.bram.y = 450;
+    this.world.players.bram.facing = -0.4;
+    this.world.players.bram.shieldUp = true;
+    this.scene = "combat";
+    this.buildOpen = false;
+    this.overlay.innerHTML = "";
+  }
+
   private chooseWeapon(owner: CharId, weapon: WeaponId): void {
     if (!this.world.equipWeapon(owner, weapon) && WEAPONS[weapon].owner !== owner) return;
     this.loadout[owner] = weapon;
@@ -402,6 +495,9 @@ export class Game {
   private beginRun(): void {
     this.floor = 1;
     this.room = 1;
+    this.world = new CombatWorld();
+    this.world.applyForge(forgeMods(this.meta));
+    this.runHeat = this.world.forge.heat;
     this.world.flask.charges = this.world.flask.maxCharges;
     this.world.revive.soulEmbers = 3;
     this.world.stats = createDuoStats();
@@ -417,6 +513,7 @@ export class Game {
     this.world.equipWeapon("vex", this.loadout.vex);
     this.world.equipWeapon("bram", this.loadout.bram);
     this.scene = "combat";
+    this.sfx.play("ui.room");
     this.renderMenus();
   }
 
@@ -433,6 +530,18 @@ export class Game {
 
     if (this.input.consume("KeyM")) this.sfx.toggle();
     if (this.input.consume("KeyH")) this.showHints = !this.showHints;
+    this.sfx.setBed(this.scene, this.floor, this.world.boss);
+    if (this.scene === "sanctuary" && this.input.consume("KeyU")) {
+      this.forgeOpen = !this.forgeOpen;
+      this.onlineOpen = false;
+      this.sfx.ui();
+      this.renderMenus();
+    }
+    if (this.scene === "sanctuary" && (this.forgeOpen || this.onlineOpen) && this.input.consume("Escape")) {
+      this.forgeOpen = false;
+      this.onlineOpen = false;
+      this.renderMenus();
+    }
     if (this.scene === "combat" && (this.input.consume("Escape") || this.input.consume("KeyB"))) {
       this.buildOpen = !this.buildOpen;
       this.sfx.ui();
@@ -442,8 +551,18 @@ export class Game {
       this.sfx.ui();
     }
 
-    if (this.scene === "sanctuary") this.stepArmory();
-    if (this.scene === "combat" && !this.buildOpen) this.stepCombat(dt);
+    if (this.scene === "sanctuary" && !this.forgeOpen && !this.onlineOpen) this.stepArmory();
+    if (this.scene === "combat" && !this.buildOpen) {
+      if (this.onlineRole === "guest") this.sendGuestInput();
+      else this.stepCombat(dt);
+    }
+    if (this.onlineRole === "host" && this.net.connected) {
+      this.snapAcc += dt;
+      if (this.snapAcc >= 0.05) {
+        this.snapAcc = 0;
+        this.net.send({ t: "snap", snap: buildSnapshot(this.world, this.scene) });
+      }
+    }
     if (this.scene !== "combat") this.buildOpen = false;
 
     if (this.scene === "combat") this.renderer.drawWorld(this.world, this.world.shake);
@@ -454,9 +573,12 @@ export class Game {
   }
 
   private stepCombat(dt: number): void {
-    const p1 = this.input.p1(this.world.players[this.mode === "coop" ? "vex" : this.controlled], (x, y) => ({ x, y }));
+    const p1 = this.input.p1(this.world.players[this.mode === "coop" || this.onlineRole === "host" ? "vex" : this.controlled], (x, y) => ({ x, y }));
     let intents: Record<CharId, Intent>;
-    if (this.mode === "coop") {
+    if (this.mode === "online" && this.onlineRole === "host") {
+      const driver = partnerDriver({ mode: "online", connected: this.net.connected });
+      intents = { vex: p1, bram: driver === "remote" ? this.guestIntent : thinkPartner(this.world, "bram") };
+    } else if (this.mode === "coop") {
       const p2 = this.input.p2();
       if (this.p1Char === "bram") {
         intents = { vex: p2, bram: p1 };
@@ -488,28 +610,22 @@ export class Game {
     this.world.step(dt, intents);
     if (this.world.puzzle?.rewarded && !this.puzzleChimed) {
       this.puzzleChimed = true;
-      this.sfx.chime();
+      this.sfx.play("ui.puzzle");
     }
-    for (const ev of this.world.events) {
-      if (ev.type === "hit") this.sfx.hit();
-      if (ev.type === "mark") this.sfx.mark();
-      if (ev.type === "shatter") this.sfx.shatter();
-      if (ev.type === "dash") this.sfx.dash();
-      if (ev.type === "beam") this.sfx.beam();
-      if (ev.type === "parry") this.sfx.parry();
-      if (ev.type === "flask") this.sfx.flask();
-      if (ev.type === "hurt") this.sfx.hurt();
-      if (ev.type === "boom") this.sfx.boom();
-    }
+    for (const ev of this.world.events) this.sfx.playEvent(ev);
 
     const outcome = this.world.outcome();
     if (outcome === "permadeath") {
       this.deaths += 1;
       this.lastKiller = this.world.lastKiller;
+      this.meta = grantPayout(this.meta, "death");
+      saveMeta(this.meta, localStorage);
       this.scene = "story";
-      this.sfx.boom();
+      this.sfx.play("ui.boom");
       this.renderMenus();
     } else if (outcome === "cleared") {
+      this.meta = grantPayout(this.meta, this.room > this.roomsPerFloor ? "boss" : "room");
+      saveMeta(this.meta, localStorage);
       this.world.refillFlaskPartial();
       if (this.room > this.roomsPerFloor) {
         if (this.floor >= 4) {
@@ -529,8 +645,12 @@ export class Game {
 
   private openDraft(owner: CharId): void {
     this.draftOwner = owner;
-    this.draftPicks = draftChoices(owner, this.taken, this.world.weapons, this.world.boons);
+    const mods = forgeMods(this.meta);
+    const favor = mods.relicFavor ? "relic" : mods.hammerFavor ? "hammer" : null;
+    const weapon = owner === "vex" ? this.world.weapons.vex : this.world.weapons.bram;
+    this.draftPicks = favorDraft(draftChoices(owner, this.taken, this.world.weapons, this.world.boons), favor, weapon);
     this.scene = "draft";
+    this.sfx.play("ui.draftOpen");
     this.renderMenus();
   }
 
@@ -542,7 +662,7 @@ export class Game {
       this.world.players.bram.maxHp -= 8;
       this.world.flask.charges = Math.max(0, this.world.flask.charges - 1);
     }
-    this.sfx.ui();
+    this.sfx.play("ui.draftPick");
     if (this.draftOwner === "vex") this.openDraft("bram");
     else {
       this.room += 1;
@@ -604,6 +724,7 @@ export class Game {
           ${this.world.puzzle ? `<div class="puzzle-banner ${this.world.puzzle.rewarded ? "open" : ""}">${puzzleObjective(this.world.puzzle)}</div>` : ""}
           <div class="flask">Soul Flask ${"◆".repeat(this.world.flask.charges)}${"◇".repeat(Math.max(0, this.world.flask.maxCharges - this.world.flask.charges))}</div>
           <div>Embers ${this.world.revive.soulEmbers} · Tether ${this.world.players.bram.pulseCd <= 0 ? "READY" : "charging"}</div>
+          ${this.runHeat > 0 ? `<div class="heat-badge">Trial Heat ${this.runHeat}</div>` : ""}
         </div>
         <div class="portrait bram">
           <div class="badge">${BRAM_EMBLEM}</div>
@@ -646,9 +767,13 @@ export class Game {
         this.showHints
           ? `<div class="controls">
               ${
-                this.mode === "solo"
-                  ? `Solo: WASD move · Mouse aim · Tab swap (${this.controlled}) · H hints · M mute`
-                  : `P1 WASD+Mouse · P2 Arrows / U P I O · Pads: ${pads} · H hints · M mute`
+                this.mode === "online"
+                  ? this.onlineRole === "guest"
+                    ? `Online · You are Bram · WASD move · Mouse aim · M mute${this.net.connected ? "" : " · link lost"}`
+                    : `Online host · You are Vex · Partner ${this.net.connected ? "Bram" : "AI fallback"} · M mute`
+                  : this.mode === "solo"
+                    ? `Solo: WASD move · Mouse aim · Tab swap (${this.controlled}) · H hints · M mute`
+                    : `P1 WASD+Mouse · P2 Arrows / U P I O · Pads: ${pads} · H hints · M mute`
               }
             </div>`
           : ""
@@ -728,26 +853,52 @@ export class Game {
       return;
     }
     if (this.scene === "sanctuary") {
-      this.overlay.innerHTML = `
-        <div class="menu"><div class="panel">
+      const code = this.previewCode || this.net.code;
+      const status = this.previewStatus || this.net.detail || (this.onlineRole === "host" ? "Waiting for partner…" : "");
+      const hub = this.forgeOpen || this.onlineOpen
+        ? ""
+        : `<div class="menu"><div class="panel">
           <p class="kicker">Sanctuary Hub</p>
           <h2>The Keeper waits</h2>
           <p class="lede">${keeperLine(this.deaths, this.lastKiller, this.wins)}</p>
           <div class="row">
             <button class="primary" id="descend">Descend — Floor 1: The Sunken Kiln</button>
+            <button class="ghost" id="forgeBtn">The Bond Forge · U</button>
+            <button class="ghost" id="onlineBtn">Online Co-op</button>
             <button class="ghost" id="rechoose">Change seats</button>
           </div>
-          <p class="hintline">Deaths ${this.deaths} · Crowns broken ${this.wins}. Floor boons are lost on permadeath.</p>
-        </div></div>
-        <div class="armory">
-          ${this.armoryPanel("vex")}
-          ${this.armoryPanel("bram")}
-        </div>`;
-      this.overlay.querySelector("#descend")?.addEventListener("click", () => this.beginRun());
+          <p class="hintline">Embers ${this.meta.embers} · Crowns ${this.meta.crowns} · Deaths ${this.deaths}. Floor boons are lost on permadeath. The Bond Forge is not.</p>
+        </div></div>`;
+      this.overlay.innerHTML = `
+        ${hub}
+        ${this.forgeOpen || this.onlineOpen ? "" : `<div class="armory">${this.armoryPanel("vex")}${this.armoryPanel("bram")}</div>`}
+        ${this.forgeOpen ? this.forgePanel() : ""}
+        ${this.onlineOpen ? this.onlinePanel(code, status) : ""}`;
+      this.overlay.querySelector("#descend")?.addEventListener("click", () => {
+        this.forgeOpen = false;
+        this.onlineOpen = false;
+        this.beginRun();
+      });
       this.overlay.querySelector("#rechoose")?.addEventListener("click", () => {
         this.scene = "select";
+        this.forgeOpen = false;
+        this.onlineOpen = false;
         this.renderMenus();
       });
+      this.overlay.querySelector("#forgeBtn")?.addEventListener("click", () => {
+        this.forgeOpen = !this.forgeOpen;
+        this.onlineOpen = false;
+        this.sfx.ui();
+        this.renderMenus();
+      });
+      this.overlay.querySelector("#onlineBtn")?.addEventListener("click", () => {
+        this.onlineOpen = !this.onlineOpen;
+        this.forgeOpen = false;
+        this.sfx.ui();
+        this.renderMenus();
+      });
+      this.bindForge();
+      this.bindOnline();
       this.overlay.querySelectorAll("[data-weapon]").forEach((el) => {
         el.addEventListener("click", () => {
           const id = (el as HTMLElement).dataset.weapon as WeaponId;
@@ -755,6 +906,15 @@ export class Game {
         });
       });
       this.renderer.hubWeapons = { ...this.loadout };
+      return;
+    }
+    if (this.scene === "draft" && this.onlineRole === "guest") {
+      this.overlay.innerHTML = `
+        <div class="menu"><div class="panel">
+          <p class="kicker">Online · Bram</p>
+          <h2>Vex is at the draft</h2>
+          <p class="lede">The host is choosing a boon. Your link stays open.</p>
+        </div></div>`;
       return;
     }
     if (this.scene === "draft") {
@@ -808,6 +968,260 @@ export class Game {
         </div></div>`;
       this.overlay.querySelector("#again")?.addEventListener("click", () => this.enterSanctuary());
     }
+  }
+
+  private forgePanel(): string {
+    const heat = trialHeat(this.meta);
+    const pairRow = (id: string) => {
+      const pair = PERK_PAIRS.find((item) => item.id === id)!;
+      const unlocked = this.meta.unlocked.includes(pair.id);
+      const side = this.meta.choice[pair.id] === "b" ? "b" : "a";
+      const cost = unlocked ? "Unlocked · flip freely" : `${pair.costEmbers} Embers${pair.costCrowns ? ` · ${pair.costCrowns} Crown` : ""}`;
+      return `<article class="forge-card">
+        <p class="kicker">${pair.title}</p>
+        <div class="perk-row">
+          <button class="choice ${unlocked && side === "a" ? "selected" : ""}" data-perk="${pair.id}" data-side="a"><strong>${pair.a.name}</strong><span>${pair.a.blurb}</span></button>
+          <button class="choice ${unlocked && side === "b" ? "selected" : ""}" data-perk="${pair.id}" data-side="b"><strong>${pair.b.name}</strong><span>${pair.b.blurb}</span></button>
+        </div>
+        <em>${cost}</em>
+      </article>`;
+    };
+    const bonds = BOND_NODES.map((node) => {
+      const owned = this.meta.bonds.includes(node.id);
+      return `<button class="choice ${owned ? "selected" : ""}" data-bond="${node.id}"><strong>${node.name}</strong><span>${node.blurb}</span><em>${owned ? "Forged" : `${node.costEmbers} Embers${node.costCrowns ? ` · ${node.costCrowns} Crown` : ""}`}</em></button>`;
+    }).join("");
+    const trials = TRIALS.map((trial) => {
+      const on = this.meta.trials.includes(trial.id);
+      return `<button class="choice ${on ? "selected" : ""}" data-trial="${trial.id}"><strong>${trial.name}</strong><span>${trial.blurb}</span><em>Heat +${trial.heat}${on ? " · active" : ""}</em></button>`;
+    }).join("");
+    return `<div class="forge-sheet">
+      <div class="forge-panel">
+        <header>
+          <p class="kicker">The Bond Forge · U or Esc to close</p>
+          <h2>What the pair carries down</h2>
+          <p class="lede">Embers ${this.meta.embers} · Crowns ${this.meta.crowns}. Trial Heat ${heat} · payout ×${(1 + heat * 0.25).toFixed(2)}. ${this.forgeNote}</p>
+        </header>
+        <div class="forge-tabs">
+          <span class="tab on">Perk Pairs</span>
+          <span class="tab on">Bond Constellation</span>
+          <span class="tab on">Kiln Trials</span>
+        </div>
+        <div class="forge-cols">
+          <section><h3>Toggleable Hero Perk Pairs</h3>${PERK_PAIRS.map((pair) => pairRow(pair.id)).join("")}</section>
+          <section><h3>Shared Bond Constellation</h3><div class="forge-stack">${bonds}</div></section>
+          <section><h3>Kiln Trials</h3><div class="forge-stack">${trials}</div><p class="heat-badge">Trial Heat ${heat}</p></section>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  private onlinePanel(code: string, status: string): string {
+    const room = this.onlineTab === "room";
+    return `<div class="forge-sheet">
+      <div class="online-panel">
+        <p class="kicker">Online Co-op · separate PCs</p>
+        <h2>Share a room code</h2>
+        <p class="lede">The host runs the fight. The guest plays Bram and sends inputs back. If the link drops, the AI takes the ward.</p>
+        <div class="row">
+          <button class="choice ${room ? "selected" : ""}" id="tabRoom">Host / Join</button>
+          <button class="choice ${room ? "" : "selected"}" id="tabSdp">SDP fallback</button>
+          <button class="ghost" id="closeOnline">Close</button>
+        </div>
+        ${
+          room
+            ? `<div class="room-code" id="roomCode">${code || "------"}</div>
+               <p class="status-line">${status || "Host a room or enter a code."}</p>
+               <div class="row">
+                 <button class="primary" id="hostRoom">Host Room</button>
+                 <button class="ghost" id="copyCode">Copy</button>
+               </div>
+               <form class="join-row" id="joinForm">
+                 <input id="joinCode" maxlength="6" placeholder="6-character code" autocomplete="off" />
+                 <button class="primary" type="submit">Join as Bram</button>
+               </form>`
+            : `<p class="lede">If a firewall blocks the signaling broker, paste the SDP offer and answer. WebRTC still uses the public STUN servers.</p>
+               <label>Offer<textarea id="sdpOffer">${this.sdpOffer}</textarea></label>
+               <label>Answer<textarea id="sdpAnswer">${this.sdpAnswer}</textarea></label>
+               <div class="row">
+                 <button class="primary" id="makeOffer">Create offer</button>
+                 <button class="ghost" id="makeAnswer">Create answer</button>
+                 <button class="ghost" id="takeAnswer">Apply answer</button>
+               </div>
+               <p class="status-line">${status}</p>`
+        }
+      </div>
+    </div>`;
+  }
+
+  private bindForge(): void {
+    this.overlay.querySelectorAll("[data-perk]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const id = (el as HTMLElement).dataset.perk ?? "";
+        const side = (el as HTMLElement).dataset.side === "b" ? "b" : "a";
+        const result = choosePerk(this.meta, id, side);
+        this.meta = result.state;
+        this.forgeNote = result.ok ? "The forge accepts the choice." : "Not enough Embers or Crowns.";
+        saveMeta(this.meta, localStorage);
+        this.sfx.ui();
+        this.renderMenus();
+      });
+    });
+    this.overlay.querySelectorAll("[data-bond]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const result = buyBond(this.meta, (el as HTMLElement).dataset.bond ?? "");
+        this.meta = result.state;
+        this.forgeNote = result.ok ? "The bond holds." : "Not enough Embers or Crowns.";
+        saveMeta(this.meta, localStorage);
+        this.sfx.ui();
+        this.renderMenus();
+      });
+    });
+    this.overlay.querySelectorAll("[data-trial]").forEach((el) => {
+      el.addEventListener("click", () => {
+        this.meta = toggleTrial(this.meta, (el as HTMLElement).dataset.trial ?? "");
+        this.forgeNote = `Trial Heat is ${trialHeat(this.meta)}.`;
+        saveMeta(this.meta, localStorage);
+        this.sfx.ui();
+        this.renderMenus();
+      });
+    });
+  }
+
+  private bindOnline(): void {
+    this.overlay.querySelector("#tabRoom")?.addEventListener("click", () => {
+      this.onlineTab = "room";
+      this.renderMenus();
+    });
+    this.overlay.querySelector("#tabSdp")?.addEventListener("click", () => {
+      this.onlineTab = "sdp";
+      this.renderMenus();
+    });
+    this.overlay.querySelector("#closeOnline")?.addEventListener("click", () => {
+      this.onlineOpen = false;
+      this.renderMenus();
+    });
+    this.overlay.querySelector("#hostRoom")?.addEventListener("click", () => void this.hostRoom());
+    this.overlay.querySelector("#copyCode")?.addEventListener("click", () => {
+      const code = this.previewCode || this.net.code;
+      if (code) void navigator.clipboard?.writeText(code).catch(() => undefined);
+    });
+    this.overlay.querySelector("#joinForm")?.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const input = this.overlay.querySelector<HTMLInputElement>("#joinCode");
+      void this.joinRoom(input?.value ?? "");
+    });
+    this.overlay.querySelector("#makeOffer")?.addEventListener("click", () => void this.makeOffer());
+    this.overlay.querySelector("#makeAnswer")?.addEventListener("click", () => void this.makeAnswer());
+    this.overlay.querySelector("#takeAnswer")?.addEventListener("click", () => void this.takeAnswer());
+  }
+
+  private async hostRoom(): Promise<void> {
+    this.sfx.unlock();
+    this.previewCode = "";
+    this.previewStatus = "";
+    const code = makeRoomCode();
+    this.onlineRole = "host";
+    this.mode = "online";
+    this.p1Char = "vex";
+    this.controlled = "vex";
+    this.net.code = code;
+    this.net.detail = "Opening room…";
+    this.renderMenus();
+    const result = await this.net.host(code);
+    if (!result.ok) this.previewStatus = `${result.detail} Try the SDP fallback tab.`;
+    this.renderMenus();
+  }
+
+  private async joinRoom(raw: string): Promise<void> {
+    this.sfx.unlock();
+    const code = normalizeRoomCode(raw);
+    if (!code) {
+      this.previewStatus = "Enter the 6-character room code.";
+      this.renderMenus();
+      return;
+    }
+    this.previewCode = "";
+    this.onlineRole = "guest";
+    this.mode = "online";
+    this.p1Char = "vex";
+    this.controlled = "bram";
+    this.net.detail = "Joining room…";
+    this.renderMenus();
+    const result = await this.net.join(code);
+    if (!result.ok) this.previewStatus = `${result.detail} Try the SDP fallback tab.`;
+    this.renderMenus();
+  }
+
+  private async makeOffer(): Promise<void> {
+    this.sfx.unlock();
+    this.onlineRole = "host";
+    this.mode = "online";
+    this.controlled = "vex";
+    this.sdpOffer = await this.net.createOffer();
+    this.previewStatus = this.net.detail;
+    this.renderMenus();
+  }
+
+  private async makeAnswer(): Promise<void> {
+    const offer = this.overlay.querySelector<HTMLTextAreaElement>("#sdpOffer")?.value || this.sdpOffer;
+    this.onlineRole = "guest";
+    this.mode = "online";
+    this.controlled = "bram";
+    try {
+      this.sdpAnswer = await this.net.acceptOffer(offer);
+      this.previewStatus = this.net.detail;
+    } catch {
+      this.previewStatus = "That offer could not be read.";
+    }
+    this.renderMenus();
+  }
+
+  private async takeAnswer(): Promise<void> {
+    const answer = this.overlay.querySelector<HTMLTextAreaElement>("#sdpAnswer")?.value || this.sdpAnswer;
+    try {
+      await this.net.acceptAnswer(answer);
+      this.previewStatus = this.net.detail;
+    } catch {
+      this.previewStatus = "That answer could not be applied.";
+    }
+    this.renderMenus();
+  }
+
+  private sendGuestInput(): void {
+    const intent = this.bramIntent(this.input.p1(this.world.players.bram, (x, y) => ({ x, y })));
+    const edged = this.edge(intent, this.prev.bram);
+    this.prev.bram = { ...intent };
+    this.net.send({ t: "input", seq: (this.inputSeq += 1), intent: edged });
+  }
+
+  private bramIntent(intent: Intent): Intent {
+    intent.shield = this.input.keys.has("KeyK") || this.input.mouse.right;
+    intent.ability = this.input.keys.has("KeyL");
+    intent.pulse = this.input.keys.has("KeyR");
+    intent.attack = this.input.mouse.down || this.input.keys.has("KeyJ");
+    intent.dash = this.input.keys.has("KeyK") || this.input.mouse.right;
+    return intent;
+  }
+
+  private onNet(msg: NetMessage): void {
+    if (msg.t === "input" && this.onlineRole === "host") this.guestIntent = msg.intent;
+    if (msg.t === "hello" && this.onlineRole === "host") this.net.detail = "Partner connected as Bram!";
+    if (msg.t === "bye") this.net.connected = false;
+    if (msg.t !== "snap" || this.onlineRole !== "guest") return;
+    applySnapshot(this.world, msg.snap);
+    const phase = msg.snap.phase;
+    if (phase !== this.scene && (phase === "combat" || phase === "draft" || phase === "adapt" || phase === "victory" || phase === "story" || phase === "sanctuary")) {
+      this.scene = phase as Scene;
+      this.floor = msg.snap.floor;
+      this.renderMenus();
+    }
+    for (const ev of msg.snap.events) this.sfx.playEvent(ev);
+  }
+
+  private onNetStatus(): void {
+    if (this.net.status === "connected") this.previewStatus = "";
+    if (this.net.status === "disconnected") this.guestIntent = emptyIntent();
+    if (this.onlineOpen || this.scene === "sanctuary") this.renderMenus();
   }
 }
 

@@ -127,7 +127,40 @@ One flask, limited charges, both heroes. A room clear restores at most a single 
 
 Floor transitions surface `The Dungeon Adapts: ...`
 
-The **Sanctuary** is the hub: Keeper dialogue, seat select, armory, and the gate down.
+The **Sanctuary** is the hub: Keeper dialogue, seat select, armory, The Bond Forge, Online Co-op, and the gate down.
+
+## The Bond Forge
+
+Open it from the Sanctuary with the **Bond Forge** button or `U`. The purse of Embers and Crowns persists in `localStorage` (`vex-bram-bond-forge`). A new profile starts with a small Keeper's stipend so the first choice is available before a clear. Data lives in `src/meta.ts`.
+
+The forge is one panel with three sections:
+
+1. **Toggleable Hero Perk Pairs.** Each row is a real build choice, not a flat stat. Spend Embers and Crowns once, then flip sides for free. Vex chooses **Quick-Step** or **Afterimage Dash**. Bram chooses **Bulwark Parry** or **Seismic Guard**. The pair chooses **Relic Favor** or **Hammer Favor**, which leans the next boon draft.
+2. **Shared Bond Constellation.** Permanent co-op upgrades: **Soul Flask Surge** (a drink boosts both heroes briefly), **Tether Conduit** (Tether pops restore a sliver of HP), **Twin Momentum** (alternating hits stack a co-op crit bonus), and **Extra Soul Flask** (+1 max charge).
+3. **Kiln Trials.** Toggle **Swift Foes**, **Armored Elites**, **Scarce Flask**, **Boss Frenzy**, and the high-risk **Glass Cannon** mutator. Each adds Trial Heat. Heat multiplies Ember and Crown payouts (`1 + Heat × 0.25`). When Heat is above zero, the combat HUD shows a Trial Heat badge.
+
+Floor boons still vanish on permadeath. The forge does not.
+
+## Online co-op
+
+From the Sanctuary, **Online Co-op** opens Host / Join.
+
+- **Host Room** mints a 6-character code (for example `KILN42`), with one-click Copy. Status moves from `Waiting for partner…` to `Partner connected as Bram!`.
+- **Join Room** takes that code. The guest plays Bram on their own keyboard, mouse, or gamepad.
+- Transport is WebRTC. PeerJS brokers the DataChannel through the public PeerServer and Google STUN (`stun.l.google.com:19302` and `stun1`). The **SDP fallback** tab exchanges a copied offer and answer when a firewall blocks the broker.
+- The host simulates the run and streams compact snapshots. The guest streams intents back. If the guest drops mid-run, Bram's inputs fall back to the co-op AI. Local **1P + AI**, **2P on one keyboard**, and **PS5/PC gamepads** stay as they were.
+
+## Feel: audio, juice, and motion
+
+There are still no audio files. `src/audio/sfx.ts` builds a Web Audio graph: gentle attack/decay, a few percent of pitch jitter so repeated hits do not machine-gun, and a master compressor into a limiter so stacked co-op hits stay loud without clipping. The context unlocks on the first click or key. `M` mutes combat cues and the music bed together.
+
+Cues are keyed by family: Ember Twinblades, Sunfire Glaive, Cinder Chakrams, Aegis bash, Frostforged Greathammer, Runic Halberd; Iron Phalanx, Hex-Weaver, Cinder Mortar, Chain-Binder, and imp tells; boss stings for Kiln Heart, the Ossuary Heart, the Split Sovereign, Cinder Warden, and the Mirror Twins; plus dash, parry, combo pops, evolution, detonate, draft, puzzle lock-in, and room changes.
+
+A quiet procedural bed plays the Sanctuary motif in the hub and a different low groove on floors 1–4. Boss rooms push the tempo and the level a little.
+
+Heavy crits, Shatter, and boss phase breaks freeze the sim for 25–45ms. The camera kick is directional and damped, scaled by how hard the hit was.
+
+Vex runs light, leaning into the dash, with a six-segment scarf that follows itself. Bram stays heavy: shorter stride, shoulder sway, and a segmented cape. Weapon swings are readable — alternating twinblade cuts and a cross-rend, glaive arcs and a whirlwind finisher, a chakram throw and recall, an Aegis bash and a hunker while the guard is up, a greathammer windup into a smash, and a halberd thrust or ward sweep. Elites telegraph in the body: the Phalanx lowers its shield before the charge, the Hex-Weaver rises and spins, the Mortar squats and hops, the Chain-Binder swings its lantern forward, and bosses lean into the next phase.
 
 ## PC controls
 
@@ -138,8 +171,9 @@ Desktop only. Click the canvas once if a browser swallows the first key.
 | Key | Action |
 | --- | --- |
 | H | Toggle on-screen control hints |
-| M | Mute / unmute procedural SFX |
+| M | Mute / unmute procedural SFX and the floor bed |
 | Esc or B | Open / close the Build & Synergy Sheet (pauses combat) |
+| U | Sanctuary only: open / close The Bond Forge |
 | Tab | Solo only: swap which hero you drive |
 
 ### Sanctuary armory
@@ -227,12 +261,18 @@ ZO-Game-/
     game.ts               Scene flow, HUD, Build Sheet, debug hooks
     content.ts            Floor names, boon pool, Keeper lines
     style.css             HUD, puzzle banner, Build Sheet, menus
-    audio/sfx.ts          Procedural Web Audio + mute
+    audio/sfx.ts          Procedural Web Audio, compressor, floor bed, mute
+    audio/catalog.ts      Distinct weapon, enemy, and system cues
+    meta.ts               Bond Forge perks, bonds, Kiln Trials, save data
+    juice.ts              Hit-stop windows and directional shake
+    net/protocol.ts       Room codes, snapshots, disconnect fallback
+    net/session.ts        PeerJS DataChannel plus manual SDP fallback
     input/input.ts        Keyboard, mouse, Gamepad API
     render/
       renderer.ts         Three.js scene, camera, bloom
-      heroes.ts           Vex and Bram meshes and weapon poses
-      foes.ts             Enemy and boss silhouettes
+      heroes.ts           Vex and Bram meshes, capes, and weapon swings
+      motion.ts           Damped pose targets for heroes and foes
+      foes.ts             Enemy and boss silhouettes and telegraphs
       worldscape.ts       Biomes, floors, vistas, Astral Spire
       fx.ts               Beams, hazards, puzzle props, floaters
       textures.ts         Procedural stone, abyss, runes
@@ -253,7 +293,7 @@ ZO-Game-/
       sanctuary.ts        Hub spots
       world.ts            Live room simulation
       ai.ts               Solo co-op partner brain, including puzzles
-  tests/                  Combat, weapons, synergy, puzzles, Floor 4, Pass 7 balance
+  tests/                  Combat, weapons, synergy, puzzles, Floor 4, Bond Forge, audio, net
 ```
 
 **Data flow:** `input` / `ai` produce intents → `CombatWorld.step` resolves combat and puzzles → `Game` advances scenes → `Renderer` + HUD draw the frame.
@@ -281,7 +321,7 @@ npm run preview   # serve the production build
 
 ## What's next / ideas for Owen
 
-- Online co-op (lockstep or rollback) so Zach and Owen can play from two machines
+- A relay or account layer if the public PeerJS broker is too unreliable for a long session
 - An Unreal Engine 5 port or prototype of the same kits, puzzles, and four-floor run
 - Extra biomes and weapons past the Astral Spire
 - More heroes, dual-boon synergies, and cursed relics with sharper risk/reward
