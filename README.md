@@ -1,5 +1,9 @@
 # Vex & Bram
 
+**Play now:** [https://vex-bram.apps.grok.bot](https://vex-bram.apps.grok.bot)
+
+Public desktop build. Open the link in a PC browser and play. No sign-in required.
+
 A desktop PC prototype of Zach and Owen's two-player co-op action roguelike. Two distinct heroes share one flask, one revive budget, and one dungeon that learns how you fight.
 
 This repo is the playable feel-test: snappy combat, co-op combos, short escalating runs, and a Sanctuary hub between deaths. Target **widescreen desktop browsers** with keyboard + mouse, shared 2P keyboard, and PC gamepads.
