@@ -103,6 +103,7 @@ export interface CombatEvent {
 }
 
 const ARENA = { minX: 70, maxX: 1210, minY: 90, maxY: 640 };
+export const EXIT_PORTAL = { x: 640, y: 600, r: 52 };
 
 export class CombatWorld {
   players: Record<CharId, Player>;
@@ -497,6 +498,14 @@ export class CombatWorld {
     if (this.revive.outcome === "permadeath") return "permadeath";
     if (this.cleared) return "cleared";
     return "ongoing";
+  }
+
+  nearExit(): boolean {
+    if (!this.cleared) return false;
+    return (["vex", "bram"] as const).some((id) => {
+      const p = this.players[id];
+      return p.state === "alive" && Math.hypot(p.x - EXIT_PORTAL.x, p.y - EXIT_PORTAL.y) <= EXIT_PORTAL.r;
+    });
   }
 
   private trackBehavior(dt: number): void {

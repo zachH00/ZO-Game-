@@ -81,15 +81,15 @@ export function levelChoices(state: ProgressState): UpgradeChoice[] {
   const picks: UpgradeChoice[] = [];
   if (state.swordTier < SWORD_TIERS.length) {
     const next = swordGear(state.swordTier + 1);
-    picks.push({ id: "sword", name: next.name, stat: next.blurb, icon: "sword" });
+    picks.push({ id: "sword", name: next.name, stat: `${next.damage} dmg · farther slash`, icon: "sword" });
   }
   if (state.gunTier < GUN_TIERS.length) {
     const next = gunGear(state.gunTier + 1);
-    picks.push({ id: "gun", name: next.name, stat: next.blurb, icon: "gun" });
+    picks.push({ id: "gun", name: next.name, stat: `${next.damage} dmg · farther shot`, icon: "gun" });
   }
-  picks.push({ id: "vitality", name: "+24 HP", stat: "Both heroes", icon: "heart" });
-  picks.push({ id: "dash", name: "Quick Dash", stat: "Faster dodge", icon: "dash" });
-  picks.push({ id: "power", name: "Heavy Hits", stat: "+18% dmg", icon: "power" });
+  picks.push({ id: "vitality", name: "+24 HP", stat: "Both heroes tougher", icon: "heart" });
+  picks.push({ id: "dash", name: "Quick Dash", stat: "Faster dash recover", icon: "dash" });
+  picks.push({ id: "power", name: "Heavy Hits", stat: "+18% damage", icon: "power" });
   return picks.slice(0, 3);
 }
 

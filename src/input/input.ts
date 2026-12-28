@@ -83,7 +83,7 @@ export class Input {
     intent.ax = worldMouse.x - aimFrom.x;
     intent.ay = worldMouse.y - aimFrom.y;
     intent.attack = this.mouse.down || this.keys.has("KeyJ");
-    intent.dash = this.keys.has("KeyK") || this.mouse.right;
+    intent.dash = this.keys.has("KeyK") || this.keys.has("ShiftLeft") || this.mouse.right;
     intent.ability = this.keys.has("KeyL") || this.keys.has("KeyQ");
     intent.flask = this.keys.has("Space") || this.keys.has("KeyE");
     intent.shield = intent.dash;

@@ -1,5 +1,5 @@
 import { Sfx } from "./audio/sfx";
-import { boonKind, draftChoices, FLOOR_NAMES, keeperLine, type Boon } from "./content";
+import { boonKind, draftChoices, type Boon } from "./content";
 import { Input, emptyIntent, type Intent } from "./input/input";
 import { BOND_NODES, PERK_PAIRS, TRIALS, buyBond, choosePerk, favorDraft, forgeMods, freshMeta, grantPayout, loadMeta, saveMeta, toggleTrial, trialHeat, type MetaState } from "./meta";
 import { applySnapshot, buildSnapshot, makeRoomCode, normalizeRoomCode, partnerDriver, type NetMessage } from "./net/protocol";
@@ -8,6 +8,7 @@ import { Renderer } from "./render/renderer";
 import { thinkPartner } from "./sim/ai";
 import { adaptFloor, createDuoStats, type FloorAdapt } from "./sim/director";
 import { puzzleObjective } from "./sim/puzzles";
+import { guideTarget, keycapLabels, liveObjective, SANCTUARY_BUTTONS, TITLE_BUTTONS, titleClick } from "./ux";
 import type { CharId } from "./sim/types";
 import { gunGear, levelChoices, swordGear, xpToNext, type UpgradeChoice } from "./sim/progress";
 import { WEAPONS, type WeaponId } from "./sim/weapons";
@@ -67,13 +68,17 @@ export class Game {
   private fpsClock = 0;
   overlay: HTMLElement;
   hud: HTMLElement;
+  private canvas: HTMLCanvasElement;
   private loadout: Record<CharId, WeaponId> = { vex: "sword", bram: "rifle" };
   private upgradePicks: UpgradeChoice[] = [];
   private buildOpen = false;
   private puzzleChimed = false;
   private meta: MetaState = loadMeta(localStorage);
   private forgeOpen = false;
+  private gearOpen = false;
   private onlineOpen = false;
+  private roomSettled = false;
+  private portalWait = 0;
   private onlineTab: "room" | "sdp" = "room";
   private net = new NetSession();
   private onlineRole: "off" | "host" | "guest" = "off";
@@ -89,6 +94,7 @@ export class Game {
   constructor(canvas: HTMLCanvasElement, overlay: HTMLElement, hud: HTMLElement) {
     this.renderer = new Renderer(canvas);
     this.input = new Input(canvas);
+    this.canvas = canvas;
     this.overlay = overlay;
     this.hud = hud;
     this.renderer.resize(canvas);
@@ -114,7 +120,7 @@ export class Game {
   }
 
   getDebug() {
-    return { scene: this.scene, fps: this.fps, floor: this.floor, room: this.room, enemies: this.world.enemies.length };
+    return { scene: this.scene, fps: this.fps, floor: this.floor, room: this.room, enemies: this.world.enemies.length, lastKiller: this.lastKiller };
   }
 
   debugEnter(floor: number, boss = false): void {
@@ -193,9 +199,9 @@ export class Game {
     this.world.applyBoon("hammer-glaive");
     this.draftOwner = "vex";
     this.draftPicks = [
-      { id: "hammer-glaive", owner: "vex", name: "Blazing Orbit", desc: "Hammer: Glaive swings leave a spinning solar ring.", tag: "hammer", weapon: "glaive" },
-      { id: "evo-glaive", owner: "vex", name: "Solar Tempest", desc: "Evolution: the Glaive's solar ring widens and sears harder.", tag: "evolution", weapon: "glaive", requires: "hammer-glaive" },
-      { id: "mod-split", owner: "shared", name: "Split", desc: "Modifier: attacks throw extra angled arcs.", tag: "modifier" },
+      { id: "hammer-glaive", owner: "vex", name: "Blazing Orbit", desc: "Swings leave fire ring", tag: "hammer", weapon: "glaive" },
+      { id: "evo-glaive", owner: "vex", name: "Solar Tempest", desc: "Wider searing ring", tag: "evolution", weapon: "glaive", requires: "hammer-glaive" },
+      { id: "mod-split", owner: "shared", name: "Split", desc: "Extra angled arcs", tag: "modifier" },
     ];
     this.scene = "draft";
     this.renderMenus();
@@ -352,9 +358,9 @@ export class Game {
     this.taken.clear();
     this.draftOwner = "vex";
     this.draftPicks = [
-      { id: "duo-spark", owner: "shared", name: "Shatter-Spark", desc: "Duo: Vex striking a Greathammer-chilled foe detonates a thermal burst.", tag: "duo" },
-      { id: "weapon-glaive", owner: "vex", name: "Long Sunfire", desc: "Weapon: Sunfire Glaive arcs reach farther.", tag: "weapon", weapon: "glaive" },
-      { id: "duo-bulwark", owner: "shared", name: "Solar Vow", desc: "Duo: Sunfire Bulwark grows when Vex strikes inside the Aegis dome.", tag: "duo" },
+      { id: "duo-spark", owner: "shared", name: "Shatter-Spark", desc: "Chilled hits explode", tag: "duo" },
+      { id: "weapon-glaive", owner: "vex", name: "Long Sunfire", desc: "Glaive reaches farther", tag: "weapon", weapon: "glaive" },
+      { id: "duo-bulwark", owner: "shared", name: "Solar Vow", desc: "Dome strikes shockwave", tag: "duo" },
     ];
     this.scene = "draft";
     this.renderMenus();
@@ -456,6 +462,8 @@ export class Game {
     this.taken.clear();
     this.floor = 1;
     this.room = 1;
+    this.forgeOpen = false;
+    this.gearOpen = false;
     this.renderMenus();
   }
 
@@ -463,7 +471,6 @@ export class Game {
     this.floor = 1;
     this.room = 1;
     this.world = new CombatWorld();
-    this.loadout = { vex: "sword", bram: "rifle" };
     this.world.applyForge(forgeMods(this.meta));
     this.world.flask.charges = this.world.flask.maxCharges;
     this.world.revive.soulEmbers = 3;
@@ -481,6 +488,8 @@ export class Game {
     this.world.equipWeapon("bram", this.loadout.bram);
     this.renderer.hubWeapons = { ...this.loadout };
     this.renderer.hubTiers = { vex: this.world.progress.swordTier, bram: this.world.progress.gunTier };
+    this.roomSettled = false;
+    this.portalWait = 0;
     this.scene = "combat";
     this.sfx.play("ui.room");
     this.renderMenus();
@@ -502,9 +511,16 @@ export class Game {
     if (this.input.consume("KeyH")) this.showHints = !this.showHints;
     this.sfx.setBed(this.scene, this.floor, this.world.boss);
     if (this.scene === "combat" && this.world.progress.pending > 0) this.openLevelUp();
-    if (this.scene === "sanctuary" && (this.forgeOpen || this.onlineOpen) && this.input.consume("Escape")) {
+    if (this.scene === "sanctuary" && this.input.consume("KeyU")) {
+      this.forgeOpen = !this.forgeOpen;
+      this.onlineOpen = false;
+      this.gearOpen = false;
+      this.renderMenus();
+    }
+    if ((this.scene === "sanctuary" || this.scene === "title") && (this.forgeOpen || this.onlineOpen || this.gearOpen) && this.input.consume("Escape")) {
       this.forgeOpen = false;
       this.onlineOpen = false;
+      this.gearOpen = false;
       this.renderMenus();
     }
     if (this.scene === "combat" && (this.input.consume("Escape") || this.input.consume("KeyB"))) {
@@ -587,28 +603,36 @@ export class Game {
       this.sfx.play("ui.boom");
       this.renderMenus();
     } else if (outcome === "cleared") {
-      this.meta = grantPayout(this.meta, this.room > this.roomsPerFloor ? "boss" : "room");
-      saveMeta(this.meta, localStorage);
-      this.world.refillFlaskPartial();
-      this.world.grantRoomXp(this.room > this.roomsPerFloor ? 24 : 12);
+      if (!this.roomSettled) {
+        this.meta = grantPayout(this.meta, this.room > this.roomsPerFloor ? "boss" : "room");
+        saveMeta(this.meta, localStorage);
+        this.world.refillFlaskPartial();
+        this.world.grantRoomXp(this.room > this.roomsPerFloor ? 24 : 12);
+        this.roomSettled = true;
+      }
       if (this.world.progress.pending > 0) {
         this.openLevelUp();
         return;
       }
-      if (this.room > this.roomsPerFloor) {
-        if (this.floor >= 4) {
-          this.wins += 1;
-          this.scene = "victory";
-          this.renderMenus();
-        } else {
-          this.adapt = adaptFloor(this.world.stats);
-          this.scene = "adapt";
-          this.renderMenus();
-        }
+      this.portalWait += dt;
+      if (this.world.nearExit() || this.portalWait >= 7) this.advanceAfterClear();
+    }
+  }
+
+  private advanceAfterClear(): void {
+    if (this.room > this.roomsPerFloor) {
+      if (this.floor >= 4) {
+        this.wins += 1;
+        this.scene = "victory";
+        this.renderMenus();
       } else {
-        this.room += 1;
-        this.startRoom();
+        this.adapt = adaptFloor(this.world.stats);
+        this.scene = "adapt";
+        this.renderMenus();
       }
+    } else {
+      this.room += 1;
+      this.startRoom();
     }
   }
 
@@ -627,23 +651,6 @@ export class Game {
     this.sfx.play("ui.draftPick");
     if (this.world.progress.pending > 0) {
       this.openLevelUp();
-      return;
-    }
-    if (this.world.cleared) {
-      if (this.room > this.roomsPerFloor) {
-        if (this.floor >= 4) {
-          this.wins += 1;
-          this.scene = "victory";
-          this.renderMenus();
-        } else {
-          this.adapt = adaptFloor(this.world.stats);
-          this.scene = "adapt";
-          this.renderMenus();
-        }
-      } else {
-        this.room += 1;
-        this.startRoom();
-      }
       return;
     }
     this.scene = "combat";
@@ -730,7 +737,6 @@ export class Game {
     }
     const v = this.world.players.vex;
     const b = this.world.players.bram;
-    const pads = this.input.padsConnected;
     const twins = this.world.enemies.filter((e) => e.kind === "solis" || e.kind === "umbra");
     const boss = this.world.enemies.find((e) => e.kind === "kilnHeart" || e.kind === "ossuaryHeart" || e.kind === "sovereign" || e.kind === "cinderWarden");
     const bossName = boss?.kind === "ossuaryHeart" ? "Ossuary Heart" : boss?.kind === "sovereign" ? "Split King" : boss?.kind === "cinderWarden" ? "Cinder Warden" : "Kiln Heart";
@@ -738,6 +744,22 @@ export class Game {
     const swordName = this.world.weapons.vex === "sword" ? swordGear(this.world.progress.swordTier).name : WEAPONS[this.world.weapons.vex].name;
     const gunName = this.world.weapons.bram === "rifle" ? gunGear(this.world.progress.gunTier).name : WEAPONS[this.world.weapons.bram].name;
     const hero = this.mode === "solo" && this.controlled === "bram" ? b : v;
+    const objective = liveObjective(this.world);
+    const puzzleLine = this.world.puzzle ? puzzleObjective(this.world.puzzle) : "";
+    const guide = guideTarget(this.world);
+    const raw = guide ? this.renderer.projectToScreen(guide.x, guide.y, this.canvas.clientWidth, this.canvas.clientHeight) : null;
+    const screen = raw
+      ? {
+          x: Math.max(36, Math.min(this.canvas.clientWidth - 36, raw.x)),
+          y: Math.max(88, Math.min(this.canvas.clientHeight - 96, raw.y)),
+          onScreen: raw.onScreen,
+        }
+      : null;
+    const caps = keycapLabels({
+      mode: this.mode,
+      hero: this.mode === "solo" ? this.controlled : this.onlineRole === "guest" ? "bram" : "vex",
+      guest: this.onlineRole === "guest",
+    });
     this.hud.innerHTML = `
       <div class="hud-top">
         <div class="portrait vex">
@@ -749,10 +771,8 @@ export class Game {
           </div>
         </div>
         <div class="mid-hud">
-          <div>LV ${this.world.progress.level} · Floor ${this.floor} · ${this.world.puzzle ? "Puzzle" : this.room > this.roomsPerFloor ? "Boss" : `Room ${this.room}`}</div>
+          <div>LV ${this.world.progress.level} · F${this.floor}</div>
           <div class="xp-bar"><i style="width:${(this.world.progress.xp / xpNeed) * 100}%"></i></div>
-          <div class="hpnum">${this.world.progress.xp}/${xpNeed} XP</div>
-          ${this.world.puzzle ? `<div class="puzzle-banner ${this.world.puzzle.rewarded ? "open" : ""}">${puzzleObjective(this.world.puzzle)}</div>` : ""}
           <div class="flask">Flask ${this.world.flask.charges}/${this.world.flask.maxCharges}</div>
         </div>
         <div class="portrait bram">
@@ -764,11 +784,12 @@ export class Game {
           </div>
         </div>
       </div>
+      <div class="objective-pill">${objective}</div>
+      ${puzzleLine && puzzleLine !== objective ? `<div class="puzzle-banner ${this.world.puzzle?.rewarded ? "open" : ""}">${puzzleLine}</div>` : ""}
       ${
         twins.length
           ? `<div class="boss-bar twins">
               <div class="boss-name">The Mirror Twins</div>
-              <div class="boss-sub">Solis answers Vex · Umbra answers Bram · cross the Tether on the sweep</div>
               <div class="twin-tracks">
                 ${twins
                   .map(
@@ -784,27 +805,23 @@ export class Game {
             </div>`
             : ""
       }
+      ${
+        guide && screen
+          ? `<div class="guide-arrow ${guide.kind}" style="left:${screen.x}px;top:${screen.y}px">${screen.onScreen ? "▼" : "➤"}</div>`
+          : ""
+      }
       <div class="ability-bar">
         ${this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Gun" : "Sword", "LMB", hero.attackCd, 0.38)}
-        ${this.abilitySlot("Dash", "RMB", hero.dashCd, 0.7)}
+        ${this.abilitySlot("Dash", "Shift", hero.dashCd, 0.7)}
         ${this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Blast" : "Cleave", "L", hero.abilityCd, 3.1)}
         ${this.abilitySlot("Flask", "Space", this.world.flask.charges > 0 ? 0 : 1, 1)}
       </div>
       ${
         this.showHints
-          ? `<div class="controls">
-              ${
-                this.mode === "online"
-                  ? this.onlineRole === "guest"
-                    ? `Online · You are Bram · WASD move · Mouse aim · M mute${this.net.connected ? "" : " · link lost"}`
-                    : `Online host · You are Vex · Partner ${this.net.connected ? "Bram" : "AI fallback"} · M mute`
-                  : this.mode === "solo"
-                    ? `Solo: WASD move · Mouse aim · Tab swap (${this.controlled}) · H hints · M mute`
-                    : `P1 WASD+Mouse · P2 Arrows / U P I O · Pads: ${pads} · H hints · M mute`
-              }
-            </div>`
+          ? `<div class="keycaps">${caps.map((cap) => `<span><kbd>${cap.key}</kbd>${cap.label}</span>`).join("")}</div>`
           : ""
       }
+      ${this.mode === "online" && !this.net.connected ? `<div class="link-lost">Link lost · AI partner</div>` : ""}
       ${this.soundPill()}
     `;
     this.hud.querySelector("#muteBtn")?.addEventListener("click", () => {
@@ -819,75 +836,85 @@ export class Game {
       return;
     }
     if (this.scene === "title") {
+      const code = this.previewCode || this.net.code;
+      const status = this.previewStatus || this.net.detail || (this.onlineRole === "host" ? "Waiting for partner…" : "");
       this.overlay.innerHTML = `
-        <div class="menu"><div class="panel">
-          <p class="kicker">Co-op hunt</p>
+        <div class="menu title-menu"><div class="panel title-panel">
           <h1>Vex & Bram</h1>
-          <p class="lede">Fight. Level up. Grab better gear.</p>
-          <div class="row">
-            <button class="primary" id="toSelect">Play</button>
+          <div class="title-actions">
+            <button class="primary jumbo" id="playSolo">${TITLE_BUTTONS[0].label}</button>
+            <button class="primary jumbo local" id="playLocal">${TITLE_BUTTONS[1].label}</button>
+            <button class="primary jumbo online" id="playOnline">${TITLE_BUTTONS[2].label}</button>
           </div>
-        </div></div>`;
-      this.overlay.querySelector("#toSelect")?.addEventListener("click", () => {
-        this.scene = "select";
+        </div></div>
+        ${this.onlineOpen ? this.onlinePanel(code, status) : ""}`;
+      this.overlay.querySelector("#playSolo")?.addEventListener("click", () => {
+        titleClick("playSolo");
+        this.sfx.ui();
+        this.startSolo("vex");
+      });
+      this.overlay.querySelector("#playLocal")?.addEventListener("click", () => {
+        titleClick("playLocal");
+        this.sfx.ui();
+        this.startCoop();
+      });
+      this.overlay.querySelector("#playOnline")?.addEventListener("click", () => {
+        titleClick("playOnline");
+        this.onlineOpen = true;
         this.sfx.ui();
         this.renderMenus();
       });
+      this.bindOnline();
       return;
     }
     if (this.scene === "select") {
-      this.overlay.innerHTML = `
-        <div class="menu"><div class="panel">
-          <p class="kicker">Choose a mode</p>
-          <h2>Start</h2>
-          <div class="row">
-            <button class="choice selected" id="soloVex">Solo + AI</button>
-            <button class="choice ward" id="soloBram">Solo as Bram</button>
-            <button class="choice" id="coop">Local 2P</button>
-            <button class="choice" id="onlineFromSelect">Online</button>
-          </div>
-        </div></div>`;
-      this.overlay.querySelector("#soloVex")?.addEventListener("click", () => this.startSolo("vex"));
-      this.overlay.querySelector("#soloBram")?.addEventListener("click", () => this.startSolo("bram"));
-      this.overlay.querySelector("#coop")?.addEventListener("click", () => this.startCoop());
-      this.overlay.querySelector("#onlineFromSelect")?.addEventListener("click", () => {
-        this.startSolo("vex");
-        this.onlineOpen = true;
-        this.renderMenus();
-      });
+      this.scene = "title";
+      this.renderMenus();
       return;
     }
     if (this.scene === "sanctuary") {
       const code = this.previewCode || this.net.code;
       const status = this.previewStatus || this.net.detail || (this.onlineRole === "host" ? "Waiting for partner…" : "");
-      const hub = this.forgeOpen || this.onlineOpen
+      const hub = this.forgeOpen || this.onlineOpen || this.gearOpen
         ? ""
-        : `<div class="menu"><div class="panel">
-          <p class="kicker">Ready</p>
-          <h2>Vex & Bram</h2>
-          <div class="row">
-            <button class="primary" id="descend">Start Run</button>
-            <button class="ghost" id="onlineBtn">Online Co-op</button>
-            <button class="ghost" id="rechoose">Back</button>
+        : `<div class="menu"><div class="panel hub-panel">
+          <h2>Sanctuary</h2>
+          <div class="hub-actions">
+            <button class="primary jumbo" id="descend">${SANCTUARY_BUTTONS[0]}</button>
+            <button class="ghost jumbo" id="forgeBtn">${SANCTUARY_BUTTONS[1]}</button>
+            <button class="ghost jumbo" id="onlineBtn">${SANCTUARY_BUTTONS[2]}</button>
+            <button class="ghost jumbo" id="gearBtn">${SANCTUARY_BUTTONS[3]}</button>
           </div>
+          <button class="ghost back-link" id="rechoose">Title</button>
         </div></div>`;
       this.overlay.innerHTML = `
         ${hub}
         ${this.forgeOpen ? this.forgePanel() : ""}
+        ${this.gearOpen ? this.gearPanel() : ""}
         ${this.onlineOpen ? this.onlinePanel(code, status) : ""}`;
       this.overlay.querySelector("#descend")?.addEventListener("click", () => {
         this.forgeOpen = false;
         this.onlineOpen = false;
+        this.gearOpen = false;
         this.beginRun();
       });
       this.overlay.querySelector("#rechoose")?.addEventListener("click", () => {
-        this.scene = "select";
+        this.scene = "title";
         this.forgeOpen = false;
         this.onlineOpen = false;
+        this.gearOpen = false;
         this.renderMenus();
       });
       this.overlay.querySelector("#forgeBtn")?.addEventListener("click", () => {
         this.forgeOpen = !this.forgeOpen;
+        this.onlineOpen = false;
+        this.gearOpen = false;
+        this.sfx.ui();
+        this.renderMenus();
+      });
+      this.overlay.querySelector("#gearBtn")?.addEventListener("click", () => {
+        this.gearOpen = !this.gearOpen;
+        this.forgeOpen = false;
         this.onlineOpen = false;
         this.sfx.ui();
         this.renderMenus();
@@ -895,7 +922,12 @@ export class Game {
       this.overlay.querySelector("#onlineBtn")?.addEventListener("click", () => {
         this.onlineOpen = !this.onlineOpen;
         this.forgeOpen = false;
+        this.gearOpen = false;
         this.sfx.ui();
+        this.renderMenus();
+      });
+      this.overlay.querySelector("#closeGear")?.addEventListener("click", () => {
+        this.gearOpen = false;
         this.renderMenus();
       });
       this.bindForge();
@@ -912,16 +944,14 @@ export class Game {
     if (this.scene === "level" && this.onlineRole === "guest") {
       this.overlay.innerHTML = `
         <div class="menu"><div class="panel">
-          <p class="kicker">Level up</p>
-          <h2>Vex is choosing gear</h2>
+          <h2>Waiting…</h2>
         </div></div>`;
       return;
     }
     if (this.scene === "level") {
       this.overlay.innerHTML = `
         <div class="menu"><div class="panel">
-          <p class="kicker">Level ${this.world.progress.level}</p>
-          <h2>Pick an upgrade</h2>
+          <h2>Level ${this.world.progress.level}</h2>
           <div class="cards">
             ${this.upgradePicks
               .map(
@@ -939,17 +969,14 @@ export class Game {
     if (this.scene === "draft" && this.onlineRole === "guest") {
       this.overlay.innerHTML = `
         <div class="menu"><div class="panel">
-          <p class="kicker">Online · Bram</p>
-          <h2>Vex is at the draft</h2>
-          <p class="lede">The host is choosing a boon. Your link stays open.</p>
+          <h2>Host is picking</h2>
         </div></div>`;
       return;
     }
     if (this.scene === "draft") {
       this.overlay.innerHTML = `
         <div class="menu"><div class="panel">
-          <p class="kicker">Boon draft · ${this.draftOwner === "vex" ? "Vex" : "Bram"}</p>
-          <h2>Take a gift. Leave a debt.</h2>
+          <h2>${this.draftOwner === "vex" ? "Vex" : "Bram"} pick</h2>
           <div class="cards">
             ${this.draftPicks
               .map((b) => {
@@ -967,10 +994,8 @@ export class Game {
     if (this.scene === "adapt") {
       this.overlay.innerHTML = `
         <div class="menu"><div class="panel">
-          <p class="kicker">Floor ${this.floor} cleared</p>
-          <h2>${this.adapt?.telegraph ?? "The Dungeon Adapts."}</h2>
-          <p class="lede">The next floor has been listening. ${FLOOR_NAMES[this.floor + 1] ?? ""} waits below.</p>
-          <button class="primary" id="nextFloor">Open the next gate</button>
+          <h2>${this.adapt?.telegraph ?? "Next floor"}</h2>
+          <button class="primary jumbo" id="nextFloor">Continue</button>
         </div></div>`;
       this.overlay.querySelector("#nextFloor")?.addEventListener("click", () => this.continueAdapt());
       return;
@@ -978,10 +1003,8 @@ export class Game {
     if (this.scene === "story") {
       this.overlay.innerHTML = `
         <div class="menu"><div class="panel">
-          <p class="kicker">Permadeath</p>
-          <h2>The run goes cold</h2>
-          <p class="lede">${keeperLine(this.deaths, this.lastKiller, this.wins)}</p>
-          <button class="primary" id="backHub">Return to the Sanctuary</button>
+          <h2>Run over</h2>
+          <button class="primary jumbo" id="backHub">Sanctuary</button>
         </div></div>`;
       this.overlay.querySelector("#backHub")?.addEventListener("click", () => this.continueStory());
       return;
@@ -989,10 +1012,8 @@ export class Game {
     if (this.scene === "victory") {
       this.overlay.innerHTML = `
         <div class="menu"><div class="panel">
-          <p class="kicker">The Astral Spire opens</p>
-          <h2>The Mirror Twins fall</h2>
-          <p class="lede">${keeperLine(this.deaths, this.lastKiller, this.wins)}</p>
-          <button class="primary" id="again">Return to the Sanctuary</button>
+          <h2>You win</h2>
+          <button class="primary jumbo" id="again">Sanctuary</button>
         </div></div>`;
       this.overlay.querySelector("#again")?.addEventListener("click", () => this.enterSanctuary());
     }
@@ -1004,7 +1025,7 @@ export class Game {
       const pair = PERK_PAIRS.find((item) => item.id === id)!;
       const unlocked = this.meta.unlocked.includes(pair.id);
       const side = this.meta.choice[pair.id] === "b" ? "b" : "a";
-      const cost = unlocked ? "Unlocked · flip freely" : `${pair.costEmbers} Embers${pair.costCrowns ? ` · ${pair.costCrowns} Crown` : ""}`;
+      const cost = unlocked ? "Flip freely" : `${pair.costEmbers} Embers${pair.costCrowns ? ` · ${pair.costCrowns} Crown` : ""}`;
       return `<article class="forge-card">
         <p class="kicker">${pair.title}</p>
         <div class="perk-row">
@@ -1025,20 +1046,33 @@ export class Game {
     return `<div class="forge-sheet">
       <div class="forge-panel">
         <header>
-          <p class="kicker">The Bond Forge · U or Esc to close</p>
-          <h2>What the pair carries down</h2>
-          <p class="lede">Embers ${this.meta.embers} · Crowns ${this.meta.crowns}. Trial Heat ${heat} · payout ×${(1 + heat * 0.25).toFixed(2)}. ${this.forgeNote}</p>
+          <h2>Bond Forge</h2>
+          <p class="forge-meta">Embers ${this.meta.embers} · Crowns ${this.meta.crowns} · Heat ${heat}${this.forgeNote ? ` · ${this.forgeNote}` : ""}</p>
+          <button class="ghost" id="closeForge">Close</button>
         </header>
-        <div class="forge-tabs">
-          <span class="tab on">Perk Pairs</span>
-          <span class="tab on">Bond Constellation</span>
-          <span class="tab on">Kiln Trials</span>
-        </div>
         <div class="forge-cols">
-          <section><h3>Toggleable Hero Perk Pairs</h3>${PERK_PAIRS.map((pair) => pairRow(pair.id)).join("")}</section>
-          <section><h3>Shared Bond Constellation</h3><div class="forge-stack">${bonds}</div></section>
-          <section><h3>Kiln Trials</h3><div class="forge-stack">${trials}</div><p class="heat-badge">Trial Heat ${heat}</p></section>
+          <section><h3>Perks</h3>${PERK_PAIRS.map((pair) => pairRow(pair.id)).join("")}</section>
+          <section><h3>Bonds</h3><div class="forge-stack">${bonds}</div></section>
+          <section><h3>Trials</h3><div class="forge-stack">${trials}</div><p class="heat-badge">Heat ${heat}</p></section>
         </div>
+      </div>
+    </div>`;
+  }
+
+  private gearPanel(): string {
+    const card = (id: WeaponId) => {
+      const w = WEAPONS[id];
+      const on = this.loadout[w.owner] === id;
+      return `<button class="choice ${on ? "selected" : ""}" data-weapon="${id}"><strong>${w.name}</strong><span>${w.style}</span></button>`;
+    };
+    return `<div class="forge-sheet">
+      <div class="online-panel gear-panel">
+        <h2>Gear</h2>
+        <h3>Vex</h3>
+        <div class="forge-stack">${(["sword", "twinblades", "glaive", "chakrams"] as WeaponId[]).map(card).join("")}</div>
+        <h3>Bram</h3>
+        <div class="forge-stack">${(["rifle", "aegis", "greathammer", "halberd"] as WeaponId[]).map(card).join("")}</div>
+        <button class="ghost" id="closeGear">Close</button>
       </div>
     </div>`;
   }
@@ -1047,9 +1081,7 @@ export class Game {
     const room = this.onlineTab === "room";
     return `<div class="forge-sheet">
       <div class="online-panel">
-        <p class="kicker">Online Co-op · separate PCs</p>
-        <h2>Share a room code</h2>
-        <p class="lede">The host runs the fight. The guest plays Bram and sends inputs back. If the link drops, the AI takes the ward.</p>
+        <h2>Online Co-op</h2>
         <div class="row">
           <button class="choice ${room ? "selected" : ""}" id="tabRoom">Host / Join</button>
           <button class="choice ${room ? "" : "selected"}" id="tabSdp">SDP fallback</button>
@@ -1058,7 +1090,7 @@ export class Game {
         ${
           room
             ? `<div class="room-code" id="roomCode">${code || "------"}</div>
-               <p class="status-line">${status || "Host a room or enter a code."}</p>
+               <p class="status-line">${status || "Host or join"}</p>
                <div class="row">
                  <button class="primary" id="hostRoom">Host Room</button>
                  <button class="ghost" id="copyCode">Copy</button>
@@ -1067,8 +1099,7 @@ export class Game {
                  <input id="joinCode" maxlength="6" placeholder="6-character code" autocomplete="off" />
                  <button class="primary" type="submit">Join as Bram</button>
                </form>`
-            : `<p class="lede">If a firewall blocks the signaling broker, paste the SDP offer and answer. WebRTC still uses the public STUN servers.</p>
-               <label>Offer<textarea id="sdpOffer">${this.sdpOffer}</textarea></label>
+            : `<label>Offer<textarea id="sdpOffer">${this.sdpOffer}</textarea></label>
                <label>Answer<textarea id="sdpAnswer">${this.sdpAnswer}</textarea></label>
                <div class="row">
                  <button class="primary" id="makeOffer">Create offer</button>
@@ -1082,13 +1113,17 @@ export class Game {
   }
 
   private bindForge(): void {
+    this.overlay.querySelector("#closeForge")?.addEventListener("click", () => {
+      this.forgeOpen = false;
+      this.renderMenus();
+    });
     this.overlay.querySelectorAll("[data-perk]").forEach((el) => {
       el.addEventListener("click", () => {
         const id = (el as HTMLElement).dataset.perk ?? "";
         const side = (el as HTMLElement).dataset.side === "b" ? "b" : "a";
         const result = choosePerk(this.meta, id, side);
         this.meta = result.state;
-        this.forgeNote = result.ok ? "The forge accepts the choice." : "Not enough Embers or Crowns.";
+        this.forgeNote = result.ok ? "" : "Need more Embers";
         saveMeta(this.meta, localStorage);
         this.sfx.ui();
         this.renderMenus();
@@ -1098,7 +1133,7 @@ export class Game {
       el.addEventListener("click", () => {
         const result = buyBond(this.meta, (el as HTMLElement).dataset.bond ?? "");
         this.meta = result.state;
-        this.forgeNote = result.ok ? "The bond holds." : "Not enough Embers or Crowns.";
+        this.forgeNote = result.ok ? "" : "Need more Embers";
         saveMeta(this.meta, localStorage);
         this.sfx.ui();
         this.renderMenus();
@@ -1107,7 +1142,7 @@ export class Game {
     this.overlay.querySelectorAll("[data-trial]").forEach((el) => {
       el.addEventListener("click", () => {
         this.meta = toggleTrial(this.meta, (el as HTMLElement).dataset.trial ?? "");
-        this.forgeNote = `Trial Heat is ${trialHeat(this.meta)}.`;
+        this.forgeNote = "";
         saveMeta(this.meta, localStorage);
         this.sfx.ui();
         this.renderMenus();
@@ -1154,6 +1189,10 @@ export class Game {
     this.controlled = "vex";
     this.net.code = code;
     this.net.detail = "Opening room…";
+    if (this.scene === "title") {
+      this.scene = "sanctuary";
+      this.onlineOpen = true;
+    }
     this.renderMenus();
     const result = await this.net.host(code);
     if (!result.ok) this.previewStatus = `${result.detail} Try the SDP fallback tab.`;
@@ -1174,6 +1213,10 @@ export class Game {
     this.p1Char = "vex";
     this.controlled = "bram";
     this.net.detail = "Joining room…";
+    if (this.scene === "title") {
+      this.scene = "sanctuary";
+      this.onlineOpen = true;
+    }
     this.renderMenus();
     const result = await this.net.join(code);
     if (!result.ok) this.previewStatus = `${result.detail} Try the SDP fallback tab.`;
@@ -1249,7 +1292,7 @@ export class Game {
   private onNetStatus(): void {
     if (this.net.status === "connected") this.previewStatus = "";
     if (this.net.status === "disconnected") this.guestIntent = emptyIntent();
-    if (this.onlineOpen || this.scene === "sanctuary") this.renderMenus();
+    if (this.onlineOpen || this.scene === "sanctuary" || this.scene === "title") this.renderMenus();
   }
 }
 

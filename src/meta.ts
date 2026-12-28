@@ -31,8 +31,8 @@ export const PERK_PAIRS: PerkPair[] = [
     title: "Vex · Stride",
     costEmbers: 40,
     costCrowns: 0,
-    a: { id: "quickStep", name: "Quick-Step", blurb: "Dash cooldown drops and the blink covers a little more ground." },
-    b: { id: "afterimageDash", name: "Afterimage Dash", blurb: "The dash leaves a burning afterimage that brands whatever it crosses." },
+    a: { id: "quickStep", name: "Quick-Step", blurb: "Faster longer dash" },
+    b: { id: "afterimageDash", name: "Afterimage Dash", blurb: "Dash leaves fire trail" },
   },
   {
     id: "bram-guard",
@@ -40,8 +40,8 @@ export const PERK_PAIRS: PerkPair[] = [
     title: "Bram · Ward",
     costEmbers: 40,
     costCrowns: 0,
-    a: { id: "bulwarkParry", name: "Bulwark Parry", blurb: "The parry window widens so a clean catch turns more shots around." },
-    b: { id: "seismicGuard", name: "Seismic Guard", blurb: "Raising the guard stomps a short shockwave around Bram." },
+    a: { id: "bulwarkParry", name: "Bulwark Parry", blurb: "Wider parry window" },
+    b: { id: "seismicGuard", name: "Seismic Guard", blurb: "Guard stomps shockwave" },
   },
   {
     id: "shared-favor",
@@ -49,8 +49,8 @@ export const PERK_PAIRS: PerkPair[] = [
     title: "Shared · Favor",
     costEmbers: 30,
     costCrowns: 1,
-    a: { id: "relicFavor", name: "Relic Favor", blurb: "Boon drafts lean toward relics and duo gifts." },
-    b: { id: "hammerFavor", name: "Hammer Favor", blurb: "Boon drafts lean toward a Forge Hammer for the equipped weapon." },
+    a: { id: "relicFavor", name: "Relic Favor", blurb: "Drafts favor relics" },
+    b: { id: "hammerFavor", name: "Hammer Favor", blurb: "Drafts favor hammers" },
   },
 ];
 
@@ -63,10 +63,10 @@ export interface BondNode {
 }
 
 export const BOND_NODES: BondNode[] = [
-  { id: "soulFlaskSurge", name: "Soul Flask Surge", blurb: "Drinking the shared flask grants both heroes a brief damage boost.", costEmbers: 50, costCrowns: 0 },
-  { id: "tetherConduit", name: "Tether Conduit", blurb: "Tether combo pops restore a small sliver of HP to both heroes.", costEmbers: 60, costCrowns: 0 },
-  { id: "twinMomentum", name: "Twin Momentum", blurb: "Alternating Vex and Bram hits builds a stacking co-op crit bonus.", costEmbers: 70, costCrowns: 1 },
-  { id: "extraSoulFlask", name: "Extra Soul Flask", blurb: "+1 maximum Soul Flask charge for the run.", costEmbers: 80, costCrowns: 1 },
+  { id: "soulFlaskSurge", name: "Soul Flask Surge", blurb: "Flask boosts damage", costEmbers: 50, costCrowns: 0 },
+  { id: "tetherConduit", name: "Tether Conduit", blurb: "Tether pops heal", costEmbers: 60, costCrowns: 0 },
+  { id: "twinMomentum", name: "Twin Momentum", blurb: "Alt hits stack crit", costEmbers: 70, costCrowns: 1 },
+  { id: "extraSoulFlask", name: "Extra Soul Flask", blurb: "+1 Soul Flask", costEmbers: 80, costCrowns: 1 },
 ];
 
 export interface TrialDef {
@@ -77,11 +77,11 @@ export interface TrialDef {
 }
 
 export const TRIALS: TrialDef[] = [
-  { id: "swiftFoes", name: "Swift Foes", blurb: "Enemies close distance faster.", heat: 1 },
-  { id: "armoredElites", name: "Armored Elites", blurb: "Elites and bosses enter with extra health.", heat: 2 },
-  { id: "scarceFlask", name: "Scarce Flask", blurb: "The shared flask starts one charge thinner.", heat: 2 },
-  { id: "bossFrenzy", name: "Boss Frenzy", blurb: "Boss attack cooldowns tick down faster.", heat: 3 },
-  { id: "glassCannon", name: "Glass Cannon", blurb: "Both sides hit much harder. High risk, high payout.", heat: 4 },
+  { id: "swiftFoes", name: "Swift Foes", blurb: "Enemies +35% speed", heat: 1 },
+  { id: "armoredElites", name: "Armored Elites", blurb: "Elites +40% HP", heat: 2 },
+  { id: "scarceFlask", name: "Scarce Flask", blurb: "Flask starts thinner", heat: 2 },
+  { id: "bossFrenzy", name: "Boss Frenzy", blurb: "Bosses attack faster", heat: 3 },
+  { id: "glassCannon", name: "Glass Cannon", blurb: "Both hit much harder", heat: 4 },
 ];
 
 export interface MetaState {

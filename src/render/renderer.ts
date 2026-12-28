@@ -270,6 +270,16 @@ export class Renderer {
     this.foes.clear();
   }
 
+  projectToScreen(x: number, y: number, width: number, height: number): { x: number; y: number; onScreen: boolean } {
+    const v = new THREE.Vector3(x, 22, y);
+    v.project(this.camera);
+    return {
+      x: (v.x * 0.5 + 0.5) * width,
+      y: (-v.y * 0.5 + 0.5) * height,
+      onScreen: v.z < 1 && v.x > -1.15 && v.x < 1.15 && v.y > -1.15 && v.y < 1.15,
+    };
+  }
+
   private present(): void {
     if (this.useBloom) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
