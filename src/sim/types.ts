@@ -6,7 +6,16 @@ export type EnemyKind =
   | "shieldedRusher"
   | "mortarSplitter"
   | "riftStalker"
-  | "sovereign";
+  | "kilnHeart"
+  | "ossuaryHeart"
+  | "sovereign"
+  | "ironPhalanx"
+  | "hexWeaver"
+  | "cinderMortar"
+  | "chainBinder"
+  | "cinderWarden"
+  | "solis"
+  | "umbra";
 
 export interface Vec2 {
   x: number;
@@ -25,12 +34,18 @@ export interface Enemy {
   maxHp: number;
   marked: boolean;
   markTimer: number;
+  chilled: number;
+  brittle: number;
+  burn: number;
+  frost: number;
+  vulnerable: number;
   stunned: number;
   attackCd: number;
   telegraph: number;
   facing: number;
   shielded: boolean;
   phase: number;
+  pattern: number;
 }
 
 export interface Player {
@@ -52,6 +67,7 @@ export interface Player {
   attackCd: number;
   combo: number;
   abilityCd: number;
+  pulseCd: number;
   shieldUp: boolean;
   parryWindow: number;
   hurtFlash: number;

@@ -19,6 +19,9 @@ export function thinkPartner(world: CombatWorld, id: CharId): Intent {
 
   if (me.state !== "alive") return intent;
 
+  const puzzleIntent = thinkPuzzle(world, id);
+  if (puzzleIntent) return puzzleIntent;
+
   const enemies = world.enemies.filter((e) => e.hp > 0);
   const nearest = enemies.slice().sort((a, b) => dist(me, a) - dist(me, b))[0];
   const marked = enemies.filter((e) => e.marked).sort((a, b) => dist(me, a) - dist(me, b))[0];
@@ -72,7 +75,7 @@ export function thinkPartner(world: CombatWorld, id: CharId): Intent {
       const t = ((e.x - vx.x) * abx + (e.y - vx.y) * aby) / (abx * abx + aby * aby + 0.001);
       return t > 0.15 && t < 0.85;
     });
-    if (between.length >= 2 && dist(world.players.vex, world.players.bram) > 90) {
+    if (between.length >= 2 && dist(world.players.vex, world.players.bram) > 90 && me.pulseCd <= 0) {
       intent.pulse = true;
     } else if (marked && dist(me, marked) < 86) {
       intent.ability = true;
@@ -86,5 +89,57 @@ export function thinkPartner(world: CombatWorld, id: CharId): Intent {
     intent.my = n.y * 0.7 + intent.my * 0.3;
   }
 
+  return intent;
+}
+
+function steer(intent: Intent, me: { x: number; y: number }, x: number, y: number, stop = 18): void {
+  const n = norm(x - me.x, y - me.y);
+  intent.ax = n.x;
+  intent.ay = n.y;
+  if (Math.hypot(x - me.x, y - me.y) > stop) {
+    intent.mx = n.x;
+    intent.my = n.y;
+  }
+}
+
+function thinkPuzzle(world: CombatWorld, id: CharId): Intent | null {
+  const puzzle = world.puzzle;
+  if (!puzzle || puzzle.solved) return null;
+  const intent = emptyIntent();
+  const me = world.players[id];
+
+  if (puzzle.kind === "prism") {
+    if (id === "bram") {
+      steer(intent, me, puzzle.reflector.x, puzzle.reflector.y, 16);
+      if (dist(me, puzzle.reflector) < 40) intent.shield = true;
+    } else {
+      steer(intent, me, puzzle.vault.x, puzzle.vault.y, 20);
+      if (puzzle.beamLinked && dist(me, puzzle.vault) < 46) intent.attack = true;
+    }
+    return intent;
+  }
+
+  if (puzzle.kind === "conduit") {
+    const relay = puzzle.relays.find((r) => !r.lit) ?? puzzle.relays[puzzle.relays.length - 1]!;
+    const side = id === "vex" ? -78 : 78;
+    steer(intent, me, relay.x + side, relay.y, 16);
+    const vexReady = Math.hypot(world.players.vex.x - (relay.x - 78), world.players.vex.y - relay.y) < 36;
+    const bramReady = Math.hypot(world.players.bram.x - (relay.x + 78), world.players.bram.y - relay.y) < 36;
+    if (id === "bram" && vexReady && bramReady && world.players.bram.pulseCd <= 0) intent.pulse = true;
+    return intent;
+  }
+
+  const plate = id === "vex" ? puzzle.plates.vex : puzzle.plates.bram;
+  const threat = world.enemies.filter((e) => e.hp > 0).sort((a, b) => dist(me, a) - dist(me, b))[0];
+  if (threat && dist(me, plate) < 28 && dist(me, threat) < 70) {
+    const n = norm(threat.x - me.x, threat.y - me.y);
+    intent.ax = n.x;
+    intent.ay = n.y;
+    intent.attack = true;
+    if (id === "bram") intent.shield = true;
+    return intent;
+  }
+  steer(intent, me, plate.x, plate.y, 12);
+  if (id === "bram" && dist(me, plate) < 30) intent.shield = true;
   return intent;
 }

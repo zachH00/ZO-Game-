@@ -21,12 +21,18 @@ export function createEnemy(opts: {
     maxHp: hp,
     marked: false,
     markTimer: 0,
+    chilled: 0,
+    brittle: 0,
+    burn: 0,
+    frost: 0,
+    vulnerable: 0,
     stunned: 0,
     attackCd: 0.6,
     telegraph: 0,
     facing: 0,
     shielded: opts.kind === "shieldedRusher",
     phase: 1,
+    pattern: 0,
   };
 }
 
@@ -53,6 +59,7 @@ export function createPlayer(
     attackCd: 0,
     combo: 0,
     abilityCd: 0,
+    pulseCd: 0,
     shieldUp: false,
     parryWindow: 0,
     hurtFlash: 0,
@@ -102,7 +109,8 @@ export function shatterSlam(
     hitIds.push(enemy.id);
     enemy.hp -= opts.baseDamage;
     if (enemy.marked) {
-      enemy.hp -= opts.markedBurst;
+      const boss = enemy.kind === "kilnHeart" || enemy.kind === "ossuaryHeart" || enemy.kind === "sovereign" || enemy.kind === "cinderWarden" || enemy.kind === "solis" || enemy.kind === "umbra";
+      enemy.hp -= boss ? Math.min(opts.markedBurst, enemy.maxHp * 0.16) : opts.markedBurst;
       enemy.stunned = Math.max(enemy.stunned, opts.stunSeconds);
       enemy.marked = false;
       enemy.markTimer = 0;

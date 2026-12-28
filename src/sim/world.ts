@@ -3,8 +3,10 @@ import { applyMark, clamp, createEnemy, createPlayer, dist, norm, shatterSlam, t
 import { createDuoStats, recordRoomBehavior, type DuoStats, type RoomBehavior } from "./director";
 import { createFlask, drinkFlask } from "./flask";
 import { createReviveState, downPlayer, tickRevive, type ReviveState } from "./revive";
-import { applyTetherBeam } from "./tether";
+import { createPuzzle, nearPoint, puzzleKindForFloor, type PuzzleState } from "./puzzles";
+import { applyTetherBeam, distToSegment } from "./tether";
 import type { CharId, Enemy, EnemyKind, Player, SoulFlask, Vec2 } from "./types";
+import { WEAPONS, type WeaponId } from "./weapons";
 
 export interface Projectile {
   x: number;
@@ -16,6 +18,22 @@ export interface Projectile {
   life: number;
   from: "enemy" | "vex" | "parry";
   hostile: boolean;
+  kind?: "bolt" | "chakram" | "spectral" | "mortar";
+  returning?: boolean;
+  pierce?: boolean;
+  hitIds?: number[];
+  homing?: boolean;
+  bounce?: boolean;
+  split?: boolean;
+  splitDone?: boolean;
+}
+
+export interface WeaponZone {
+  x: number;
+  y: number;
+  r: number;
+  life: number;
+  kind: "fissure" | "chill" | "vortex" | "dome" | "orbit" | "pillar" | "trail";
 }
 
 export interface Pillar {
@@ -93,6 +111,14 @@ export class CombatWorld {
   boons = new Set<string>();
   time = 0;
   sovereignSplit = false;
+  puzzle: PuzzleState | null = null;
+  chainBind: { enemyId: number; hero: CharId; life: number } | null = null;
+  twinSweep = 0;
+  weapons: Record<CharId, WeaponId> = { vex: "twinblades", bram: "aegis" };
+  evolved: Record<CharId, string | null> = { vex: null, bram: null };
+  zones: WeaponZone[] = [];
+  private vexDashWeapon: WeaponId | null = null;
+  private comboLock = 0;
 
   constructor() {
     this.players = {
@@ -121,6 +147,11 @@ export class CombatWorld {
     this.anchor = null;
     this.beamTimer = 0;
     this.sovereignSplit = false;
+    this.puzzle = null;
+    this.chainBind = null;
+    this.twinSweep = 0;
+    this.zones = [];
+    this.vexDashWeapon = null;
     this.roomStats = { rangedAttacks: 0, meleeAttacks: 0, clumpSeconds: 0, splitSeconds: 0, tetherUses: 0 };
     this.players.vex.x = 500;
     this.players.vex.y = 390;
@@ -135,7 +166,25 @@ export class CombatWorld {
       p.vy = 0;
     }
     this.layoutPillars(floor);
+    if (!boss && room === 2) {
+      this.beginPuzzle(floor);
+      return;
+    }
     this.spawnEncounter(floor, room, boss, bias);
+  }
+
+  private beginPuzzle(floor: number): void {
+    this.puzzle = createPuzzle(puzzleKindForFloor(floor));
+    this.pillars = [];
+    this.players.vex.x = 520;
+    this.players.vex.y = 430;
+    this.players.bram.x = 760;
+    this.players.bram.y = 430;
+    if (this.puzzle.kind === "sigil") {
+      this.spawn("ashWretch", 560, 300, 34 + floor * 4);
+      this.spawn("ashWretch", 720, 300, 34 + floor * 4);
+      this.spawn("kilnSpitter", 640, 250, 30 + floor * 4);
+    }
   }
 
   private layoutPillars(floor: number): void {
@@ -160,22 +209,45 @@ export class CombatWorld {
         { x: 500, y: 520, r: 24, h: 66 },
         { x: 800, y: 520, r: 24, h: 66 },
       ],
+      [
+        { x: 280, y: 210, r: 22, h: 92 },
+        { x: 1000, y: 210, r: 22, h: 92 },
+        { x: 360, y: 530, r: 20, h: 74 },
+        { x: 920, y: 530, r: 20, h: 74 },
+      ],
     ];
-    this.pillars = sets[(floor - 1) % sets.length]!.map((p) => ({ ...p }));
+    this.pillars = sets[Math.min(sets.length - 1, Math.max(0, floor - 1))]!.map((p) => ({ ...p }));
   }
 
   private spawnEncounter(floor: number, room: number, boss: boolean, bias: EnemyKind[]): void {
     if (boss) {
-      if (floor === 1) this.spawn("ashWretch", 640, 220, 220, 26);
-      else if (floor === 2) this.spawn("kilnSpitter", 640, 210, 260, 24);
-      else this.spawn("sovereign", 640, 230, 520, 34);
-      const extras = floor === 3 ? 2 : 3;
+      if (floor === 1) this.spawn("kilnHeart", 640, 220, 280, 32);
+      else if (floor === 2) this.spawn("ossuaryHeart", 640, 210, 300, 30);
+      else if (floor >= 4) {
+        this.spawn("solis", 520, 230, 340, 28);
+        this.spawn("umbra", 760, 230, 340, 28);
+      } else this.spawn("sovereign", 640, 230, 520, 34);
+      const extras = floor >= 4 ? 0 : floor >= 3 ? 2 : 3;
       for (let i = 0; i < extras; i++) this.spawn(bias[i % bias.length] ?? "ashWretch", 280 + i * 280, 500, 36 + floor * 6);
       return;
     }
+    if (floor === 2 && room === 3) {
+      this.spawn("cinderWarden", 640, 230, 260, 32);
+      this.spawn("cinderMortar", 300, 480, 70, 18);
+      this.spawn("ironPhalanx", 980, 470, 90, 20);
+      return;
+    }
+    const roster: EnemyKind[] =
+      floor >= 4
+        ? ["ironPhalanx", "hexWeaver", "cinderMortar", "chainBinder"]
+        : floor >= 3
+          ? ["ironPhalanx", "hexWeaver", "ashWretch", "chainBinder"]
+          : floor >= 2
+            ? ["cinderMortar", "ashWretch", "kilnSpitter", bias[0] ?? "ashWretch"]
+            : [bias[0] ?? "ashWretch", "ashWretch", bias[1] ?? "kilnSpitter"];
     const count = 4 + room + floor;
     for (let i = 0; i < count; i++) {
-      const kind = i % 3 === 0 ? (bias[0] ?? "ashWretch") : i % 3 === 1 ? "ashWretch" : (bias[1] ?? "kilnSpitter");
+      const kind = roster[i % roster.length]!;
       const x = 220 + ((i * 173) % 840);
       const y = 180 + ((i * 97) % 380);
       this.spawn(kind, x, y, 28 + floor * 8 + room * 3);
@@ -183,15 +255,60 @@ export class CombatWorld {
   }
 
   spawn(kind: EnemyKind, x: number, y: number, hp: number, radius?: number): Enemy {
-    const e = createEnemy({ id: this.nextId++, x, y, hp, kind, radius: radius ?? (kind === "sovereign" ? 34 : 16) });
-    if (kind === "shieldedRusher") e.shielded = true;
-    if (kind === "sovereign") e.phase = 1;
+    const bossRadius =
+      kind === "sovereign" || kind === "cinderWarden"
+        ? 34
+        : kind === "kilnHeart" || kind === "ossuaryHeart" || kind === "solis" || kind === "umbra"
+          ? 30
+          : kind === "ironPhalanx"
+            ? 20
+            : 16;
+    const e = createEnemy({ id: this.nextId++, x, y, hp, kind, radius: radius ?? bossRadius });
+    if (kind === "shieldedRusher" || kind === "ironPhalanx" || kind === "cinderWarden") e.shielded = true;
+    if (kind === "sovereign" || kind === "kilnHeart" || kind === "ossuaryHeart" || kind === "solis" || kind === "umbra" || kind === "cinderWarden") e.phase = 1;
     this.enemies.push(e);
     return e;
   }
 
+  equipWeapon(owner: CharId, weapon: WeaponId): boolean {
+    if (WEAPONS[weapon].owner !== owner) return false;
+    this.weapons[owner] = weapon;
+    return true;
+  }
+
+  evolutionReady(owner: CharId): boolean {
+    const weapon = this.weapons[owner];
+    return this.boons.has(`hammer-${weapon}`) && !this.evolved[owner];
+  }
+
+  evolvedName(owner: CharId): string | null {
+    return this.evolved[owner];
+  }
+
+  addStatus(enemy: Enemy, kind: "burn" | "frost" | "vulnerable", stacks: number): void {
+    enemy[kind] += stacks;
+    if (kind === "frost") {
+      enemy.chilled = Math.max(enemy.chilled, 1.2 + enemy.frost * 0.15);
+      if (enemy.frost >= 3) enemy.brittle = Math.max(enemy.brittle, 1.4);
+    }
+  }
+
   applyBoon(id: string): void {
     this.boons.add(id);
+    if (id.startsWith("evo-")) {
+      const owner: CharId = id === "evo-aegis" || id === "evo-greathammer" || id === "evo-halberd" ? "bram" : "vex";
+      const names: Record<string, string> = {
+        "evo-twinblades": "Hellfire Cyclone",
+        "evo-glaive": "Solar Tempest",
+        "evo-chakrams": "Astral Orbitals",
+        "evo-aegis": "Bastion Sovereign",
+        "evo-greathammer": "Glacier Cataclysm",
+        "evo-halberd": "Runic Singularity",
+      };
+      this.evolved[owner] = names[id] ?? id;
+      const p = this.players[owner];
+      this.float(p.x, p.y - 28, "EVOLVED", "#ffe7a3");
+    }
     if (id === "vex-heart") {
       this.players.vex.maxHp += 18;
       this.players.vex.hp += 18;
@@ -219,13 +336,25 @@ export class CombatWorld {
     }
     this.time += dt;
     this.trackBehavior(dt);
-    this.updatePlayer("vex", intents.vex, dt);
     this.updatePlayer("bram", intents.bram, dt);
+    this.updatePlayer("vex", intents.vex, dt);
     this.separatePlayers();
     this.updateEnemies(dt);
     this.updateProjectiles(dt);
     this.updateHazards(dt);
+    this.updateZones(dt);
+    this.tickCombos();
     tickMarks(this.enemies, dt);
+    for (const e of this.enemies) {
+      if (e.chilled > 0) e.chilled = Math.max(0, e.chilled - dt);
+      if (e.brittle > 0) e.brittle = Math.max(0, e.brittle - dt);
+      if (e.burn > 0) {
+        e.hp -= e.burn * 2.2 * dt;
+        if (e.hp < 0) e.hp = 0;
+      }
+    }
+    this.tickModifiers(dt);
+    if (this.comboLock > 0) this.comboLock -= dt;
     for (const e of this.enemies) {
       if (e.stunned > 0) e.stunned -= dt;
     }
@@ -241,8 +370,17 @@ export class CombatWorld {
       this.float(this.players[rev.revived].x, this.players[rev.revived].y - 24, "REVIVED", "#ffe7a3");
     }
     if (rev.permadeath) this.lastKiller = this.lastKiller || "bleed";
+    this.updatePuzzle(dt);
+    this.updateTwins(dt);
+    if (this.chainBind) {
+      this.chainBind.life -= dt;
+      const binder = this.enemies.find((e) => e.id === this.chainBind?.enemyId);
+      if (!binder || binder.hp <= 0 || this.chainBind.life <= 0) this.chainBind = null;
+    }
     this.enemies = this.enemies.filter((e) => e.hp > 0);
-    if (this.enemies.length === 0 && !this.cleared) {
+    if (this.puzzle) {
+      if (this.puzzle.solved && !this.cleared) this.rewardPuzzle();
+    } else if (this.enemies.length === 0 && !this.cleared) {
       this.cleared = true;
       this.stats = recordRoomBehavior(this.stats, this.roomStats);
     }
@@ -267,6 +405,7 @@ export class CombatWorld {
     p.attackCd = Math.max(0, p.attackCd - dt);
     p.dashCd = Math.max(0, p.dashCd - dt);
     p.abilityCd = Math.max(0, p.abilityCd - dt);
+    p.pulseCd = Math.max(0, p.pulseCd - dt);
     p.iframe = Math.max(0, p.iframe - dt);
     p.hurtFlash = Math.max(0, p.hurtFlash - dt);
     p.parryWindow = Math.max(0, p.parryWindow - dt);
@@ -282,7 +421,8 @@ export class CombatWorld {
     if (p.dashTimer > 0) {
       p.dashTimer -= dt;
     } else {
-      const speed = (id === "vex" ? 228 : 168) * (this.boons.has(id === "vex" ? "vex-swift" : "bram-swift") ? 1.12 : 1);
+      const chained = this.chainBind?.hero === id ? 0.38 : 1;
+      const speed = (id === "vex" ? 228 : 168) * (this.boons.has(id === "vex" ? "vex-swift" : "bram-swift") ? 1.12 : 1) * chained;
       const mv = norm(intent.mx, intent.my);
       p.vx = mv.x * speed;
       p.vy = mv.y * speed;
@@ -292,7 +432,15 @@ export class CombatWorld {
     p.y = clamp(p.y + p.vy * dt, ARENA.minY, ARENA.maxY);
     this.resolvePillars(p);
 
-    if (id === "bram") p.shieldUp = intent.shield && p.dashTimer <= 0;
+    if (id === "bram") {
+      const wasUp = p.shieldUp;
+      p.shieldUp = intent.shield && p.dashTimer <= 0;
+      if (p.shieldUp && !wasUp) this.onGuardRaise();
+    }
+
+    if (id === "vex" && this.vexDashWeapon && p.dashTimer <= 0) {
+      this.finishVexDash();
+    }
 
     if (intent.dash && p.dashCd <= 0 && p.dashTimer <= 0) {
       const dir = intent.mx || intent.my ? norm(intent.mx, intent.my) : { x: Math.cos(p.facing), y: Math.sin(p.facing) };
@@ -305,11 +453,14 @@ export class CombatWorld {
       if (id === "bram") p.parryWindow = 0.18;
       this.events.push({ type: "dash" });
       this.burst(p.x, p.y, id === "vex" ? "#6cf0ff" : "#f0b35a", 8);
+      if (id === "vex") this.beginVexDash();
+      if (this.boons.has("mod-trail")) this.zones.push({ x: p.x, y: p.y, r: 26, life: 0.9, kind: "trail" });
     }
 
     if (intent.attack && p.attackCd <= 0) this.basicAttack(id);
+    if (intent.dash || intent.attack) this.trySeverChain(id);
     if (intent.ability && p.abilityCd <= 0) this.ability(id);
-    if (id === "bram" && intent.pulse && p.abilityCd <= 0) this.linkPulse();
+    if (id === "bram" && intent.pulse && p.pulseCd <= 0) this.linkPulse();
     if (intent.flask) {
       const drank = drinkFlask(this.flask, p);
       if (drank.ok) {
@@ -321,52 +472,67 @@ export class CombatWorld {
 
   private basicAttack(id: CharId): void {
     const p = this.players[id];
-    if (id === "vex") {
-      p.combo = (p.combo + 1) % 3;
-      p.attackCd = this.boons.has("vex-rapid") ? 0.16 : 0.2;
-      this.roomStats.meleeAttacks += 1;
-      const range = 54;
-      const arc = 0.95;
-      let hit = false;
-      for (const e of this.enemies) {
-        const d = dist(p, e);
-        const ang = Math.atan2(e.y - p.y, e.x - p.x);
-        let diff = Math.abs(ang - p.facing);
-        if (diff > Math.PI) diff = Math.PI * 2 - diff;
-        if (d < range + e.radius && diff < arc) {
-          this.damageEnemy(e, this.boons.has("vex-edge") ? 13 : 10, p);
-          applyMark(e, this.boons.has("vex-mark") ? 5.5 : 3.8);
-          this.events.push({ type: "mark" });
-          hit = true;
-        }
-      }
-      if (p.combo === 0) {
-        this.roomStats.rangedAttacks += 1;
-        for (let i = -1; i <= 1; i++) {
-          const a = p.facing + i * 0.22;
-          this.projectiles.push({
-            x: p.x,
-            y: p.y,
-            vx: Math.cos(a) * 420,
-            vy: Math.sin(a) * 420,
-            r: 5,
-            damage: 8,
-            life: 0.55,
-            from: "vex",
-            hostile: false,
-          });
-        }
-      }
-      this.burst(p.x + Math.cos(p.facing) * 28, p.y + Math.sin(p.facing) * 28, "#6cf0ff", hit ? 10 : 5);
-    } else {
-      p.attackCd = 0.42;
-      this.roomStats.meleeAttacks += 1;
-      for (const e of this.enemies) {
-        if (dist(p, e) < 50 + e.radius) this.damageEnemy(e, 16, p);
-      }
-      this.burst(p.x + Math.cos(p.facing) * 24, p.y + Math.sin(p.facing) * 24, "#f0b35a", 8);
+    const weapon = WEAPONS[this.weapons[id]];
+    p.attackCd = weapon.attackCd * (id === "vex" && this.boons.has("vex-rapid") ? 0.8 : 1);
+    this.roomStats.meleeAttacks += 1;
+    if (id === "vex") p.combo = (p.combo + 1) % 3;
+
+    if (weapon.id === "chakrams") {
+      this.roomStats.rangedAttacks += 1;
+      for (const spread of [-0.16, 0.16]) this.spawnChakram(p, p.facing + spread, 340, weapon.damage * this.hitMul());
+      this.burst(p.x + Math.cos(p.facing) * 24, p.y + Math.sin(p.facing) * 24, "#ff9a4a", 8);
+      this.events.push({ type: "hit" });
+      this.afterAttack(id, weapon.id);
+      this.tryBulwark();
+      return;
     }
+
+    const reach = weapon.range + (weapon.id === "glaive" && this.boons.has("weapon-glaive") ? 14 : 0);
+    let hit = false;
+    for (const e of this.enemies) {
+      if (!this.inArc(p, e, reach, weapon.arc)) continue;
+      const dmg = (id === "vex" && this.boons.has("vex-edge") ? weapon.damage + 3 : weapon.damage) * this.hitMul();
+      this.damageEnemy(e, dmg, p);
+      if (id === "vex") {
+        applyMark(e, this.boons.has("vex-mark") ? 5.5 : 3.8);
+        this.addStatus(e, "burn", 1);
+        this.events.push({ type: "mark" });
+      }
+      if (weapon.id === "greathammer") this.chill(e, 1.8);
+      if (weapon.id === "halberd" && this.boons.has("weapon-halberd")) applyMark(e, 3.4);
+      hit = true;
+    }
+    if (weapon.id === "glaive" && p.combo === 0) {
+      for (const e of this.enemies) {
+        if (dist(p, e) < 78 + e.radius) this.damageEnemy(e, 12 * this.hitMul(), p);
+      }
+      this.float(p.x, p.y - 22, "WHIRLWIND", "#ffb15a");
+    }
+    if (weapon.id === "twinblades" && p.combo === 0) {
+      this.roomStats.rangedAttacks += 1;
+      for (let i = -1; i <= 1; i++) {
+        const a = p.facing + i * 0.22;
+        this.projectiles.push({
+          x: p.x,
+          y: p.y,
+          vx: Math.cos(a) * 420,
+          vy: Math.sin(a) * 420,
+          r: 5,
+          damage: 8 * this.hitMul(),
+          life: 0.55,
+          from: "vex",
+          hostile: false,
+          kind: "bolt",
+        });
+      }
+    }
+    if (weapon.id === "greathammer") {
+      this.zones.push({ x: p.x + Math.cos(p.facing) * 28, y: p.y + Math.sin(p.facing) * 28, r: 42, life: 1.6, kind: "chill" });
+    }
+    this.burst(p.x + Math.cos(p.facing) * 28, p.y + Math.sin(p.facing) * 28, id === "vex" ? "#6cf0ff" : "#f0b35a", hit ? 10 : 5);
     this.events.push({ type: "hit" });
+    this.afterAttack(id, weapon.id);
+    if (id === "vex") this.tryBulwark();
   }
 
   private ability(id: CharId): void {
@@ -380,24 +546,52 @@ export class CombatWorld {
         life: 6.5,
       };
       this.burst(this.anchor.x, this.anchor.y, "#6cf0ff", 14);
-      this.float(this.anchor.x, this.anchor.y - 18, "ANCHOR", "#6cf0ff");
+      this.vexSpecial(p);
+      this.statusPayoff(p);
     } else {
       this.shatter(p);
+      this.statusPayoff(p);
     }
+  }
+
+  private vexSpecial(p: Player): void {
+    const weapon = this.weapons.vex;
+    if (weapon === "twinblades") {
+      for (const e of this.enemies) {
+        if (dist(p, e) < 72 + e.radius) {
+          this.damageEnemy(e, 16 * this.hitMul(), p);
+          applyMark(e, 3.2);
+        }
+      }
+      this.float(p.x, p.y - 24, "CROSS-REND", "#9af7ff");
+      this.burst(p.x, p.y, "#6cf0ff", 16);
+    } else if (weapon === "glaive") {
+      for (const e of this.enemies) {
+        if (this.inArc(p, e, 96, 1.6) || dist(p, e) < 70) this.damageEnemy(e, 20 * this.hitMul(), p);
+      }
+      this.float(p.x, p.y - 24, "SHOCK-ARC", "#ffb15a");
+      this.burst(p.x + Math.cos(p.facing) * 40, p.y + Math.sin(p.facing) * 40, "#ff7a3c", 18);
+    } else {
+      for (const spread of [-0.38, 0, 0.38]) this.spawnChakram(p, p.facing + spread, 380, 11 * this.hitMul());
+      this.float(p.x, p.y - 24, "RICOCHET", "#ff9a4a");
+    }
+    this.tryBulwark();
   }
 
   private shatter(p: Player): void {
     p.abilityCd = this.boons.has("bram-slam") ? 2.6 : 3.4;
     const radius = this.boons.has("bram-slam") ? 92 : 74;
+    const mul = this.hitMul();
+    const markedBefore = new Set(this.enemies.filter((e) => e.marked).map((e) => e.id));
     const result = shatterSlam(p, radius, this.enemies, {
-      baseDamage: 14,
-      markedBurst: this.boons.has("bram-burst") ? 48 : 34,
+      baseDamage: 14 * mul,
+      markedBurst: (this.boons.has("bram-burst") ? 48 : 34) * mul,
       stunSeconds: 1.25,
     });
     if (this.anchor && dist(p, this.anchor) < 160) {
       shatterSlam(this.anchor, radius * 0.85, this.enemies, {
-        baseDamage: 10,
-        markedBurst: 22,
+        baseDamage: 10 * mul,
+        markedBurst: 22 * mul,
         stunSeconds: 0.8,
       });
       this.burst(this.anchor.x, this.anchor.y, "#ffe7a3", 16);
@@ -418,16 +612,51 @@ export class CombatWorld {
       this.shake = 5;
     }
     this.burst(p.x, p.y, "#f0b35a", 16);
+    if (this.weapons.bram === "aegis") this.float(p.x, p.y - 26, "SHOCKWAVE", "#ffe7a3");
+    for (const e of this.enemies) {
+      if (dist(p, e) > radius + e.radius) continue;
+      if (e.kind === "ironPhalanx" && e.shielded) {
+        e.shielded = false;
+        this.float(e.x, e.y - 24, "GUARD BREAK", "#ffe7a3");
+      }
+      if (e.kind === "cinderWarden" && e.shielded && (e.marked || markedBefore.has(e.id))) {
+        e.shielded = false;
+        e.vulnerable = Math.max(e.vulnerable, 2.4);
+        this.float(e.x, e.y - 28, "CORE OPEN", "#ffb15a");
+      }
+    }
+    if (this.boons.has("hammer-greathammer") && this.weapons.bram === "greathammer") {
+      for (let i = 1; i <= 3; i++) {
+        const reach = i * (this.evolved.bram ? 46 : 36);
+        this.zones.push({
+          x: clamp(p.x + Math.cos(p.facing) * reach, ARENA.minX, ARENA.maxX),
+          y: clamp(p.y + Math.sin(p.facing) * reach, ARENA.minY, ARENA.maxY),
+          r: this.evolved.bram ? 34 : 26,
+          life: 1.3,
+          kind: "pillar",
+        });
+      }
+      for (const e of this.enemies) {
+        if (this.inArc(p, e, 140, 0.7)) this.addStatus(e, "frost", 2);
+      }
+    }
+    if (this.weapons.bram === "greathammer") {
+      this.zones.push({ x: p.x, y: p.y, r: radius + 8, life: this.boons.has("weapon-frost") ? 3.4 : 2.4, kind: "fissure" });
+      for (const e of this.enemies) {
+        if (dist(p, e) < radius + e.radius) this.chill(e, this.boons.has("weapon-frost") ? 3.2 : 2.2);
+      }
+      this.float(p.x, p.y - 26, "FISSURE", "#9ad8ff");
+    }
   }
 
   private linkPulse(): void {
     const vex = this.players.vex;
     const bram = this.players.bram;
     if (vex.state !== "alive" || bram.state !== "alive") return;
-    bram.abilityCd = 3.8;
+    bram.pulseCd = this.puzzle?.kind === "conduit" ? 0.85 : 3.8;
     this.roomStats.tetherUses += 1;
     const width = this.boons.has("bram-beam") ? 16 : 11;
-    const dmg = this.boons.has("bram-beam") ? 26 : 20;
+    const dmg = (this.boons.has("bram-beam") ? 26 : 20) * this.hitMul();
     const segments: [Vec2, Vec2][] = this.anchor
       ? [
           [vex, this.anchor],
@@ -450,12 +679,39 @@ export class CombatWorld {
     }
     this.beamTimer = 0.22;
     this.events.push({ type: "beam" });
-    this.hitstop = 0.05;
+    this.hitstop = this.puzzle?.kind === "conduit" ? 0 : 0.05;
     this.shake = 7;
     for (const id of hit) {
       const e = this.enemies.find((x) => x.id === id);
       if (e) this.float(e.x, e.y - 16, "TETHER", "#d7b8ff");
     }
+    if (this.weapons.bram === "halberd") {
+      const lance = (this.boons.has("weapon-halberd") ? 16 : 10) * this.hitMul();
+      for (const [a, b] of segments) {
+        const res = applyTetherBeam(a, b, this.enemies, lance, width + 6);
+        for (const id of res.hitIds) {
+          const e = this.enemies.find((x) => x.id === id);
+          if (e) applyMark(e, 2.4);
+        }
+      }
+      this.float((vex.x + bram.x) / 2, (vex.y + bram.y) / 2 - 20, "LANCE", "#e8c27a");
+    }
+  }
+
+  private hitMul(): number {
+    return this.boons.has("risk-glass") ? 1.25 : 1;
+  }
+
+  private capBossBurst(enemy: Enemy, amount: number): number {
+    const boss =
+      enemy.kind === "kilnHeart" ||
+      enemy.kind === "ossuaryHeart" ||
+      enemy.kind === "sovereign" ||
+      enemy.kind === "cinderWarden" ||
+      enemy.kind === "solis" ||
+      enemy.kind === "umbra";
+    if (!boss) return amount;
+    return Math.min(amount, enemy.maxHp * 0.12);
   }
 
   private damageEnemy(e: Enemy, amount: number, from: Player): void {
@@ -464,12 +720,28 @@ export class CombatWorld {
       const ang = Math.atan2(from.y - e.y, from.x - e.x);
       let diff = Math.abs(ang - e.facing);
       if (diff > Math.PI) diff = Math.PI * 2 - diff;
-      if (diff < 0.9) dmg *= 0.25;
+      if (diff < 0.9) dmg *= e.kind === "ironPhalanx" || e.kind === "cinderWarden" ? 0.12 : 0.25;
     }
+    if (e.kind === "solis" && from.id === "bram" && !e.marked) dmg *= 0.28;
+    if (e.kind === "umbra" && from.id === "vex") dmg *= 0.28;
+    if ((e.kind === "solis" || e.kind === "umbra") && e.phase >= 2) {
+      const swap = Math.floor(this.time / 4) % 2 === 1;
+      if (!swap && e.kind === "solis" && from.id === "bram" && !e.marked) dmg *= 0.7;
+      if (swap && e.kind === "umbra" && from.id === "bram") dmg *= 0.55;
+    }
+    if (e.brittle > 0 || e.frost >= 3) dmg *= 1.2;
+    if (e.vulnerable > 0) dmg *= 1.35;
     e.hp -= dmg;
     this.float(e.x, e.y - 12, `${Math.round(dmg)}`, "#fff4d8");
+    if (from.id === "vex") {
+      applyMark(e, 3.2);
+      if (this.boons.has("status-chain")) e.vulnerable = Math.max(e.vulnerable, 1);
+    }
+    if (e.hp <= 0 && this.boons.has("status-chain")) this.spreadStacks(e);
+    if (from.id === "vex" && e.chilled > 0) this.shatterSpark(e);
     this.burst(e.x, e.y, "#ffd7a1", 5);
     if (e.kind === "sovereign") this.updateSovereignPhase(e);
+    if (e.kind === "solis" || e.kind === "umbra") this.updateTwinPhase();
   }
 
   private updateSovereignPhase(e: Enemy): void {
@@ -503,7 +775,7 @@ export class CombatWorld {
       }
 
       if (e.kind === "ashWretch" || e.kind === "shieldedRusher") {
-        const spd = e.kind === "shieldedRusher" ? 128 : 96;
+        const spd = (e.kind === "shieldedRusher" ? 128 : 96) * (e.frost > 0 ? 0.62 : 1);
         const n = norm(target.x - e.x, target.y - e.y);
         e.x += n.x * spd * dt;
         e.y += n.y * spd * dt;
@@ -545,6 +817,34 @@ export class CombatWorld {
           e.telegraph = 0.28;
           e.attackCd = 1.4;
         }
+      } else if (e.kind === "kilnHeart") {
+        e.phase = e.hp / e.maxHp < 0.5 ? 2 : 1;
+        const n = norm(target.x - e.x, target.y - e.y);
+        const spd = e.phase === 2 ? 62 : 42;
+        e.x += n.x * spd * dt;
+        e.y += n.y * spd * dt;
+        if (e.attackCd <= 0) {
+          e.pattern = (e.pattern + 1) % 3;
+          e.telegraph = e.pattern === 1 ? 0.42 : 0.62;
+          e.attackCd = e.phase === 2 ? 1.25 : 1.7;
+        }
+      } else if (e.kind === "ossuaryHeart") {
+        e.phase = e.hp / e.maxHp < 0.5 ? 2 : 1;
+        e.shielded = e.phase === 2 && Math.sin(this.time * 2.4) > 0.35;
+        if (d < 200) {
+          const n = norm(e.x - target.x, e.y - target.y);
+          e.x += n.x * 78 * dt;
+          e.y += n.y * 78 * dt;
+        } else if (d > 300) {
+          const n = norm(target.x - e.x, target.y - e.y);
+          e.x += n.x * 64 * dt;
+          e.y += n.y * 64 * dt;
+        }
+        if (e.attackCd <= 0) {
+          e.pattern = (e.pattern + 1) % 3;
+          e.telegraph = e.pattern === 2 ? 0.38 : 0.58;
+          e.attackCd = e.phase === 2 ? 1.35 : 1.85;
+        }
       } else if (e.kind === "sovereign") {
         const n = norm(target.x - e.x, target.y - e.y);
         e.x += n.x * (e.phase === 3 ? 80 : 50) * dt;
@@ -553,19 +853,183 @@ export class CombatWorld {
           e.telegraph = e.phase === 2 ? 0.55 : 0.7;
           e.attackCd = e.phase === 3 ? 1.15 : 1.7;
         }
+      } else if (e.kind === "ironPhalanx") {
+        const n = norm(target.x - e.x, target.y - e.y);
+        e.x += n.x * 78 * dt;
+        e.y += n.y * 78 * dt;
+        if (d < 42 && e.attackCd <= 0) {
+          e.telegraph = 0.42;
+          e.attackCd = 1.35;
+        }
+      } else if (e.kind === "hexWeaver") {
+        if (d < 96 && e.attackCd <= 0) {
+          const away = norm(e.x - target.x, e.y - target.y);
+          e.x = clamp(e.x + away.x * 170, ARENA.minX, ARENA.maxX);
+          e.y = clamp(e.y + away.y * 170, ARENA.minY, ARENA.maxY);
+          e.attackCd = 1.5;
+          e.telegraph = 0.55;
+          this.burst(e.x, e.y, "#c9a0ff", 12);
+          this.float(e.x, e.y - 20, "BLINK", "#d7b8ff");
+        } else if (d > 240) {
+          const n = norm(target.x - e.x, target.y - e.y);
+          e.x += n.x * 64 * dt;
+          e.y += n.y * 64 * dt;
+        }
+        if (e.attackCd <= 0.2 && e.telegraph <= 0) {
+          e.telegraph = 0.7;
+          e.attackCd = 2.1;
+        }
+      } else if (e.kind === "cinderMortar") {
+        if (d < 180) {
+          const n = norm(e.x - target.x, e.y - target.y);
+          e.x += n.x * 28 * dt;
+          e.y += n.y * 28 * dt;
+        }
+        if (e.attackCd <= 0) {
+          e.telegraph = 0.62;
+          e.attackCd = 2.2;
+        }
+      } else if (e.kind === "chainBinder") {
+        const n = norm(target.x - e.x, target.y - e.y);
+        if (d > 150) {
+          e.x += n.x * 70 * dt;
+          e.y += n.y * 70 * dt;
+        }
+        if (e.attackCd <= 0 && !this.chainBind) {
+          e.telegraph = 0.5;
+          e.attackCd = 2.4;
+        }
+      } else if (e.kind === "cinderWarden") {
+        const n = norm(target.x - e.x, target.y - e.y);
+        e.x += n.x * 46 * dt;
+        e.y += n.y * 46 * dt;
+        if (e.attackCd <= 0) {
+          e.pattern = (e.pattern + 1) % 2;
+          e.telegraph = 0.58;
+          e.attackCd = 1.55;
+        }
+      } else if (e.kind === "solis" || e.kind === "umbra") {
+        const n = norm(target.x - e.x, target.y - e.y);
+        const spd = e.kind === "solis" ? 92 : 58;
+        e.x += n.x * spd * dt;
+        e.y += n.y * spd * dt;
+        if (e.attackCd <= 0) {
+          e.telegraph = e.kind === "solis" ? 0.36 : 0.55;
+          e.attackCd = e.phase >= 2 ? 1.2 : 1.65;
+        }
       }
 
       e.x = clamp(e.x, ARENA.minX, ARENA.maxX);
       e.y = clamp(e.y, ARENA.minY, ARENA.maxY);
       this.resolvePillars(e);
 
-      if (d < e.radius + target.radius + 2 && e.kind !== "kilnSpitter") {
-        this.hurtPlayer(target, 8 + this.floor * 1.5, e.kind);
+      if (d < e.radius + target.radius + 2 && e.kind !== "kilnSpitter" && e.kind !== "ossuaryHeart" && e.kind !== "hexWeaver" && e.kind !== "cinderMortar" && e.kind !== "chainBinder") {
+        this.hurtPlayer(target, (e.kind === "kilnHeart" ? 14 : 8) + this.floor * 1.5, e.kind);
       }
     }
   }
 
+  private fireBolt(x: number, y: number, angle: number, speed: number, damage: number, radius = 7): void {
+    this.projectiles.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      r: radius,
+      damage,
+      life: 2.2,
+      from: "enemy",
+      hostile: true,
+    });
+  }
+
   private resolveEnemyAttack(e: Enemy, target: Player): void {
+    if (e.kind === "kilnHeart") {
+      if (e.pattern === 0) {
+        const spots = [
+          { x: target.x, y: target.y },
+          { x: target.x + 70, y: target.y - 40 },
+          { x: target.x - 64, y: target.y + 48 },
+        ];
+        for (const s of spots) {
+          this.hazards.push({
+            x: clamp(s.x, ARENA.minX, ARENA.maxX),
+            y: clamp(s.y, ARENA.minY, ARENA.maxY),
+            r: e.phase === 2 ? 62 : 50,
+            telegraph: 0.72,
+            active: 0,
+            damage: 15 + this.floor * 2,
+          });
+        }
+        if (e.phase === 2) {
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2;
+            this.hazards.push({
+              x: clamp(e.x + Math.cos(a) * 110, ARENA.minX, ARENA.maxX),
+              y: clamp(e.y + Math.sin(a) * 110, ARENA.minY, ARENA.maxY),
+              r: 36,
+              telegraph: 0.9,
+              active: 0,
+              damage: 12 + this.floor,
+            });
+          }
+        }
+      } else if (e.pattern === 1) {
+        const n = norm(target.x - e.x, target.y - e.y);
+        e.x = clamp(e.x + n.x * 150, ARENA.minX, ARENA.maxX);
+        e.y = clamp(e.y + n.y * 150, ARENA.minY, ARENA.maxY);
+        this.burst(e.x, e.y, "#ff7a3c", 16);
+        this.shake = Math.max(this.shake, 7);
+        if (dist(e, target) < e.radius + target.radius + 18) this.hurtPlayer(target, 16 + this.floor, e.kind);
+      } else {
+        const base = Math.atan2(target.y - e.y, target.x - e.x);
+        const count = e.phase === 2 ? 7 : 5;
+        for (let i = 0; i < count; i++) {
+          const a = base + (i - (count - 1) / 2) * 0.18;
+          this.fireBolt(e.x, e.y, a, 250, 11 + this.floor, 8);
+        }
+      }
+      return;
+    }
+    if (e.kind === "ossuaryHeart") {
+      if (e.pattern === 0) {
+        const base = Math.atan2(target.y - e.y, target.x - e.x);
+        const count = e.phase === 2 ? 9 : 7;
+        for (let i = 0; i < count; i++) {
+          const a = base + (i - (count - 1) / 2) * 0.16;
+          this.fireBolt(e.x, e.y, a, 230, 10 + this.floor, 6);
+        }
+      } else if (e.pattern === 1) {
+        const cx = (this.players.vex.x + this.players.bram.x) / 2;
+        const cy = (this.players.vex.y + this.players.bram.y) / 2;
+        for (let i = 0; i < 3; i++) {
+          const a = this.time * 0.7 + (i / 3) * Math.PI * 2;
+          this.hazards.push({
+            x: clamp(cx + Math.cos(a) * 78, ARENA.minX, ARENA.maxX),
+            y: clamp(cy + Math.sin(a) * 78, ARENA.minY, ARENA.maxY),
+            r: 46,
+            telegraph: 0.95,
+            active: 0,
+            damage: 14 + this.floor * 2,
+          });
+        }
+      } else {
+        const corners = [
+          { x: 280, y: 200 },
+          { x: 1000, y: 200 },
+          { x: 300, y: 520 },
+          { x: 980, y: 520 },
+        ];
+        const dest = corners[Math.floor(this.time * 3) % corners.length]!;
+        this.burst(e.x, e.y, "#7ad7ff", 14);
+        e.x = dest.x;
+        e.y = dest.y;
+        this.burst(e.x, e.y, "#e8fbff", 18);
+        const base = Math.atan2(target.y - e.y, target.x - e.x);
+        for (const spread of [-0.28, 0, 0.28]) this.fireBolt(e.x, e.y, base + spread, 270, 12 + this.floor, 6);
+      }
+      return;
+    }
     if (e.kind === "kilnSpitter" || (e.kind === "sovereign" && e.phase !== 2)) {
       const n = norm(target.x - e.x, target.y - e.y);
       this.projectiles.push({
@@ -606,17 +1070,164 @@ export class CombatWorld {
         if (p.state === "alive" && dist(e, p) < 80) this.hurtPlayer(p, 12, e.kind);
       }
       this.burst(e.x, e.y, "#c9a0ff", 12);
+    } else if (e.kind === "hexWeaver") {
+      this.hazards.push({
+        x: clamp(target.x, ARENA.minX, ARENA.maxX),
+        y: clamp(target.y, ARENA.minY, ARENA.maxY),
+        r: 54,
+        telegraph: 0.95,
+        active: 0,
+        damage: 13 + this.floor,
+      });
+      this.float(target.x, target.y - 18, "HEX", "#d7b8ff");
+    } else if (e.kind === "cinderMortar") {
+      const n = norm(target.x - e.x, target.y - e.y);
+      this.projectiles.push({
+        x: e.x,
+        y: e.y,
+        vx: n.x * 210,
+        vy: n.y * 210,
+        r: 9,
+        damage: 14 + this.floor,
+        life: 1.05,
+        from: "enemy",
+        hostile: true,
+        kind: "mortar",
+      });
+      this.hazards.push({
+        x: clamp(target.x, ARENA.minX, ARENA.maxX),
+        y: clamp(target.y, ARENA.minY, ARENA.maxY),
+        r: 48,
+        telegraph: 1.0,
+        active: 0,
+        damage: 12 + this.floor,
+      });
+    } else if (e.kind === "chainBinder") {
+      this.chainBind = { enemyId: e.id, hero: target.id, life: 3.6 };
+      this.float(target.x, target.y - 22, "CHAINED", "#c9a0ff");
+      this.burst(target.x, target.y, "#b48cff", 10);
+    } else if (e.kind === "cinderWarden") {
+      if (e.pattern === 0) {
+        const base = Math.atan2(target.y - e.y, target.x - e.x);
+        for (const spread of [-0.7, 0, 0.7]) {
+          this.hazards.push({
+            x: clamp(e.x + Math.cos(base + spread) * 90, ARENA.minX, ARENA.maxX),
+            y: clamp(e.y + Math.sin(base + spread) * 90, ARENA.minY, ARENA.maxY),
+            r: 46,
+            telegraph: 0.55,
+            active: 0,
+            damage: 15 + this.floor,
+          });
+        }
+      } else {
+        this.hazards.push({
+          x: clamp(target.x, ARENA.minX, ARENA.maxX),
+          y: clamp(target.y, ARENA.minY, ARENA.maxY),
+          r: 58,
+          telegraph: 0.8,
+          active: 0,
+          damage: 14 + this.floor,
+        });
+      }
+    } else if (e.kind === "solis") {
+      const n = norm(target.x - e.x, target.y - e.y);
+      e.x = clamp(e.x + n.x * 120, ARENA.minX, ARENA.maxX);
+      e.y = clamp(e.y + n.y * 120, ARENA.minY, ARENA.maxY);
+      if (dist(e, target) < 48) this.hurtPlayer(target, 13 + this.floor, e.kind);
+      this.burst(e.x, e.y, "#ffb15a", 12);
+    } else if (e.kind === "umbra") {
+      this.hazards.push({
+        x: clamp(target.x, ARENA.minX, ARENA.maxX),
+        y: clamp(target.y, ARENA.minY, ARENA.maxY),
+        r: 50,
+        telegraph: 0.7,
+        active: 0,
+        damage: 14 + this.floor,
+      });
+    } else if (e.kind === "ironPhalanx") {
+      if (dist(e, target) < 50) this.hurtPlayer(target, 13 + this.floor, e.kind);
     } else {
       if (dist(e, target) < 46) this.hurtPlayer(target, 12 + this.floor, e.kind);
     }
   }
 
   private updateProjectiles(dt: number): void {
+    const vex = this.players.vex;
     for (const pr of this.projectiles) {
+      if (pr.kind === "chakram" && pr.returning) {
+        const n = norm(vex.x - pr.x, vex.y - pr.y);
+        pr.vx = n.x * 420;
+        pr.vy = n.y * 420;
+        if (dist(pr, vex) < 22) pr.life = 0;
+      } else if (pr.kind === "chakram" && pr.life < 1.02) {
+        if (!pr.returning && this.boons.has("hammer-chakrams") && !pr.splitDone) {
+          pr.splitDone = true;
+          const base = Math.atan2(pr.vy, pr.vx);
+          for (const spread of [-0.45, 0.45]) {
+            this.projectiles.push({
+              ...pr,
+              vx: Math.cos(base + spread) * 300,
+              vy: Math.sin(base + spread) * 300,
+              life: 0.9,
+              returning: true,
+              splitDone: true,
+              hitIds: [],
+            });
+          }
+        }
+        pr.returning = true;
+        pr.hitIds = [];
+      }
+      if (pr.homing && !pr.hostile) {
+        const target = this.enemies.filter((e) => e.hp > 0).sort((a, b) => dist(pr, a) - dist(pr, b))[0];
+        if (target) {
+          const n = norm(target.x - pr.x, target.y - pr.y);
+          pr.vx = pr.vx * 0.82 + n.x * 420 * 0.18;
+          pr.vy = pr.vy * 0.82 + n.y * 420 * 0.18;
+        }
+      }
+      if (pr.bounce && !pr.hostile) {
+        if (pr.x < 80) {
+          pr.x = 80;
+          pr.vx = Math.abs(pr.vx);
+        } else if (pr.x > 1200) {
+          pr.x = 1200;
+          pr.vx = -Math.abs(pr.vx);
+        }
+        if (pr.y < 100) {
+          pr.y = 100;
+          pr.vy = Math.abs(pr.vy);
+        } else if (pr.y > 630) {
+          pr.y = 630;
+          pr.vy = -Math.abs(pr.vy);
+        }
+        for (const pil of this.pillars) {
+          if (dist(pr, pil) < pil.r + pr.r) {
+            const n = norm(pr.x - pil.x, pr.y - pil.y);
+            pr.x = pil.x + n.x * (pil.r + pr.r + 1);
+            pr.y = pil.y + n.y * (pil.r + pr.r + 1);
+            const dot = pr.vx * n.x + pr.vy * n.y;
+            pr.vx -= 2 * dot * n.x;
+            pr.vy -= 2 * dot * n.y;
+          }
+        }
+      }
       pr.x += pr.vx * dt;
       pr.y += pr.vy * dt;
       pr.life -= dt;
       if (pr.hostile) {
+        const bram = this.players.bram;
+        if (bram.state === "alive" && bram.shieldUp && this.weapons.bram === "aegis" && dist(pr, bram) < (pr.kind === "mortar" ? 92 : 78)) {
+          pr.hostile = false;
+          pr.from = "parry";
+          const n = norm(pr.x - bram.x, pr.y - bram.y);
+          pr.vx = n.x * 280;
+          pr.vy = n.y * 280;
+          pr.damage = 16 * this.hitMul();
+          this.events.push({ type: "parry" });
+          this.float(bram.x, bram.y - 22, "WARD DOME", "#ffe7a3");
+          continue;
+        }
         for (const id of ["vex", "bram"] as CharId[]) {
           const p = this.players[id];
           if (p.state !== "alive") continue;
@@ -625,13 +1236,13 @@ export class CombatWorld {
               const ang = Math.atan2(pr.y - p.y, pr.x - p.x);
               let diff = Math.abs(ang - p.facing);
               if (diff > Math.PI) diff = Math.PI * 2 - diff;
-              if (diff < 1.15) {
+              if (diff < 1.15 || this.weapons.bram !== "aegis") {
                 if (p.parryWindow > 0 || this.boons.has("bram-parry")) {
                   pr.hostile = false;
                   pr.from = "parry";
                   pr.vx *= -1.15;
                   pr.vy *= -1.15;
-                  pr.damage = 18;
+                  pr.damage = 18 * this.hitMul();
                   this.events.push({ type: "parry" });
                   this.float(p.x, p.y - 22, "PARRY", "#ffe7a3");
                 } else {
@@ -647,16 +1258,39 @@ export class CombatWorld {
         }
       } else {
         for (const e of this.enemies) {
+          if (pr.hitIds?.includes(e.id)) continue;
           if (dist(pr, e) < pr.r + e.radius) {
             this.damageEnemy(e, pr.damage, this.players.vex);
             if (pr.from === "vex") applyMark(e, 3.2);
-            pr.life = 0;
+            if (pr.split && !pr.splitDone) {
+              pr.splitDone = true;
+              const base = Math.atan2(pr.vy, pr.vx);
+              const speed = Math.hypot(pr.vx, pr.vy) || 360;
+              for (const spread of [-0.42, 0.42]) {
+                this.projectiles.push({
+                  ...pr,
+                  vx: Math.cos(base + spread) * speed,
+                  vy: Math.sin(base + spread) * speed,
+                  life: Math.max(0.35, pr.life),
+                  splitDone: true,
+                  hitIds: [e.id],
+                });
+              }
+            }
+            if (pr.pierce || pr.kind === "chakram") {
+              pr.hitIds = [...(pr.hitIds ?? []), e.id];
+            } else pr.life = 0;
           }
         }
       }
     }
+    for (const p of this.projectiles) {
+      if (p.kind === "mortar" && p.life <= 0 && p.hostile) {
+        this.hazards.push({ x: p.x, y: p.y, r: 46, telegraph: 0.12, active: 0, damage: p.damage });
+      }
+    }
     this.projectiles = this.projectiles.filter(
-      (p) => p.life > 0 && p.x > 20 && p.x < 1260 && p.y > 40 && p.y < 700,
+      (p) => p.life > 0 && (p.bounce || p.kind === "chakram" || (p.x > 20 && p.x < 1260 && p.y > 40 && p.y < 700)),
     );
   }
 
@@ -679,6 +1313,10 @@ export class CombatWorld {
 
   hurtPlayer(p: Player, amount: number, killer: EnemyKind | "hazard" | "bleed"): void {
     if (p.state !== "alive" || p.iframe > 0) return;
+    if (p.id === "bram" && p.shieldUp && this.weapons.bram === "greathammer") {
+      amount *= 0.45;
+      this.frostNova(p);
+    }
     p.hp -= amount;
     p.hurtFlash = 0.18;
     p.iframe = 0.35;
@@ -725,6 +1363,400 @@ export class CombatWorld {
     }
   }
 
+  private inArc(p: Player, e: Enemy, range: number, arc: number): boolean {
+    const d = dist(p, e);
+    const ang = Math.atan2(e.y - p.y, e.x - p.x);
+    let diff = Math.abs(ang - p.facing);
+    if (diff > Math.PI) diff = Math.PI * 2 - diff;
+    return d < range + e.radius && diff < arc;
+  }
+
+  private spawnChakram(p: Player, angle: number, speed: number, damage: number): void {
+    this.projectiles.push({
+      x: p.x,
+      y: p.y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      r: 8,
+      damage,
+      life: this.evolved.vex ? 1.8 : 1.35,
+      from: "vex",
+      hostile: false,
+      kind: "chakram",
+      returning: false,
+      pierce: true,
+      hitIds: [],
+      homing: this.boons.has("mod-homing"),
+      bounce: this.boons.has("mod-bounce"),
+      split: this.boons.has("mod-split"),
+    });
+  }
+
+  private afterAttack(id: CharId, weapon: WeaponId): void {
+    const p = this.players[id];
+    const evo = this.evolved[id] ? 1.28 : 1;
+    if (evo > 1) {
+      for (const e of this.enemies) {
+        if (dist(p, e) < 70 + e.radius) e.hp -= 4 * evo;
+      }
+    }
+    if (weapon === "twinblades" && this.evolved.vex) {
+      this.zones.push({ x: p.x, y: p.y, r: 64, life: 0.7, kind: "orbit" });
+      for (const e of this.enemies) {
+        if (dist(p, e) < 64 + e.radius) this.damageEnemy(e, 6 * this.hitMul(), p);
+      }
+    }
+    if (weapon === "twinblades" && p.combo === 0 && this.boons.has("hammer-twinblades")) {
+      for (const spread of [-0.12, 0.12]) this.spawnShot(p, p.facing + spread, 460, 9, "spectral");
+      for (const e of this.enemies) {
+        if (this.inArc(p, e, 130, 0.5)) this.damageEnemy(e, 8 * this.hitMul(), p);
+      }
+      this.float(p.x, p.y - 20, "PHANTOM", "#d7b8ff");
+    }
+    if (weapon === "glaive" && (this.boons.has("hammer-glaive") || this.evolved.vex)) {
+      const r = this.evolved.vex ? 78 : 58;
+      this.zones.push({ x: p.x, y: p.y, r, life: 1.1, kind: "orbit" });
+      for (const e of this.enemies) {
+        if (dist(p, e) < r + e.radius) this.damageEnemy(e, (this.evolved.vex ? 8 : 5) * this.hitMul(), p);
+      }
+    }
+    if (weapon === "aegis" && this.boons.has("hammer-aegis")) {
+      const chain = this.enemies.filter((e) => e.hp > 0).sort((a, b) => dist(p, a) - dist(p, b)).slice(0, this.evolved.bram ? 4 : 3);
+      for (const e of chain) this.damageEnemy(e, (this.evolved.bram ? 14 : 10) * this.hitMul(), p);
+      this.float(p.x, p.y - 20, "RICOCHET", "#ffe7a3");
+    }
+    if (weapon === "halberd" && this.boons.has("hammer-halberd")) {
+      const reach = this.evolved.bram ? 150 : 120;
+      for (const e of this.enemies) {
+        if (!this.inArc(p, e, reach, 0.38)) continue;
+        this.damageEnemy(e, 8 * this.hitMul(), p);
+        const n = norm(p.x - e.x, p.y - e.y);
+        e.x = clamp(e.x + n.x * 28, ARENA.minX, ARENA.maxX);
+        e.y = clamp(e.y + n.y * 28, ARENA.minY, ARENA.maxY);
+      }
+      this.float(p.x, p.y - 20, "SKEWER", "#e8c27a");
+    }
+    if (this.boons.has("mod-split") && id === "vex") {
+      for (const spread of [-0.34, 0.34]) this.spawnShot(p, p.facing + spread, 400, 7, "bolt");
+    }
+    for (const pr of this.projectiles) {
+      if (pr.from !== "vex" && pr.from !== "parry") continue;
+      pr.homing = pr.homing || this.boons.has("mod-homing");
+      pr.bounce = pr.bounce || this.boons.has("mod-bounce");
+      pr.split = pr.split || this.boons.has("mod-split");
+    }
+    if (this.boons.has("mod-trail")) {
+      this.zones.push({ x: p.x, y: p.y, r: 28, life: 0.8, kind: "trail" });
+    }
+  }
+
+  private spawnShot(p: Player, angle: number, speed: number, damage: number, kind: "bolt" | "spectral"): void {
+    this.projectiles.push({
+      x: p.x,
+      y: p.y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      r: 5,
+      damage: damage * this.hitMul(),
+      life: 1.15,
+      from: "vex",
+      hostile: false,
+      kind,
+      homing: this.boons.has("mod-homing"),
+      bounce: this.boons.has("mod-bounce"),
+      split: this.boons.has("mod-split"),
+    });
+  }
+
+  private statusPayoff(p: Player): void {
+    let popped = false;
+    for (const e of this.enemies) {
+      if (dist(p, e) > 110 + e.radius) continue;
+      if (this.boons.has("status-catalyst")) {
+        e.burn *= 2;
+        e.frost *= 2;
+      }
+      if (this.boons.has("status-detonate") && (e.burn > 0 || e.frost > 0)) {
+        const burst = this.capBossBurst(e, (e.burn + e.frost) * 8 * this.hitMul());
+        e.hp -= burst;
+        e.burn = 0;
+        e.frost = 0;
+        popped = true;
+        this.burst(e.x, e.y, "#ffb15a", 22);
+        this.zones.push({ x: e.x, y: e.y, r: 54, life: 0.55, kind: "vortex" });
+      }
+    }
+    if (popped) this.float(p.x - 70, p.y - 86, "DETONATE", "#ffb15a");
+  }
+
+  private spreadStacks(dead: Enemy): void {
+    for (const e of this.enemies) {
+      if (e === dead || e.hp <= 0) continue;
+      if (dist(dead, e) < 90) {
+        this.addStatus(e, "burn", 2);
+        applyMark(e, 2.2);
+      }
+    }
+  }
+
+  private tickModifiers(dt: number): void {
+    if (this.boons.has("mod-orbit")) {
+      for (const id of ["vex", "bram"] as CharId[]) {
+        const p = this.players[id];
+        if (p.state !== "alive") continue;
+        for (const e of this.enemies) {
+          if (dist(p, e) < 36 + e.radius) e.hp -= 18 * dt;
+        }
+      }
+    }
+    for (const z of this.zones) {
+      if (z.kind !== "trail" && z.kind !== "orbit" && z.kind !== "pillar") continue;
+      for (const e of this.enemies) {
+        if (dist(z, e) < z.r + e.radius) {
+          e.hp -= (z.kind === "pillar" ? 16 : 10) * dt;
+          if (z.kind === "pillar") this.addStatus(e, "frost", 1);
+        }
+      }
+    }
+  }
+
+  private beginVexDash(): void {
+    this.vexDashWeapon = this.weapons.vex;
+    const p = this.players.vex;
+    if (this.weapons.vex === "twinblades") {
+      for (const e of this.enemies) {
+        if (dist(p, e) < 78 + e.radius) {
+          this.damageEnemy(e, 12 * this.hitMul(), p);
+          applyMark(e, 2.4);
+        }
+      }
+      this.float(p.x, p.y - 20, "DASH-CUT", "#9af7ff");
+    } else if (this.weapons.vex === "chakrams") {
+      let any = false;
+      for (const pr of this.projectiles) {
+        if (pr.kind === "chakram") {
+          pr.returning = true;
+          any = true;
+        }
+      }
+      if (any) {
+        for (const e of this.enemies) {
+          if (dist(p, e) < 64 + e.radius) this.damageEnemy(e, 14 * this.hitMul(), p);
+        }
+      }
+      this.float(p.x, p.y - 20, "RECALL", "#ff9a4a");
+    }
+  }
+
+  private finishVexDash(): void {
+    const weapon = this.vexDashWeapon;
+    this.vexDashWeapon = null;
+    if (weapon !== "glaive") return;
+    const p = this.players.vex;
+    for (const e of this.enemies) {
+      if (dist(p, e) < 86 + e.radius) this.damageEnemy(e, 16 * this.hitMul(), p);
+    }
+    this.float(p.x, p.y - 22, "FIRE RING", "#ffb15a");
+    this.burst(p.x, p.y, "#ff7a3c", 16);
+  }
+
+  private onGuardRaise(): void {
+    if (this.weapons.bram !== "halberd") return;
+    const p = this.players.bram;
+    for (const e of this.enemies) {
+      if (!this.inArc(p, e, 78, 1.3) && dist(p, e) > 70) continue;
+      const n = norm(e.x - p.x, e.y - p.y);
+      e.x = clamp(e.x + n.x * 36, ARENA.minX, ARENA.maxX);
+      e.y = clamp(e.y + n.y * 36, ARENA.minY, ARENA.maxY);
+      applyMark(e, 3.6);
+      this.damageEnemy(e, 8 * this.hitMul(), p);
+    }
+    this.float(p.x, p.y - 22, "WARD SWEEP", "#e8c27a");
+  }
+
+  private frostNova(p: Player): void {
+    for (const e of this.enemies) {
+      if (dist(p, e) < 90 + e.radius) this.chill(e, 1.8);
+    }
+    this.float(p.x, p.y - 22, "FROST NOVA", "#9ad8ff");
+  }
+
+  private chill(e: Enemy, seconds: number): void {
+    e.chilled = Math.max(e.chilled, seconds);
+    e.brittle = Math.max(e.brittle, seconds);
+  }
+
+  private shatterSpark(e: Enemy): void {
+    if (this.weapons.bram !== "greathammer" && e.chilled <= 0) return;
+    if (e.chilled <= 0) return;
+    const bonus = (this.boons.has("duo-spark") ? 28 : 18) * this.hitMul();
+    e.hp -= bonus;
+    e.chilled = 0;
+    this.float(e.x, e.y - 28, "SHATTER-SPARK", "#ffd27a");
+    this.burst(e.x, e.y, "#ffb15a", 18);
+    this.events.push({ type: "shatter" });
+  }
+
+  private tryBulwark(): void {
+    const vex = this.players.vex;
+    const bram = this.players.bram;
+    if (this.weapons.bram !== "aegis" || !bram.shieldUp) return;
+    if (dist(vex, bram) > 84) return;
+    const radius = this.boons.has("duo-bulwark") ? 110 : 88;
+    for (const e of this.enemies) {
+      if (dist(bram, e) < radius + e.radius) this.damageEnemy(e, 14 * this.hitMul(), vex);
+    }
+    this.zones.push({ x: bram.x, y: bram.y, r: radius, life: 0.45, kind: "vortex" });
+    this.float(bram.x, bram.y - 30, "SUNFIRE BULWARK", "#ffb15a");
+  }
+
+  private tickCombos(): void {
+    if (this.beamTimer <= 0 || this.comboLock > 0) return;
+    const vex = this.players.vex;
+    const crossing =
+      this.projectiles.some((pr) => pr.kind === "chakram" && this.nearBeam(pr)) ||
+      (vex.dashTimer > 0 && this.weapons.vex !== "aegis" && this.nearBeam(vex));
+    if (!crossing) return;
+    if (this.weapons.vex !== "chakrams" && vex.dashTimer <= 0) return;
+    this.comboLock = 0.35;
+    const reach = this.boons.has("duo-ricochet") ? 150 : 110;
+    for (const e of this.enemies) {
+      if (this.nearBeam(e) || dist(e, vex) < reach) {
+        this.damageEnemy(e, 16 * this.hitMul(), vex);
+        this.burst(e.x, e.y, "#d7b8ff", 10);
+      }
+    }
+    this.float((this.beamA.x + this.beamB.x) / 2, (this.beamA.y + this.beamB.y) / 2 - 18, "TETHER RICOCHET", "#d7b8ff");
+  }
+
+  private nearBeam(p: Vec2): boolean {
+    const ax = this.beamA.x;
+    const ay = this.beamA.y;
+    const bx = this.beamB.x;
+    const by = this.beamB.y;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / len));
+    return Math.hypot(p.x - (ax + dx * t), p.y - (ay + dy * t)) < 48;
+  }
+
+  private updateZones(dt: number): void {
+    for (const z of this.zones) {
+      z.life -= dt;
+      if (z.kind !== "fissure" && z.kind !== "chill") continue;
+      for (const e of this.enemies) {
+        if (dist(z, e) < z.r + e.radius) this.chill(e, 0.4);
+      }
+    }
+    this.zones = this.zones.filter((z) => z.life > 0);
+  }
+
+  private trySeverChain(id: CharId): void {
+    if (!this.chainBind || this.chainBind.hero === id) return;
+    const binder = this.enemies.find((e) => e.id === this.chainBind?.enemyId);
+    const bound = this.players[this.chainBind.hero];
+    if (!binder || bound.state !== "alive") return;
+    const cutter = this.players[id];
+    if (distToSegment(cutter, bound, binder) > 46 && dist(cutter, binder) > 54) return;
+    this.chainBind = null;
+    binder.stunned = Math.max(binder.stunned, 1.35);
+    this.float(binder.x, binder.y - 22, "CHAIN SEVERED", "#ffe7a3");
+    this.burst(binder.x, binder.y, "#d7b8ff", 14);
+  }
+
+  private updatePuzzle(dt: number): void {
+    const puzzle = this.puzzle;
+    if (!puzzle || puzzle.solved) return;
+    const vex = this.players.vex;
+    const bram = this.players.bram;
+
+    if (puzzle.kind === "prism") {
+      const reflecting = bram.state === "alive" && nearPoint(bram, puzzle.reflector, 46) && (bram.shieldUp || nearPoint(bram, puzzle.reflector, 28));
+      puzzle.beamLinked = reflecting;
+      if (reflecting) puzzle.charge = 1;
+      else puzzle.charge = Math.max(0, puzzle.charge - dt * 0.55);
+      if (puzzle.beamLinked && puzzle.charge > 0 && vex.state === "alive" && nearPoint(vex, puzzle.vault, 52) && vex.attackCd > 0.12) {
+        puzzle.solved = true;
+        this.float(puzzle.vault.x, puzzle.vault.y - 24, "VAULT OPEN", "#ffe7a3");
+      }
+    } else if (puzzle.kind === "conduit") {
+      puzzle.hazardClock -= dt;
+      if (puzzle.hazardClock <= 0) {
+        puzzle.hazardClock = 2.1;
+        const y = 180 + ((this.time * 70) % 360);
+        this.hazards.push({ x: 640, y, r: 42, telegraph: 0.55, active: 0, damage: 10 + this.floor });
+      }
+      const next = puzzle.relays[puzzle.relayIndex];
+      if (next && this.beamTimer > 0 && distToSegment(next, vex, bram) < 58) {
+        next.lit = true;
+        puzzle.relayIndex += 1;
+        this.float(next.x, next.y - 18, "RELAY LIT", "#9af7ff");
+        if (puzzle.relayIndex >= puzzle.relays.length) {
+          puzzle.solved = true;
+          this.float(640, 360, "CIRCUIT CLOSED", "#ffe7a3");
+        }
+      }
+    } else if (puzzle.kind === "sigil") {
+      puzzle.vexOn = vex.state === "alive" && nearPoint(vex, puzzle.plates.vex, 36);
+      puzzle.bramOn = bram.state === "alive" && nearPoint(bram, puzzle.plates.bram, 36);
+      puzzle.bramBarrier = !puzzle.vexOn;
+      puzzle.vexBarrier = !puzzle.bramOn;
+      const guardiansDown = this.enemies.every((e) => e.hp <= 0);
+      if (puzzle.vexOn && puzzle.bramOn && guardiansDown) {
+        puzzle.hold += dt;
+        if (puzzle.hold >= 0.15) {
+          puzzle.solved = true;
+          this.float(640, 360, "SIGILS ALIGNED", "#ffe7a3");
+        }
+      } else puzzle.hold = 0;
+    }
+  }
+
+  private rewardPuzzle(): void {
+    if (!this.puzzle || this.puzzle.rewarded) return;
+    this.puzzle.rewarded = true;
+    this.cleared = true;
+    this.stats = recordRoomBehavior(this.stats, this.roomStats);
+    for (const p of [this.players.vex, this.players.bram]) {
+      if (p.state === "alive") p.hp = Math.min(p.maxHp, p.hp + 16);
+    }
+    this.flask.charges = Math.min(this.flask.maxCharges, this.flask.charges + 1);
+    this.float(640, 300, "RELIQUARY", "#ffe7a3");
+  }
+
+  private updateTwinPhase(): void {
+    const twins = this.enemies.filter((e) => (e.kind === "solis" || e.kind === "umbra") && e.hp > 0);
+    if (!twins.length) return;
+    const ratio = twins.reduce((sum, e) => sum + e.hp, 0) / twins.reduce((sum, e) => sum + e.maxHp, 0);
+    if (ratio <= 0.5) {
+      for (const twin of twins) twin.phase = 2;
+      if (this.twinSweep <= 0) this.twinSweep = 3.2;
+    }
+  }
+
+  private updateTwins(dt: number): void {
+    const twins = this.enemies.filter((e) => e.kind === "solis" || e.kind === "umbra");
+    if (!twins.length) return;
+    this.updateTwinPhase();
+    if (!twins.some((e) => e.phase >= 2 && e.hp > 0)) return;
+    this.twinSweep -= dt;
+    if (this.twinSweep > 0) return;
+    this.twinSweep = 3.4;
+    const vex = this.players.vex;
+    const bram = this.players.bram;
+    const tethered = this.beamTimer > 0;
+    const warded = bram.state === "alive" && bram.shieldUp && dist(vex, bram) < 110;
+    this.float(640, 200, "TWIN SWEEP", "#f0c56a");
+    if (tethered || warded) {
+      this.float(640, 240, "HELD FAST", "#9af7ff");
+      return;
+    }
+    for (const p of [vex, bram]) {
+      if (p.state === "alive") this.hurtPlayer(p, 16, "solis");
+    }
+  }
+
   burst(x: number, y: number, color: string, n: number): void {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
@@ -743,7 +1775,13 @@ export class CombatWorld {
   }
 
   float(x: number, y: number, text: string, color: string): void {
-    this.floaters.push({ x, y, text, life: 0.7, color });
+    let yy = y;
+    for (let i = 0; i < 8; i++) {
+      const clash = this.floaters.some((f) => Math.abs(f.x - x) < 78 && Math.abs(f.y - yy) < 16);
+      if (!clash) break;
+      yy -= 18;
+    }
+    this.floaters.push({ x, y: yy, text, life: text.length >= 7 ? 1.6 : 0.9, color });
   }
 
   private decayFx(dt: number): void {
