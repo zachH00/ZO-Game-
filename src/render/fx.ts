@@ -3,7 +3,9 @@ import { GEO, glow, put } from "./kit";
 import { fractureTexture } from "./textures";
 import { floaterCanvasHeight, floaterCanvasWidth } from "./floater";
 import type { CombatWorld } from "../sim/world";
+import { EXIT_PORTAL } from "../sim/world";
 import { BLEED_RING_RADIUS } from "../sim/revive";
+import { guideTarget } from "../ux";
 
 export class CombatFx {
   readonly root = new THREE.Group();
@@ -31,6 +33,8 @@ export class CombatFx {
   private twinLine: THREE.Mesh;
   private xpOrbs: THREE.Mesh[] = [];
   private projMatBullet = glow("#ffe7a3", 2.6);
+  private exitPortal = new THREE.Group();
+  private guideBeacon = new THREE.Group();
 
   constructor() {
     this.beam = new THREE.Mesh(GEO.cyl, glow("#d7b8ff", 2.6, 0.85));
@@ -94,6 +98,30 @@ export class CombatFx {
     this.twinLine = new THREE.Mesh(GEO.cyl, glow("#f0c56a", 2.4, 0.8));
     this.twinLine.visible = false;
     this.root.add(this.twinLine);
+
+    const ring = new THREE.Mesh(GEO.torus, glow("#ffe7a3", 2.4, 0.9));
+    ring.rotation.x = Math.PI / 2;
+    ring.scale.set(28, 28, 28);
+    const disc = new THREE.Mesh(GEO.circle, glow("#7ad7ff", 2.1, 0.55));
+    disc.rotation.x = -Math.PI / 2;
+    disc.scale.set(22, 22, 1);
+    disc.position.y = 1.4;
+    const pillar = new THREE.Mesh(GEO.cyl, glow("#9af7ff", 1.8, 0.45));
+    pillar.scale.set(8, 46, 8);
+    pillar.position.y = 24;
+    this.exitPortal.add(ring, disc, pillar);
+    this.exitPortal.visible = false;
+    this.root.add(this.exitPortal);
+
+    const beaconRing = new THREE.Mesh(GEO.torus, glow("#ffe7a3", 2.6, 0.95));
+    beaconRing.rotation.x = Math.PI / 2;
+    beaconRing.scale.set(18, 18, 18);
+    const beaconCore = new THREE.Mesh(GEO.octa, glow("#fff4c8", 2.8, 0.95));
+    beaconCore.scale.set(7, 12, 7);
+    beaconCore.position.y = 28;
+    this.guideBeacon.add(beaconRing, beaconCore);
+    this.guideBeacon.visible = false;
+    this.root.add(this.guideBeacon);
   }
 
   sync(world: CombatWorld, time: number): void {
@@ -243,8 +271,25 @@ export class CombatFx {
     for (let i = world.zones.length; i < this.zones.length; i++) this.zones[i]!.visible = false;
     this.syncPuzzle(world, time);
     this.syncLinks(world);
+    this.syncGuide(world, time);
 
     this.syncFloaters(world);
+  }
+
+  private syncGuide(world: CombatWorld, time: number): void {
+    this.exitPortal.visible = world.cleared;
+    if (world.cleared) {
+      this.exitPortal.position.set(EXIT_PORTAL.x, 0, EXIT_PORTAL.y);
+      this.exitPortal.rotation.y = time * 1.6;
+      this.exitPortal.position.y = Math.sin(time * 3) * 1.4;
+    }
+    const target = guideTarget(world);
+    this.guideBeacon.visible = !!target;
+    if (!target) return;
+    this.guideBeacon.position.set(target.x, 0, target.y);
+    this.guideBeacon.rotation.y = time * 2.2;
+    const bob = this.guideBeacon.children[1];
+    if (bob) bob.position.y = 26 + Math.sin(time * 4) * 4;
   }
 
   private placeBeam(mesh: THREE.Mesh, a: { x: number; y: number }, b: { x: number; y: number }, time: number): void {

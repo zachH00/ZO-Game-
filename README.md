@@ -46,7 +46,7 @@ Gunshot, dodge, and a shotgun **Blast**. Level-ups can upgrade the equipped gun.
 
 ### Weapons and fighting styles
 
-Pick these in the Sanctuary armory before the gate.
+Pick these from **Gear** in the Sanctuary before the gate.
 
 | Hero | Weapon | Style |
 | --- | --- | --- |
@@ -78,17 +78,17 @@ Each weapon mutates dash, guard or special, and the co-op combo that weapon want
 - **Isaac modifiers** stack: Split, Homing, Bounce, Orbit, Trail.
 - **Status engine:** attacks apply Burn, Frost, Mark, and Vulnerable. Catalyst doubles stacks on Special/Slam. Thermal Detonate pops Burn and Frost. Chain Exposure spreads Vulnerable. Boss detonations are capped so a stacked pop takes a chunk of the bar and leaves the phase fight intact.
 
-The combat HUD shows HP, **level**, an **XP bar**, and short cooldown slots. Level-up pauses the fight and offers three short upgrade cards.
+The combat HUD shows HP, **level**, an **XP bar**, a top objective pill, and a compact keycap strip. Level-up pauses the fight and offers three short upgrade cards. After a room clears, walk into the glowing portal.
 
 ## Co-op puzzle rooms
 
-Room 2 of every floor is a puzzle, not a combat pack. A one-line objective sits under the room card. Solving it opens the Reliquary: a heal and a flask charge. In 1P+AI the partner helps, so a solo run cannot soft-lock.
+Room 2 of every floor is a puzzle, not a combat pack. A 3–5 word banner and a glowing beacon mark the objective. Solving it opens the Reliquary: a heal and a flask charge. In 1P+AI the partner helps, so a solo run cannot soft-lock.
 
-| Puzzle | What to do |
+| Puzzle | Banner |
 | --- | --- |
-| Prism Beam Relay | Bram stands on the reflector and raises Guard. The beam hits the crystal. Vex strikes the vault. |
-| Tether Conduit Circuit | Stretch the Tether across the glowing pylons in order while hazard pulses sweep the floor. |
-| Dual-Sigil Plates | Vex holds the amber plate and Bram holds the violet plate together while guardians press in. Standing on one plate lowers the barrier around the other. |
+| Prism Beam Relay | Aim beam at crystal |
+| Tether Conduit Circuit | Link the glowing pylons |
+| Dual-Sigil Plates | Stand on both pads |
 
 ## Enemies, mini-boss, floors, and bosses
 
@@ -127,11 +127,11 @@ One flask, limited charges, both heroes. A room clear restores at most a single 
 
 Floor transitions surface `The Dungeon Adapts: ...`
 
-The start flow is short: Play → Solo + AI, Local 2P, or Online. The hub is **Start Run** plus **Online Co-op**.
+The title screen has three buttons: **Play Solo**, **2P Local**, and **Online Co-op**. Online Co-op opens Host / Join from the title. The Sanctuary hub is **Start Run**, **Upgrades**, **Online Co-op**, and **Gear**.
 
 ## Online co-op
 
-From the Sanctuary, **Online Co-op** opens Host / Join.
+**Online Co-op** on the Title screen or Sanctuary opens Host / Join.
 
 - **Host Room** mints a 6-character code (for example `KILN42`), with one-click Copy. Status moves from `Waiting for partner…` to `Partner connected as Bram!`.
 - **Join Room** takes that code. The guest plays Bram on their own keyboard, mouse, or gamepad.
@@ -164,7 +164,7 @@ Desktop only. Click the canvas once if a browser swallows the first key.
 | U | Sanctuary only: open / close The Bond Forge |
 | Tab | Solo only: swap which hero you drive |
 
-### Sanctuary armory
+### Sanctuary Gear
 
 | Input | Action |
 | --- | --- |
@@ -185,7 +185,7 @@ The AI partner Marks, Shatters, lines up Tether Beams, revives, and solves all t
 | WASD | Move |
 | Mouse | Aim |
 | LMB or J | Sword slash |
-| RMB or K | Dash |
+| RMB, K, or Shift | Dash |
 | L or Q | Cleave |
 | Space or E | Shared Soul Flask |
 
@@ -196,7 +196,7 @@ The AI partner Marks, Shatters, lines up Tether Beams, revives, and solves all t
 | WASD | Move |
 | Mouse | Aim / shield facing |
 | LMB or J | Gunshot |
-| RMB or K | Dodge / guard |
+| RMB, K, or Shift | Dodge / guard |
 | L | Blast |
 | R | Tether Beam (puzzles / co-op) |
 | Space or E | Shared Soul Flask |

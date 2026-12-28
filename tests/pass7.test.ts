@@ -102,20 +102,19 @@ describe("Pass 7 puzzle banner and build sheet", () => {
   it("names the co-op objective for each puzzle and the reliquary after it opens", () => {
     const prism = new CombatWorld();
     prism.startRoom(1, 2, false, ["ashWretch"]);
-    expect(puzzleObjective(prism.puzzle)).toContain("Bram reflects");
-    expect(puzzleObjective(prism.puzzle)).toContain("Vex");
+    expect(puzzleObjective(prism.puzzle)).toBe("Aim beam at crystal");
 
     const conduit = new CombatWorld();
     conduit.startRoom(2, 2, false, ["ashWretch"]);
-    expect(puzzleObjective(conduit.puzzle)).toContain("Tether");
+    expect(puzzleObjective(conduit.puzzle)).toBe("Link the glowing pylons");
 
     const sigil = new CombatWorld();
     sigil.startRoom(3, 2, false, ["ashWretch"]);
-    expect(puzzleObjective(sigil.puzzle)).toContain("plates");
+    expect(puzzleObjective(sigil.puzzle)).toBe("Stand on both pads");
 
     prism.puzzle!.solved = true;
     prism.puzzle!.rewarded = true;
-    expect(puzzleObjective(prism.puzzle)).toContain("Reliquary");
+    expect(puzzleObjective(prism.puzzle)).toBe("Take the reward");
   });
 
   it("lists weapons, hammers, evolutions, modifiers, statuses, and boons on the build sheet", () => {

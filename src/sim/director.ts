@@ -56,24 +56,24 @@ export function adaptFloor(stats: DuoStats): FloorAdapt {
 
   if (stats.tetherUses >= 4 && stats.tetherUses >= stats.rooms) {
     return {
-      telegraph: "The Dungeon Adapts: Rift Stalkers hunt the Tether.",
+      telegraph: "Rift Stalkers incoming",
       spawnBias: ["riftStalker", "ashWretch"],
     };
   }
   if (clumpRatio >= 0.58) {
     return {
-      telegraph: "The Dungeon Adapts: Mortar Splitters punish the huddle.",
+      telegraph: "Mortar Splitters incoming",
       spawnBias: ["mortarSplitter", "kilnSpitter"],
     };
   }
   if (rangedRatio >= 0.55) {
     return {
-      telegraph: "The Dungeon Adapts: Shielded Rushers close the gap.",
+      telegraph: "Shielded Rushers incoming",
       spawnBias: ["shieldedRusher", "ashWretch"],
     };
   }
   return {
-    telegraph: "The Dungeon Adapts: the kiln exhales a mixed brood.",
+    telegraph: "Mixed pack incoming",
     spawnBias: ["ashWretch", "kilnSpitter"],
   };
 }

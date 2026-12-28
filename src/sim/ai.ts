@@ -1,6 +1,6 @@
 import { dist, norm } from "./combat";
 import { emptyIntent, type Intent } from "../input/input";
-import type { CombatWorld } from "./world";
+import { EXIT_PORTAL, type CombatWorld } from "./world";
 import type { CharId } from "./types";
 
 export function thinkPartner(world: CombatWorld, id: CharId): Intent {
@@ -18,6 +18,11 @@ export function thinkPartner(world: CombatWorld, id: CharId): Intent {
   }
 
   if (me.state !== "alive") return intent;
+
+  if (world.cleared) {
+    steer(intent, me, EXIT_PORTAL.x, EXIT_PORTAL.y, 18);
+    return intent;
+  }
 
   const puzzleIntent = thinkPuzzle(world, id);
   if (puzzleIntent) return puzzleIntent;
