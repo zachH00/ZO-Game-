@@ -61,6 +61,12 @@ export class Game {
     return { scene: this.scene, fps: this.fps, floor: this.floor, room: this.room, enemies: this.world.enemies.length };
   }
 
+  debugEnter(floor: number, boss = false): void {
+    this.floor = floor;
+    this.room = boss ? this.roomsPerFloor + 1 : 1;
+    this.startRoom();
+  }
+
   startSolo(as: CharId): void {
     this.mode = "solo";
     this.p1Char = as;
@@ -241,6 +247,12 @@ export class Game {
     this.enterSanctuary();
   }
 
+  private abilitySlot(label: string, key: string, cd: number, max: number): string {
+    const ready = cd <= 0.02;
+    const pct = ready ? 100 : Math.max(0, 100 - (cd / Math.max(0.01, max)) * 100);
+    return `<div class="slot ${ready ? "ready" : ""}"><b>${label}</b><span>${key}</span><i style="width:${pct}%"></i></div>`;
+  }
+
   private edge(now: Intent, prev: Intent): Intent {
     return {
       ...now,
@@ -262,8 +274,11 @@ export class Game {
     this.hud.innerHTML = `
       <div class="hud-top">
         <div class="portrait vex">
-          <div class="name">Vex · Spark ${v.state !== "alive" ? "· BLEEDING" : ""}</div>
-          <div class="bar"><i style="width:${(v.hp / v.maxHp) * 100}%"></i></div>
+          <div class="badge">VX</div>
+          <div>
+            <div class="name">Vex · Spark ${v.state !== "alive" ? "· BLEEDING" : ""}</div>
+            <div class="bar"><i style="width:${(v.hp / v.maxHp) * 100}%"></i></div>
+          </div>
         </div>
         <div class="mid-hud">
           <div>${FLOOR_NAMES[this.floor]} · ${this.room > this.roomsPerFloor ? "Boss" : `Room ${this.room}`}</div>
@@ -271,18 +286,28 @@ export class Game {
           <div>Embers ${this.world.revive.soulEmbers} · Tether ${this.world.players.bram.pulseCd <= 0 ? "READY" : "charging"}</div>
         </div>
         <div class="portrait bram">
-          <div class="name">Bram · Ward ${b.state !== "alive" ? "· BLEEDING" : ""}</div>
-          <div class="bar"><i style="width:${(b.hp / b.maxHp) * 100}%"></i></div>
+          <div class="badge">BW</div>
+          <div>
+            <div class="name">Bram · Ward ${b.state !== "alive" ? "· BLEEDING" : ""}</div>
+            <div class="bar"><i style="width:${(b.hp / b.maxHp) * 100}%"></i></div>
+          </div>
         </div>
       </div>
-      ${this.bannerT > 0 ? `<div class="banner">${this.banner}</div>` : ""}
+      ${this.bannerT > 0 && this.room > this.roomsPerFloor ? `<div class="banner">${this.banner}</div>` : ""}
+      <div class="ability-bar">
+        ${this.abilitySlot("Attack", "LMB / J", v.attackCd, this.controlled === "vex" || this.mode === "coop" ? 0.2 : 0.42)}
+        ${this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Shield" : "Dash", "RMB / K", (this.mode === "solo" && this.controlled === "bram" ? b : v).dashCd, 0.7)}
+        ${this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Slam" : "Anchor", "L", (this.mode === "solo" && this.controlled === "bram" ? b : v).abilityCd, 3.4)}
+        ${this.abilitySlot("Tether", "R", b.pulseCd, 3.8)}
+        ${this.abilitySlot("Flask", "Space", this.world.flask.charges > 0 ? 0 : 1, 1)}
+      </div>
       ${
         this.showHints
           ? `<div class="controls">
               ${
                 this.mode === "solo"
-                  ? `Solo: WASD move · Mouse aim · LMB/J attack · RMB/K dash/shield · L ability · R pulse · Space flask · Tab swap (${this.controlled}) · H hints · M mute`
-                  : `P1 WASD+Mouse/J K L Space · P2 Arrows, U shield, P attack, I slam, O pulse, Right Shift flask · Pads: ${pads} · H hints · M mute`
+                  ? `Solo: WASD move · Mouse aim · Tab swap (${this.controlled}) · H hints · M mute`
+                  : `P1 WASD+Mouse · P2 Arrows / U P I O · Pads: ${pads} · H hints · M mute`
               }
             </div>`
           : ""

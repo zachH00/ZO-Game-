@@ -9,6 +9,7 @@ export class CombatFx {
   private hazards: THREE.Mesh[] = [];
   private bleed: THREE.Mesh[] = [];
   private slam: THREE.Mesh;
+  private slamCrack: THREE.Mesh;
   private beam: THREE.Mesh;
   private beam2: THREE.Mesh;
   private sparks: THREE.Points;
@@ -44,6 +45,9 @@ export class CombatFx {
     this.slam = new THREE.Mesh(GEO.ring, new THREE.MeshBasicMaterial({ color: "#f0b35a", transparent: true, opacity: 0.0, side: THREE.DoubleSide }));
     this.slam.rotation.x = -Math.PI / 2;
     this.root.add(this.slam);
+    this.slamCrack = new THREE.Mesh(GEO.ring, new THREE.MeshBasicMaterial({ color: "#ffe7a3", transparent: true, opacity: 0.0, side: THREE.DoubleSide }));
+    this.slamCrack.rotation.x = -Math.PI / 2;
+    this.root.add(this.slamCrack);
 
     for (let i = 0; i < 160; i++) {
       const m = new THREE.Mesh(GEO.sphere, glow("#ffffff", 1.4, 0.9));
@@ -141,11 +145,19 @@ export class CombatFx {
     }
 
     this.slam.position.set(world.players.bram.x, 0.8, world.players.bram.y);
+    this.slamCrack.position.set(world.players.bram.x, 0.9, world.players.bram.y);
     const slamMat = this.slam.material as THREE.MeshBasicMaterial;
-    if (world.players.bram.abilityCd > 3.1) {
-      slamMat.opacity = 0.55;
-      this.slam.scale.setScalar(40 + (3.4 - world.players.bram.abilityCd) * 80);
-    } else slamMat.opacity *= 0.86;
+    const crackMat = this.slamCrack.material as THREE.MeshBasicMaterial;
+    if (world.players.bram.abilityCd > 3.05) {
+      slamMat.opacity = 0.7;
+      crackMat.opacity = 0.55;
+      const grow = 36 + (3.4 - world.players.bram.abilityCd) * 110;
+      this.slam.scale.setScalar(grow);
+      this.slamCrack.scale.setScalar(grow * 0.62);
+    } else {
+      slamMat.opacity *= 0.86;
+      crackMat.opacity *= 0.82;
+    }
 
     this.syncFloaters(world);
   }
@@ -184,23 +196,28 @@ export class CombatFx {
     world.floaters.forEach((f, i) => {
       const sprite = this.floaters[i]!;
       sprite.visible = true;
-      sprite.position.set(f.x, 36, f.y);
-      sprite.scale.set(42, 16, 1);
+      const pop = 1 + (1 - f.life / 0.7) * 0.18;
+      sprite.position.set(f.x, 34 + (1 - f.life / 0.7) * 10, f.y);
+      sprite.scale.set(48 * pop, 20 * pop, 1);
       let canvas = sprite.userData.canvas as HTMLCanvasElement | undefined;
       if (!canvas) {
         canvas = document.createElement("canvas");
-        canvas.width = 128;
-        canvas.height = 48;
+        canvas.width = 192;
+        canvas.height = 64;
         sprite.userData.canvas = canvas;
         sprite.material.map = new THREE.CanvasTexture(canvas);
       }
       const g = canvas.getContext("2d")!;
-      g.clearRect(0, 0, 128, 48);
-      g.font = "700 28px Trebuchet MS, sans-serif";
+      g.clearRect(0, 0, 192, 64);
+      const crit = f.text === "SHATTER" || f.text === "TETHER" || f.text === "PARRY";
+      g.font = crit ? "800 34px Palatino, Georgia, serif" : "800 30px Trebuchet MS, sans-serif";
       g.textAlign = "center";
-      g.fillStyle = f.color;
+      g.lineWidth = 6;
+      g.strokeStyle = "rgba(8,4,10,0.9)";
       g.globalAlpha = Math.max(0, f.life / 0.7);
-      g.fillText(f.text, 64, 34);
+      g.strokeText(f.text, 96, 42);
+      g.fillStyle = crit ? "#ffe7a3" : f.color;
+      g.fillText(f.text, 96, 42);
       sprite.material.map!.needsUpdate = true;
     });
     for (let i = world.floaters.length; i < this.floaters.length; i++) this.floaters[i]!.visible = false;

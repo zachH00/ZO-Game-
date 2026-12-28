@@ -48,7 +48,7 @@ export class Renderer {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.38;
+    this.renderer.toneMappingExposure = 1.22;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setClearColor(0x07050b, 1);
@@ -69,7 +69,7 @@ export class Renderer {
     this.sun.shadow.camera.top = 700;
     this.sun.shadow.camera.bottom = -700;
     this.sun.shadow.bias = -0.0008;
-    this.fill = new THREE.PointLight(0xffe0c0, 22, 620, 2);
+    this.fill = new THREE.PointLight(0x9af7ff, 18, 280, 2);
     this.scene.add(this.hemi, this.sun, this.sun.target, this.fill);
     this.aimMark = new THREE.Mesh(
       new THREE.RingGeometry(7, 11, 24),
@@ -87,7 +87,7 @@ export class Renderer {
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), 0.42, 0.32, 0.78);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), 0.28, 0.28, 0.86);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
 
@@ -135,16 +135,16 @@ export class Renderer {
     this.bram.root.visible = false;
     this.hubVex.root.visible = true;
     this.hubBram.root.visible = true;
-    this.hubVex.root.position.set(430, 0, 430);
-    this.hubBram.root.position.set(850, 0, 430);
-    this.hubVex.root.rotation.y = 0.2;
-    this.hubBram.root.rotation.y = -0.2;
+    this.hubVex.root.position.set(500, 0, 390);
+    this.hubBram.root.position.set(780, 0, 390);
+    this.hubVex.root.rotation.y = 0.35;
+    this.hubBram.root.rotation.y = -0.35;
     this.hubVex.body.position.y = Math.sin(performance.now() / 400) * 0.6;
     this.hubBram.body.position.y = Math.sin(performance.now() / 460) * 0.5;
     this.hideFoes();
     this.fx.root.visible = false;
     this.aimMark.visible = false;
-    this.frameCamera(640, 300, 180, 0, dt, true);
+    this.frameCamera(640, 360, 220, 0, dt, true);
     this.worldscape.tick(performance.now() / 1000);
     this.present();
   }
@@ -168,7 +168,7 @@ export class Renderer {
     const midX = (world.players.vex.x + world.players.bram.x) / 2;
     const midZ = (world.players.vex.y + world.players.bram.y) / 2;
     const sep = Math.hypot(world.players.vex.x - world.players.bram.x, world.players.vex.y - world.players.bram.y);
-    this.frameCamera(midX, midZ, sep, camShake, dt, false);
+    this.frameCamera(midX, midZ, world.boss ? Math.max(sep, 280) : sep, camShake, dt, false);
     this.fill.position.set(world.players.vex.x, 40, world.players.vex.y);
     this.worldscape.tick(world.time);
     this.present();
@@ -203,12 +203,12 @@ export class Renderer {
   }
 
   private frameCamera(x: number, z: number, sep: number, shake: number, dt: number, sanctuary: boolean): void {
-    const dist = sanctuary ? 680 : THREE.MathUtils.clamp(470 + sep * 0.42, 500, 740);
-    const height = sanctuary ? 300 : dist * 0.66;
-    const back = sanctuary ? 560 : dist * 0.68;
-    const sway = sanctuary ? Math.sin(performance.now() / 2400) * 40 : 0;
+    const dist = sanctuary ? 700 : THREE.MathUtils.clamp(500 + sep * 0.4, 530, 780);
+    const height = sanctuary ? 230 : dist * 0.64;
+    const back = sanctuary ? 540 : dist * 0.7;
+    const sway = sanctuary ? Math.sin(performance.now() / 2400) * 18 : 0;
     const targetPos = new THREE.Vector3(x + sway, height, z + back);
-    const targetLook = new THREE.Vector3(x, sanctuary ? 28 : 18, z - 20);
+    const targetLook = new THREE.Vector3(x, sanctuary ? 42 : 18, z - 10);
     const k = 1 - Math.exp(-dt * 4.2);
     this.camPos.lerp(targetPos, k);
     this.camTarget.lerp(targetLook, k);

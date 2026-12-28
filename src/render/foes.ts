@@ -9,12 +9,10 @@ export interface FoeRig {
   extras: THREE.Object3D[];
   mark: THREE.Mesh;
   telegraph: THREE.Mesh;
-  hp: THREE.Mesh;
-}
-
-function hpBar(root: THREE.Group, y: number): THREE.Mesh {
-  put(root, GEO.box, new THREE.MeshBasicMaterial({ color: "#1a1014" }), 0, y, 0, 22, 1.6, 1.2, false);
-  return put(root, GEO.box, new THREE.MeshBasicMaterial({ color: "#ff6b4a" }), 0, y, 0.2, 22, 1.4, 1.3, false);
+  hp: THREE.Sprite;
+  hpCanvas: HTMLCanvasElement;
+  lastHp: number;
+  lastFlash: boolean;
 }
 
 function markRing(): THREE.Mesh {
@@ -33,129 +31,189 @@ function telegraphRing(): THREE.Mesh {
   return m;
 }
 
+function makeHpSprite(): { sprite: THREE.Sprite; canvas: HTMLCanvasElement } {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 20;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthTest: false }));
+  sprite.scale.set(28, 4.4, 1);
+  sprite.center.set(0.5, 0.5);
+  return { sprite, canvas };
+}
+
+function paintHp(canvas: HTMLCanvasElement, ratio: number, flash: boolean): void {
+  const g = canvas.getContext("2d")!;
+  g.clearRect(0, 0, 128, 20);
+  g.fillStyle = "rgba(10,6,12,0.82)";
+  g.fillRect(0, 4, 128, 12);
+  g.strokeStyle = flash ? "#fff4d0" : "rgba(232,194,122,0.55)";
+  g.lineWidth = 2;
+  g.strokeRect(1, 5, 126, 10);
+  g.fillStyle = flash ? "#ffe7a3" : "#ff6b4a";
+  g.fillRect(3, 7, Math.max(0, 122 * ratio), 6);
+}
+
 export function createFoe(kind: Enemy["kind"]): FoeRig {
   const root = new THREE.Group();
   const extras: THREE.Object3D[] = [];
   let core: THREE.Object3D = root;
-  let barY = 28;
+  let barY = 34;
 
   if (kind === "ashWretch") {
-    const hide = std({ color: "#c45a3a", roughness: 0.78 });
-    const ember = glow("#ff7a3c", 1.5);
-    core = put(root, GEO.sphere, hide, 0, 12, 0, 11, 9, 12);
-    put(root, GEO.sphere, hide, 0, 20, 3, 7, 6, 7);
-    put(root, GEO.cone, hide, -6, 18, 0, 3, 8, 3);
-    put(root, GEO.cone, hide, 6, 18, 0, 3, 8, 3);
-    put(root, GEO.sphere, ember, 0, 14, 8, 2.4, 2.4, 2.4, false);
-    put(root, GEO.capsule, hide, -8, 8, 2, 3, 6, 3);
-    put(root, GEO.capsule, hide, 8, 8, 2, 3, 6, 3);
+    const hide = std({ color: "#8a4030", roughness: 0.7 });
+    const cloth = std({ color: "#c45a3a", roughness: 0.72 });
+    const ember = glow("#ff7a3c", 1.7);
+    core = put(root, GEO.capsule, hide, 0, 14, 0, 6.2, 12, 5.4);
+    put(root, GEO.box, cloth, 0, 16, 1.4, 9, 8, 5);
+    put(root, GEO.sphere, hide, 0, 24, 0.6, 4.6, 4.8, 4.6);
+    put(root, GEO.cone, hide, -3.4, 28, -0.4, 1.4, 6, 1.4);
+    put(root, GEO.cone, hide, 3.4, 28, -0.4, 1.4, 6, 1.4);
+    put(root, GEO.box, ember, 0, 24.2, 4.2, 3.4, 0.6, 0.4, false);
+    put(root, GEO.capsule, hide, -6.2, 13, 0.4, 2.2, 7, 2.2);
+    put(root, GEO.capsule, hide, 6.2, 13, 0.4, 2.2, 7, 2.2);
+    const dagger = put(root, GEO.cone, ember, 7.4, 10, 4, 1.1, 7, 1.1, false);
+    dagger.rotation.x = Math.PI / 2;
+    put(root, GEO.capsule, hide, -2.6, 6, 0.3, 2.3, 6, 2.3);
+    put(root, GEO.capsule, hide, 2.6, 6, 0.3, 2.3, 6, 2.3);
+    barY = 36;
   } else if (kind === "kilnSpitter") {
-    const hide = std({ color: "#d98a3a", roughness: 0.62 });
-    const ember = glow("#ffb15a", 1.7);
-    core = put(root, GEO.capsule, hide, 0, 16, 0, 8, 14, 8);
-    put(root, GEO.sphere, hide, 0, 28, 1, 6.5, 6, 6.5);
-    const snout = put(root, GEO.cyl, ember, 0, 26, 8, 2.2, 8, 2.2, false);
+    const hide = std({ color: "#d08038", roughness: 0.55 });
+    const ember = glow("#ffb15a", 1.9);
+    core = put(root, GEO.capsule, hide, 0, 16, 0, 6.4, 13, 6);
+    put(root, GEO.sphere, hide, 0, 27, 0.4, 5.2, 5, 5.2);
+    put(root, GEO.cone, hide, -3.2, 31, -0.6, 1.3, 5.4, 1.3);
+    put(root, GEO.cone, hide, 3.2, 31, -0.6, 1.3, 5.4, 1.3);
+    const snout = put(root, GEO.cyl, ember, 0, 26, 6.4, 1.8, 8, 1.8, false);
     snout.rotation.x = Math.PI / 2;
-    put(root, GEO.cone, hide, 0, 34, -1, 3, 8, 3);
+    put(root, GEO.cyl, hide, 0, 14, -3, 1.4, 16, 1.4);
+    put(root, GEO.octa, ember, 0, 23, -3, 2.2, 2.2, 2.2, false);
     barY = 40;
   } else if (kind === "shieldedRusher") {
-    const iron = std({ color: "#6d7380", roughness: 0.4, metalness: 0.7 });
-    core = put(root, GEO.box, iron, 0, 16, 0, 14, 18, 10);
-    put(root, GEO.sphere, iron, 0, 28, 0, 6, 6, 6);
-    const plate = put(root, GEO.box, std({ color: "#d0d6e2", metalness: 0.8, roughness: 0.28 }), 0, 16, 8, 16, 16, 2.2);
-    extras.push(plate);
-    put(root, GEO.capsule, iron, -8, 8, 0, 3.4, 8, 3.4);
-    put(root, GEO.capsule, iron, 8, 8, 0, 3.4, 8, 3.4);
-    barY = 38;
+    const iron = std({ color: "#8a93a0", roughness: 0.34, metalness: 0.76 });
+    const plate = std({ color: "#c5ccd6", metalness: 0.82, roughness: 0.26 });
+    core = put(root, GEO.box, iron, 0, 16, 0, 11, 16, 8);
+    put(root, GEO.cyl8, iron, 0, 27.4, 0, 4.6, 5.6, 4.6);
+    put(root, GEO.cone, iron, -3.2, 31.4, 0, 1.4, 5, 1.4);
+    put(root, GEO.cone, iron, 3.2, 31.4, 0, 1.4, 5, 1.4);
+    const shield = put(root, GEO.box, plate, 0, 16, 7.2, 13, 15, 1.6);
+    shield.rotation.x = -0.18;
+    extras.push(shield);
+    put(root, GEO.capsule, iron, -6.4, 8, 0, 2.8, 8, 2.8);
+    put(root, GEO.capsule, iron, 6.4, 8, 0, 2.8, 8, 2.8);
+    barY = 40;
   } else if (kind === "mortarSplitter") {
-    const hide = std({ color: "#6a2a88", roughness: 0.75 });
-    const mag = glow("#d08cff", 1.5);
-    core = put(root, GEO.sphere, hide, 0, 12, 0, 13, 10, 13);
-    const tube = put(root, GEO.cyl, mag, 0, 22, -2, 4, 12, 4, false);
-    tube.rotation.x = -0.7;
-    put(root, GEO.sphere, hide, 0, 20, 4, 6, 5, 6);
-    barY = 36;
+    const crystal = glow("#b48cff", 1.3, 0.86);
+    crystal.transparent = true;
+    const dark = std({ color: "#3a1858", roughness: 0.45, metalness: 0.3 });
+    core = put(root, GEO.octa, crystal, 0, 18, 0, 9, 12, 9, false);
+    put(root, GEO.icosa, dark, 0, 18, 0, 6, 6, 6);
+    const shardA = put(root, GEO.octa, crystal, -8, 16, 2, 3, 8, 3, false);
+    const shardB = put(root, GEO.octa, crystal, 8, 17, -1, 3, 9, 3, false);
+    extras.push(shardA, shardB);
+    const rune = put(root, GEO.torus, glow("#e0c0ff", 1.8), 0, 18, 0, 12, 12, 12, false);
+    extras.push(rune);
+    barY = 38;
   } else if (kind === "riftStalker") {
-    const hide = std({ color: "#3a2460", roughness: 0.6 });
-    const rift = glow("#c9a0ff", 2);
-    core = put(root, GEO.capsule, hide, 0, 18, 0, 5, 16, 5);
-    put(root, GEO.octa, rift, 0, 30, 0, 5, 7, 5, false);
-    const ring = put(root, GEO.torus, rift, 0, 18, 0, 12, 12, 12, false);
-    extras.push(ring);
+    const hide = std({ color: "#2a1848", roughness: 0.5, metalness: 0.28 });
+    const rift = glow("#c9a0ff", 2.1);
+    core = put(root, GEO.capsule, hide, 0, 18, 0, 4.2, 16, 3.6);
+    put(root, GEO.octa, rift, 0, 30, 0, 4.2, 6, 4.2, false);
+    const scytheL = put(root, GEO.crescent, rift, -7, 16, 2, 7, 7, 7, false);
+    scytheL.rotation.z = 0.8;
+    const scytheR = put(root, GEO.crescent, rift, 7, 16, 2, 7, 7, 7, false);
+    scytheR.rotation.z = -0.8;
+    extras.push(scytheL, scytheR);
+    put(root, GEO.capsule, hide, -3, 7, 0, 1.8, 7, 1.8);
+    put(root, GEO.capsule, hide, 3, 7, 0, 1.8, 7, 1.8);
     barY = 40;
   } else if (kind === "kilnHeart") {
-    const rock = std({ color: "#3a1810", roughness: 0.9 });
-    const magma = glow("#ff6a2a", 2.4);
-    core = put(root, GEO.sphereHi, magma, 0, 28, 0, 16, 16, 16, false);
-    put(root, GEO.icosa, rock, 0, 28, 0, 20, 18, 20);
+    const rock = std({ color: "#3a1810", roughness: 0.88 });
+    const magma = glow("#ff6a2a", 2.5);
+    core = put(root, GEO.sphereHi, magma, 0, 32, 0, 16, 16, 16, false);
+    put(root, GEO.cyl8, rock, 0, 10, 0, 18, 12, 18);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      put(root, GEO.icosa, rock, Math.cos(a) * 14, 24, Math.sin(a) * 14, 6, 7, 6);
+    }
     for (let i = 0; i < 3; i++) {
-      const ring = put(root, GEO.torus, glow("#ffb15a", 1.8), 0, 28, 0, 26 + i * 5, 26 + i * 5, 26 + i * 5, false);
-      ring.rotation.x = 0.6 + i * 0.4;
+      const ring = put(root, GEO.torus, glow("#ffb15a", 1.2), 0, 32, 0, 20 + i * 4, 20 + i * 4, 20 + i * 4, false);
+      ring.rotation.x = Math.PI / 2.15 + i * 0.18;
       extras.push(ring);
     }
-    barY = 58;
-  } else if (kind === "ossuaryHeart") {
-    const bone = std({ color: "#d9efe8", roughness: 0.45, metalness: 0.15 });
-    const glass = glow("#7ad7ff", 1.8, 0.78);
-    glass.transparent = true;
-    core = put(root, GEO.sphereHi, bone, 0, 30, 0, 14, 16, 13);
-    put(root, GEO.sphere, std({ color: "#102028" }), -5, 32, 10, 3, 3.4, 2);
-    put(root, GEO.sphere, std({ color: "#102028" }), 5, 32, 10, 3, 3.4, 2);
-    put(root, GEO.box, bone, 0, 22, 8, 8, 4, 4);
-    for (let i = 0; i < 6; i++) {
-      const shard = put(root, GEO.octa, glass, 0, 30, 0, 3, 10, 3, false);
-      extras.push(shard);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      put(root, GEO.cone, rock, Math.cos(a) * 16, 22, Math.sin(a) * 16, 3, 10, 3);
     }
-    const halo = put(root, GEO.torus, glass, 0, 42, 0, 18, 18, 18, false);
-    extras.push(halo);
-    barY = 58;
+    barY = 52;
+  } else if (kind === "ossuaryHeart") {
+    const bone = std({ color: "#d9efe8", roughness: 0.42, metalness: 0.16 });
+    const glass = glow("#7ad7ff", 1.9, 0.8);
+    glass.transparent = true;
+    core = put(root, GEO.sphereHi, bone, 0, 32, 0, 12, 14, 11);
+    put(root, GEO.box, bone, 0, 22, 2, 10, 8, 8);
+    put(root, GEO.sphere, std({ color: "#102028" }), -4.4, 34, 9, 2.6, 3, 1.8);
+    put(root, GEO.sphere, std({ color: "#102028" }), 4.4, 34, 9, 2.6, 3, 1.8);
+    put(root, GEO.box, bone, 0, 24, 8, 7, 3, 3);
+    for (let i = 0; i < 6; i++) extras.push(put(root, GEO.octa, glass, 0, 32, 0, 2.6, 9, 2.6, false));
+    extras.push(put(root, GEO.torus, glass, 0, 44, 0, 16, 16, 16, false));
+    barY = 60;
   } else {
-    const royal = std({ color: "#2a2038", roughness: 0.5, metalness: 0.4 });
-    const gold = std({ color: "#e8c27a", roughness: 0.3, metalness: 0.85 });
-    const voidG = glow("#b48cff", 1.6, 0.7);
-    core = put(root, GEO.capsule, royal, 0, 28, 0, 12, 22, 12);
-    put(root, GEO.sphere, royal, 0, 50, 0, 9, 9, 9);
-    put(root, GEO.box, gold, 0, 46, 7, 10, 2, 2);
-    const crownL = put(root, GEO.cone, gold, -6, 60, 0, 4, 12, 4);
-    const crownR = put(root, GEO.cone, gold, 6, 60, 0, 4, 12, 4);
+    const royal = std({ color: "#2a2038", roughness: 0.48, metalness: 0.42 });
+    const gold = std({ color: "#e8c27a", roughness: 0.28, metalness: 0.88 });
+    const voidG = glow("#b48cff", 1.7, 0.72);
+    core = put(root, GEO.capsule, royal, 0, 28, 0, 10, 22, 9);
+    put(root, GEO.box, gold, 0, 30, 6, 12, 10, 2);
+    put(root, GEO.sphere, royal, 0, 48, 0, 7.4, 7.4, 7.4);
+    put(root, GEO.box, gold, 0, 47.4, 6, 8, 1.4, 1);
+    const crownL = put(root, GEO.cone, gold, -5, 58, 0, 3.2, 12, 3.2);
+    const crownR = put(root, GEO.cone, gold, 5, 58, 0, 3.2, 12, 3.2);
     extras.push(crownL, crownR);
-    const aura = put(root, GEO.torus, voidG, 0, 24, 0, 22, 22, 22, false);
-    extras.push(aura);
-    put(root, GEO.box, gold, -12, 36, 0, 6, 8, 8);
-    put(root, GEO.box, gold, 12, 36, 0, 6, 8, 8);
-    barY = 74;
+    extras.push(put(root, GEO.torus, voidG, 0, 26, 0, 20, 20, 20, false));
+    put(root, GEO.box, gold, -11, 36, 0, 5, 8, 7);
+    put(root, GEO.box, gold, 11, 36, 0, 5, 8, 7);
+    put(root, GEO.capsule, royal, -6, 12, 0, 3.4, 10, 3.4);
+    put(root, GEO.capsule, royal, 6, 12, 0, 3.4, 10, 3.4);
+    barY = 76;
   }
 
   const mark = markRing();
   const telegraph = telegraphRing();
-  const hp = hpBar(root, barY);
-  root.add(mark, telegraph);
-  const shadow = put(root, GEO.circle, new THREE.MeshBasicMaterial({ color: "#000", transparent: true, opacity: 0.35 }), 0, 0.35, 0, 16, 9, 1, false);
+  const { sprite, canvas } = makeHpSprite();
+  sprite.position.y = barY;
+  root.add(mark, telegraph, sprite);
+  const shadow = put(root, GEO.circle, new THREE.MeshBasicMaterial({ color: "#000", transparent: true, opacity: 0.35 }), 0, 0.35, 0, 14, 8, 1, false);
   shadow.rotation.x = -Math.PI / 2;
   const boss = kind === "kilnHeart" || kind === "ossuaryHeart" || kind === "sovereign";
-  root.scale.setScalar(boss ? 1.85 : 2.15);
-  root.userData.baseScale = boss ? 1.85 : 2.15;
-  return { root, core, extras, mark, telegraph, hp };
+  const scale = boss ? 1.9 : 2.05;
+  root.scale.setScalar(scale);
+  root.userData.baseScale = scale;
+  paintHp(canvas, 1, false);
+  return { root, core, extras, mark, telegraph, hp: sprite, hpCanvas: canvas, lastHp: 1, lastFlash: false };
 }
 
 export function updateFoe(rig: FoeRig, e: Enemy, time: number, split: boolean): void {
   rig.root.position.set(e.x, 0, e.y);
   rig.root.rotation.y = facingYaw(e.facing);
-  rig.root.scale.setScalar((rig.root.userData.baseScale as number) ?? 2.15);
-  const bob = Math.sin(time * 3 + e.id) * 1.1;
-  rig.root.position.y = bob * 0.15;
+  rig.root.scale.setScalar((rig.root.userData.baseScale as number) ?? 2.05);
+  rig.root.position.y = Math.sin(time * 3 + e.id) * 0.2;
   rig.mark.visible = e.marked;
   rig.mark.rotation.z = time * 2;
   rig.mark.position.y = e.kind === "sovereign" || e.kind === "kilnHeart" || e.kind === "ossuaryHeart" ? 8 : 4;
   rig.telegraph.visible = e.telegraph > 0;
   const tScale = e.radius + 18 + (e.telegraph > 0 ? (1 - Math.min(1, e.telegraph)) * 10 : 0);
   rig.telegraph.scale.setScalar(tScale);
+
   const ratio = Math.max(0, e.hp / e.maxHp);
-  rig.hp.scale.x = 22 * ratio;
-  rig.hp.position.x = -11 * (1 - ratio);
+  const flash = e.stunned > 0;
+  if (Math.abs(ratio - rig.lastHp) > 0.01 || flash !== rig.lastFlash) {
+    paintHp(rig.hpCanvas, ratio, flash);
+    const mat = rig.hp.material as THREE.SpriteMaterial;
+    mat.map!.needsUpdate = true;
+    rig.lastHp = ratio;
+    rig.lastFlash = flash;
+  }
 
   if (e.kind === "kilnHeart") {
-    rig.core.scale.setScalar(16 + Math.sin(time * 4) * 0.8);
     rig.extras.forEach((r, i) => {
       r.rotation.z = time * (0.6 + i * 0.25);
       r.rotation.y = time * (0.4 + i * 0.2);
@@ -165,27 +223,21 @@ export function updateFoe(rig: FoeRig, e: Enemy, time: number, split: boolean): 
     rig.extras.forEach((s, i) => {
       if (i < 6) {
         const a = time * 0.8 + (i / 6) * Math.PI * 2;
-        s.position.set(Math.cos(a) * 20, 30 + Math.sin(time * 2 + i) * 3, Math.sin(a) * 20);
-      } else {
-        s.rotation.z = time * 0.7;
-      }
+        s.position.set(Math.cos(a) * 18, 32 + Math.sin(time * 2 + i) * 3, Math.sin(a) * 18);
+      } else s.rotation.z = time * 0.7;
     });
   } else if (e.kind === "sovereign") {
-    const open = split || e.phase >= 2 ? 10 : 4;
+    const open = split || e.phase >= 2 ? 11 : 4;
     if (rig.extras[0]) rig.extras[0].position.x = -open;
     if (rig.extras[1]) rig.extras[1].position.x = open;
     if (rig.extras[2]) rig.extras[2].rotation.z = time * 0.8;
-  } else if (e.kind === "riftStalker" && rig.extras[0]) {
-    rig.extras[0].rotation.z = time * 2.4;
+  } else if (e.kind === "mortarSplitter") {
+    rig.root.position.y = 4 + Math.sin(time * 2.6 + e.id) * 1.6;
+    if (rig.extras[2]) rig.extras[2].rotation.z = time * 1.4;
+  } else if (e.kind === "riftStalker") {
+    if (rig.extras[0]) rig.extras[0].rotation.y = time * 1.6;
+    if (rig.extras[1]) rig.extras[1].rotation.y = -time * 1.6;
   } else if (e.kind === "shieldedRusher" && rig.extras[0]) {
-    rig.extras[0].position.z = 8 + Math.sin(time * 6) * 0.3;
+    rig.extras[0].position.z = 7.2 + Math.sin(time * 6) * 0.25;
   }
-
-  const flash = e.stunned > 0;
-  rig.root.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh) return;
-    const mat = m.material as THREE.MeshStandardMaterial;
-    if (flash && mat.emissive) mat.emissiveIntensity = Math.max(mat.emissiveIntensity, 0.6);
-  });
 }

@@ -109,73 +109,89 @@ export function stoneTiles(opts: {
   const { c, g } = canvas(size);
   g.fillStyle = opts.grout;
   g.fillRect(0, 0, size, size);
-  const tile = 64;
+  const tile = 128;
   for (let y = 0; y < size; y += tile) {
     for (let x = 0; x < size; x += tile) {
-      const inset = 3;
+      const inset = 5;
+      const shade = ((x + y) / tile) % 2 === 0 ? 0 : 8;
       g.fillStyle = opts.base;
       g.fillRect(x + inset, y + inset, tile - inset * 2, tile - inset * 2);
-      g.fillStyle = opts.accent;
-      g.globalAlpha = 0.08 + ((x + y) % 128 === 0 ? 0.08 : 0);
-      g.fillRect(x + inset, y + inset, tile - inset * 2, 6);
+      g.fillStyle = `rgba(255,255,255,${0.04 + shade / 400})`;
+      g.fillRect(x + inset, y + inset, tile - inset * 2, 10);
+      g.strokeStyle = opts.accent;
+      g.globalAlpha = 0.18;
+      g.strokeRect(x + inset + 8, y + inset + 8, tile - inset * 2 - 16, tile - inset * 2 - 16);
       g.globalAlpha = 1;
     }
   }
   g.strokeStyle = opts.crack;
-  g.lineWidth = 1.4;
-  for (let i = 0; i < 28; i++) {
+  g.lineWidth = 1.1;
+  for (let i = 0; i < 10; i++) {
     g.beginPath();
-    let x = Math.random() * size;
-    let y = Math.random() * size;
+    let x = 20 + Math.random() * (size - 40);
+    let y = 20 + Math.random() * (size - 40);
     g.moveTo(x, y);
-    for (let s = 0; s < 6; s++) {
-      x += (Math.random() - 0.5) * 48;
-      y += (Math.random() - 0.5) * 48;
+    for (let s = 0; s < 4; s++) {
+      x += (Math.random() - 0.5) * 28;
+      y += (Math.random() - 0.5) * 28;
       g.lineTo(x, y);
     }
-    g.globalAlpha = 0.35;
+    g.globalAlpha = 0.22;
     g.stroke();
     g.globalAlpha = 1;
   }
   if (opts.vein) {
     g.strokeStyle = opts.vein;
-    g.lineWidth = 2;
-    for (let i = 0; i < 10; i++) {
-      g.beginPath();
-      g.moveTo(Math.random() * size, Math.random() * size);
-      g.bezierCurveTo(Math.random() * size, Math.random() * size, Math.random() * size, Math.random() * size, Math.random() * size, Math.random() * size);
-      g.globalAlpha = 0.45;
-      g.stroke();
-      g.globalAlpha = 1;
-    }
-  }
-  g.strokeStyle = opts.rune;
-  g.lineWidth = 2;
-  g.globalAlpha = 0.55;
-  for (let i = 0; i < 8; i++) {
-    const cx = 48 + (i % 4) * 120;
-    const cy = 64 + Math.floor(i / 4) * 220;
+    g.lineWidth = 2.2;
+    g.globalAlpha = 0.28;
     g.beginPath();
-    g.arc(cx, cy, 16, 0, Math.PI * 2);
+    g.moveTo(0, size * 0.5);
+    g.lineTo(size, size * 0.5);
+    g.moveTo(size * 0.5, 0);
+    g.lineTo(size * 0.5, size);
     g.stroke();
-    g.beginPath();
-    g.moveTo(cx - 10, cy);
-    g.lineTo(cx + 10, cy);
-    g.moveTo(cx, cy - 10);
-    g.lineTo(cx, cy + 10);
-    g.stroke();
+    g.globalAlpha = 1;
   }
-  g.globalAlpha = 1;
   if (opts.gold) {
     g.strokeStyle = opts.gold;
     g.lineWidth = 3;
-    g.strokeRect(18, 18, size - 36, size - 36);
-    g.globalAlpha = 0.35;
-    g.strokeRect(28, 28, size - 56, size - 56);
+    g.globalAlpha = 0.4;
+    g.strokeRect(10, 10, size - 20, size - 20);
     g.globalAlpha = 1;
   }
-  noise(g, size, 0.12, opts.base);
-  return mapsFrom(c, 14, 8);
+  noise(g, size, 0.08, opts.base);
+  return mapsFrom(c, 6, 3.4);
+}
+
+export function medallionTexture(accent: string, gold: string): THREE.CanvasTexture {
+  const size = 512;
+  const { c, g } = canvas(size);
+  g.clearRect(0, 0, size, size);
+  g.strokeStyle = gold;
+  g.lineWidth = 10;
+  g.beginPath();
+  g.arc(256, 256, 210, 0, Math.PI * 2);
+  g.stroke();
+  g.lineWidth = 4;
+  g.beginPath();
+  g.arc(256, 256, 168, 0, Math.PI * 2);
+  g.stroke();
+  g.strokeStyle = accent;
+  g.lineWidth = 6;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    g.beginPath();
+    g.moveTo(256 + Math.cos(a) * 70, 256 + Math.sin(a) * 70);
+    g.lineTo(256 + Math.cos(a) * 150, 256 + Math.sin(a) * 150);
+    g.stroke();
+  }
+  g.beginPath();
+  g.arc(256, 256, 48, 0, Math.PI * 2);
+  g.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
 }
 
 export function wallStone(base: string, accent: string, crack: string): SurfaceMaps {

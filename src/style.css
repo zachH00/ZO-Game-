@@ -58,7 +58,7 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: 7vh;
+  padding-top: 4vh;
   background:
     radial-gradient(ellipse at 50% 18%, rgba(255, 122, 60, 0.12), transparent 40%),
     radial-gradient(ellipse at 50% 100%, rgba(80, 20, 90, 0.22), transparent 52%),
@@ -68,14 +68,15 @@ body {
 .panel {
   width: min(920px, 92vw);
   padding: 28px 32px 26px;
-  border: 1px solid rgba(232, 194, 122, 0.42);
+  border: 2px solid #c9a15a;
   background:
-    linear-gradient(180deg, rgba(28, 16, 32, 0.88), rgba(8, 6, 12, 0.9)),
-    radial-gradient(ellipse at 50% 0%, rgba(255, 122, 60, 0.12), transparent 55%);
+    linear-gradient(180deg, rgba(22, 12, 26, 0.94), rgba(8, 6, 12, 0.96)),
+    radial-gradient(ellipse at 50% 0%, rgba(255, 122, 60, 0.14), transparent 55%);
   box-shadow:
     0 24px 90px rgba(0, 0, 0, 0.62),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.04),
-    0 0 40px rgba(255, 122, 60, 0.08);
+    inset 0 0 0 1px rgba(255, 220, 160, 0.12),
+    inset 0 0 0 6px rgba(20, 10, 16, 0.9),
+    0 0 40px rgba(255, 122, 60, 0.1);
 }
 
 .kicker {
@@ -196,11 +197,39 @@ button.ghost:hover,
 }
 
 .portrait {
-  min-width: 250px;
+  min-width: 270px;
   padding: 10px 12px;
-  background: linear-gradient(180deg, rgba(16, 10, 22, 0.82), rgba(8, 6, 12, 0.78));
-  border: 1px solid rgba(232, 194, 122, 0.28);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35), inset 0 0 18px rgba(255, 255, 255, 0.03);
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  background: linear-gradient(180deg, rgba(18, 10, 22, 0.9), rgba(8, 6, 12, 0.88));
+  border: 2px solid #c9a15a;
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.4),
+    inset 0 0 0 1px rgba(255, 220, 160, 0.1),
+    inset 0 0 0 5px rgba(12, 8, 14, 0.85);
+}
+
+.badge {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(232, 194, 122, 0.55);
+  background: radial-gradient(circle at 40% 30%, rgba(255, 255, 255, 0.12), rgba(0, 0, 0, 0.35));
+  font-family: Palatino, Georgia, serif;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.portrait.vex .badge {
+  color: var(--spark);
+  border-color: rgba(108, 240, 255, 0.55);
+}
+
+.portrait.bram .badge {
+  color: var(--ward);
+  border-color: rgba(240, 179, 90, 0.6);
 }
 
 .portrait.vex {
@@ -236,10 +265,13 @@ button.ghost:hover,
 .mid-hud {
   text-align: center;
   padding: 8px 16px;
-  background: linear-gradient(180deg, rgba(18, 10, 22, 0.84), rgba(8, 6, 12, 0.8));
-  border: 1px solid rgba(232, 194, 122, 0.32);
+  background: linear-gradient(180deg, rgba(18, 10, 22, 0.9), rgba(8, 6, 12, 0.88));
+  border: 2px solid #c9a15a;
   min-width: 280px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.4),
+    inset 0 0 0 1px rgba(255, 220, 160, 0.1),
+    inset 0 0 0 5px rgba(12, 8, 14, 0.85);
 }
 
 .flask {
@@ -251,13 +283,58 @@ button.ghost:hover,
   position: absolute;
   left: 18px;
   bottom: 16px;
-  padding: 10px 12px;
-  background: var(--panel);
-  border: 1px solid rgba(232, 194, 122, 0.2);
+  padding: 8px 12px;
+  background: rgba(10, 6, 14, 0.78);
+  border: 1px solid rgba(232, 194, 122, 0.28);
   color: var(--muted);
   font-size: 12px;
   line-height: 1.45;
-  max-width: 520px;
+  max-width: 420px;
+}
+
+.ability-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+}
+
+.slot {
+  position: relative;
+  min-width: 86px;
+  padding: 8px 10px 10px;
+  background: linear-gradient(180deg, rgba(20, 12, 24, 0.92), rgba(8, 6, 12, 0.9));
+  border: 2px solid #8a7040;
+  overflow: hidden;
+  text-align: center;
+}
+
+.slot.ready {
+  border-color: #e8c27a;
+  box-shadow: 0 0 16px rgba(232, 194, 122, 0.18);
+}
+
+.slot b {
+  display: block;
+  font-family: Palatino, Georgia, serif;
+  font-size: 13px;
+  color: var(--gold);
+}
+
+.slot span {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.slot i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #ff7a3c, #e8c27a);
 }
 
 .banner {
