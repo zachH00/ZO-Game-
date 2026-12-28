@@ -29,6 +29,9 @@ export interface Enemy {
   markTimer: number;
   chilled: number;
   brittle: number;
+  burn: number;
+  frost: number;
+  vulnerable: number;
   stunned: number;
   attackCd: number;
   telegraph: number;

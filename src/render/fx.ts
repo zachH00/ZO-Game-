@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GEO, glow, put } from "./kit";
 import { fractureTexture } from "./textures";
+import { floaterCanvasHeight, floaterCanvasWidth } from "./floater";
 import type { CombatWorld } from "../sim/world";
 import { BLEED_RING_RADIUS } from "../sim/revive";
 
@@ -23,6 +24,7 @@ export class CombatFx {
   private projMatChakram = glow("#ff9a4a", 2.3);
   private zones: THREE.Mesh[] = [];
   private particlePool: THREE.Mesh[] = [];
+  private orbitMotes: THREE.Mesh[] = [];
 
   constructor() {
     this.beam = new THREE.Mesh(GEO.cyl, glow("#d7b8ff", 2.6, 0.85));
@@ -72,6 +74,12 @@ export class CombatFx {
       ring.visible = false;
       this.bleed.push(ring);
       this.root.add(ring);
+    }
+    for (let i = 0; i < 8; i++) {
+      const mote = new THREE.Mesh(GEO.sphere, glow(i < 4 ? "#ffb15a" : "#9ad8ff", 2.1, 0.9));
+      mote.visible = false;
+      this.orbitMotes.push(mote);
+      this.root.add(mote);
     }
   }
 
@@ -176,6 +184,19 @@ export class CombatFx {
       fracMat.opacity *= 0.88;
     }
 
+    const orbitOn = world.boons.has("mod-orbit");
+    (["vex", "bram"] as const).forEach((id, hero) => {
+      const p = world.players[id];
+      for (let i = 0; i < 4; i++) {
+        const mote = this.orbitMotes[hero * 4 + i]!;
+        mote.visible = orbitOn && p.state === "alive";
+        if (!mote.visible) continue;
+        const a = time * 3.2 + i * (Math.PI / 2) + hero;
+        mote.position.set(p.x + Math.cos(a) * 34, 14 + Math.sin(time * 6 + i) * 2, p.y + Math.sin(a) * 34);
+        mote.scale.setScalar(3.4);
+      }
+    });
+
     this.syncList(this.zones, world.zones.length, () => {
       const m = new THREE.Mesh(GEO.ring, new THREE.MeshBasicMaterial({ color: "#9ad8ff", transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }));
       m.rotation.x = -Math.PI / 2;
@@ -188,7 +209,9 @@ export class CombatFx {
       m.position.set(z.x, 0.7, z.y);
       m.scale.setScalar(z.r);
       const mat = m.material as THREE.MeshBasicMaterial;
-      mat.color.set(z.kind === "vortex" ? "#ffb15a" : z.kind === "fissure" ? "#9ad8ff" : "#d7f4ff");
+      mat.color.set(
+        z.kind === "vortex" || z.kind === "trail" ? "#ffb15a" : z.kind === "fissure" || z.kind === "pillar" ? "#9ad8ff" : z.kind === "orbit" ? "#ffe7a3" : "#d7f4ff",
+      );
       mat.opacity = Math.min(0.8, z.life);
     });
     for (let i = world.zones.length; i < this.zones.length; i++) this.zones[i]!.visible = false;
@@ -230,29 +253,38 @@ export class CombatFx {
     world.floaters.forEach((f, i) => {
       const sprite = this.floaters[i]!;
       sprite.visible = true;
-      const pop = 1.15 + (1 - f.life / 0.7) * 0.28;
-      sprite.position.set(f.x, 36 + (1 - f.life / 0.7) * 16, f.y);
+      const fade = Math.max(0, Math.min(1, f.life / 0.7));
+      const pop = 1.15 + (1 - fade) * 0.28;
+      sprite.position.set(f.x, 36 + (1 - fade) * 16, f.y);
       sprite.scale.set(56 * pop, 24 * pop, 1);
       let canvas = sprite.userData.canvas as HTMLCanvasElement | undefined;
       if (!canvas) {
         canvas = document.createElement("canvas");
-        canvas.width = 192;
-        canvas.height = 64;
         sprite.userData.canvas = canvas;
         sprite.material.map = new THREE.CanvasTexture(canvas);
       }
       const g = canvas.getContext("2d")!;
-      g.clearRect(0, 0, 192, 64);
-      const crit = f.text === "SHATTER" || f.text === "TETHER" || f.text === "PARRY";
-      const mark = f.text === "MARK" || f.color === "#6cf0ff";
+      const crit = f.text === "SHATTER" || f.text === "TETHER" || f.text === "PARRY" || f.text.includes("EVOLVED") || f.text.includes("BULWARK") || f.text.includes("DETONATE");
+      g.font = crit ? "800 36px Palatino, Georgia, serif" : "800 32px Trebuchet MS, sans-serif";
+      const measured = g.measureText(f.text).width;
+      const width = floaterCanvasWidth(f.text, measured);
+      const height = floaterCanvasHeight();
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      g.clearRect(0, 0, width, height);
       g.font = crit ? "800 36px Palatino, Georgia, serif" : "800 32px Trebuchet MS, sans-serif";
       g.textAlign = "center";
-      g.lineWidth = 7;
-      g.strokeStyle = "rgba(8,4,10,0.92)";
-      g.globalAlpha = Math.max(0, f.life / 0.7);
-      g.strokeText(f.text, 96, 42);
-      g.fillStyle = crit ? "#ffe7a3" : mark ? "#9af7ff" : f.color;
-      g.fillText(f.text, 96, 42);
+      g.lineWidth = 8;
+      g.strokeStyle = "rgba(8,4,10,0.94)";
+      g.shadowColor = "rgba(0,0,0,0.85)";
+      g.shadowBlur = 8;
+      g.globalAlpha = Math.max(0, Math.min(1, f.life / 0.7));
+      g.strokeText(f.text, width / 2, 46);
+      g.fillStyle = crit ? "#ffe7a3" : markTone(f) ? "#9af7ff" : f.color;
+      g.fillText(f.text, width / 2, 46);
+      sprite.scale.set((width / 192) * 56 * pop, 26 * pop, 1);
       sprite.material.map!.needsUpdate = true;
     });
     for (let i = world.floaters.length; i < this.floaters.length; i++) this.floaters[i]!.visible = false;
@@ -261,4 +293,8 @@ export class CombatFx {
   private syncList(list: THREE.Mesh[], count: number, make: () => THREE.Mesh): void {
     while (list.length < count) list.push(make());
   }
+}
+
+function markTone(f: { text: string; color: string }): boolean {
+  return f.text === "MARK" || f.color === "#6cf0ff";
 }

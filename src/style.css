@@ -181,6 +181,12 @@ button.ghost:hover,
   border-color: #ff7a3c;
   box-shadow: 0 0 24px rgba(255, 122, 60, 0.22), inset 0 0 0 6px rgba(12, 8, 14, 0.7);
 }
+.card.hammer { border-color: #e0a24a; }
+.card.evolution { border-color: #ffe7a3; box-shadow: 0 0 26px rgba(255, 220, 140, 0.28), inset 0 0 0 6px rgba(12, 8, 14, 0.7); }
+.card.duo { border-color: #ff8a6a; }
+.card.modifier { border-color: #6cf0ff; }
+.card.status { border-color: #c98bff; }
+.card.relic { border-color: #f0b35a; }
 
 .card .boon-icon {
   display: block;

@@ -47,24 +47,40 @@ function telegraphCone(): THREE.Mesh {
 
 function makeHpSprite(): { sprite: THREE.Sprite; canvas: HTMLCanvasElement } {
   const canvas = document.createElement("canvas");
-  canvas.width = 128;
-  canvas.height = 20;
+  canvas.width = 192;
+  canvas.height = 44;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthTest: false }));
-  sprite.scale.set(28, 4.4, 1);
+  sprite.scale.set(42, 10.2, 1);
   sprite.center.set(0.5, 0.5);
   return { sprite, canvas };
 }
 
-function paintHp(canvas: HTMLCanvasElement, ratio: number, flash: boolean): void {
+function paintHp(canvas: HTMLCanvasElement, ratio: number, flash: boolean, enemy?: { burn: number; frost: number; marked: boolean; vulnerable: number }): void {
   const g = canvas.getContext("2d")!;
-  g.clearRect(0, 0, 128, 20);
+  g.clearRect(0, 0, 192, 44);
   g.fillStyle = "rgba(10,6,12,0.86)";
-  g.fillRect(0, 4, 128, 12);
+  g.fillRect(10, 2, 172, 13);
   g.strokeStyle = flash ? "#fff4d0" : "rgba(232,194,122,0.7)";
   g.lineWidth = 2;
-  g.strokeRect(1, 5, 126, 10);
+  g.strokeRect(11, 3, 170, 11);
   g.fillStyle = flash ? "#ffe7a3" : "#ff6b4a";
-  g.fillRect(3, 7, Math.max(0, 122 * ratio), 6);
+  g.fillRect(13, 5, Math.max(0, 166 * ratio), 7);
+  if (!enemy) return;
+  g.font = "700 13px Trebuchet MS, sans-serif";
+  g.textAlign = "left";
+  let x = 10;
+  const badge = (label: string, color: string) => {
+    g.fillStyle = "rgba(8,4,10,0.82)";
+    const w = g.measureText(label).width + 8;
+    g.fillRect(x - 2, 20, w, 18);
+    g.fillStyle = color;
+    g.fillText(label, x + 2, 34);
+    x += w + 4;
+  };
+  if (enemy.burn > 0) badge(`▲x${enemy.burn}`, "#ff9a4a");
+  if (enemy.frost > 0) badge(`❄x${enemy.frost}`, "#9ad8ff");
+  if (enemy.marked) badge("MARK", "#c9a0ff");
+  if (enemy.vulnerable > 0) badge("VULN", "#ff6b8a");
 }
 
 function eyes(root: THREE.Object3D, color: string, y: number, z: number, spread = 1.6): void {
@@ -281,8 +297,10 @@ export function updateFoe(rig: FoeRig, e: Enemy, time: number, split: boolean): 
   rig.telegraphCone.rotation.z = -e.facing;
 
   const flash = e.stunned > 0 || rig.hitFlash > 0;
-  if (Math.abs(ratio - rig.lastHp) > 0.01 || flash !== rig.lastFlash) {
-    paintHp(rig.hpCanvas, ratio, flash);
+  const statusKey = `${e.burn}|${e.frost}|${e.marked}|${e.vulnerable}`;
+  if (Math.abs(ratio - rig.lastHp) > 0.01 || flash !== rig.lastFlash || rig.root.userData.statusKey !== statusKey) {
+    paintHp(rig.hpCanvas, ratio, flash, e);
+    rig.root.userData.statusKey = statusKey;
     const mat = rig.hp.material as THREE.SpriteMaterial;
     mat.map!.needsUpdate = true;
     rig.lastFlash = flash;

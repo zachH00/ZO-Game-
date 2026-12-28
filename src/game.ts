@@ -1,5 +1,5 @@
 import { Sfx } from "./audio/sfx";
-import { draftChoices, FLOOR_NAMES, keeperLine, type Boon } from "./content";
+import { boonKind, draftChoices, FLOOR_NAMES, keeperLine, type Boon } from "./content";
 import { Input, emptyIntent, type Intent } from "./input/input";
 import { Renderer } from "./render/renderer";
 import { thinkPartner } from "./sim/ai";
@@ -15,15 +15,22 @@ const VEX_EMBLEM = `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4 L
 const BRAM_EMBLEM = `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 5 L40 14 L37 32 L24 43 L11 32 L8 14 Z" fill="#3a2a18" stroke="#f0b35a" stroke-width="2"/><path d="M24 12 L33 18 L31 30 L24 36 L17 30 L15 18 Z" fill="none" stroke="#ffe7a3" stroke-width="1.6"/><circle cx="24" cy="24" r="3.2" fill="#f0b35a"/></svg>`;
 
 function boonIcon(id: string): string {
+  const kind = boonKind(id);
+  if (kind === "hammer") return `<svg viewBox="0 0 48 48"><path d="M10 30 H38 V38 H10 Z" fill="#5a3a18" stroke="#f0b35a" stroke-width="2"/><path d="M18 28 L30 8 L38 14 L26 32 Z" fill="#c9842a" stroke="#ffe7a3" stroke-width="1.6"/></svg>`;
+  if (kind === "evolution") return `<svg viewBox="0 0 48 48"><path d="M24 4 L28 18 L42 18 L31 27 L35 42 L24 33 L13 42 L17 27 L6 18 L20 18 Z" fill="#3a2a10" stroke="#ffe7a3" stroke-width="2"/></svg>`;
+  if (kind === "duo") return `<svg viewBox="0 0 48 48"><circle cx="18" cy="24" r="10" fill="none" stroke="#ff8a6a" stroke-width="3"/><circle cx="30" cy="24" r="10" fill="none" stroke="#f0b35a" stroke-width="3"/></svg>`;
+  if (kind === "modifier") return `<svg viewBox="0 0 48 48"><path d="M24 6 L40 24 L24 42 L8 24 Z" fill="none" stroke="#6cf0ff" stroke-width="2.4"/><circle cx="24" cy="24" r="4" fill="#9af7ff"/><circle cx="24" cy="8" r="2.4" fill="#6cf0ff"/></svg>`;
+  if (kind === "status") return `<svg viewBox="0 0 48 48"><path d="M24 6 C30 16 36 18 36 28 A12 12 0 1 1 12 28 C12 18 18 16 24 6 Z" fill="none" stroke="#ff6b8a" stroke-width="2.4"/><path d="M24 16 V32 M16 24 H32" stroke="#d7b8ff" stroke-width="2"/></svg>`;
+  if (kind === "relic") return `<svg viewBox="0 0 48 48"><path d="M14 12 H34 L30 28 H18 Z" fill="#3a2a10" stroke="#e8c27a" stroke-width="2"/><path d="M18 28 H30 L28 36 H20 Z" fill="#e8c27a"/><circle cx="24" cy="18" r="3" fill="#ffe7a3"/></svg>`;
   if (id.startsWith("vex")) return `<svg viewBox="0 0 48 48"><path d="M8 30 C16 14 22 34 28 18 C32 28 36 16 42 28" fill="none" stroke="#6cf0ff" stroke-width="3"/></svg>`;
   if (id.startsWith("bram")) return `<svg viewBox="0 0 48 48"><path d="M24 6 L40 16 L36 34 L24 42 L12 34 L8 16 Z" fill="none" stroke="#f0b35a" stroke-width="3"/></svg>`;
-  if (id.startsWith("risk")) return `<svg viewBox="0 0 48 48"><path d="M24 6 L42 40 H6 Z" fill="none" stroke="#ff7a3c" stroke-width="3"/><circle cx="24" cy="28" r="3" fill="#ff7a3c"/></svg>`;
   return `<svg viewBox="0 0 48 48"><path d="M24 8 C30 18 38 20 38 30 A14 14 0 1 1 10 30 C10 20 18 18 24 8 Z" fill="none" stroke="#e8c27a" stroke-width="3"/></svg>`;
 }
 
 function boonRarity(id: string): string {
-  if (id.startsWith("risk") || id.startsWith("duo")) return "relic";
-  if (id.startsWith("weapon")) return "rare";
+  const kind = boonKind(id);
+  if (kind === "relic" || kind === "duo" || kind === "evolution") return "relic";
+  if (kind === "hammer" || kind === "modifier" || kind === "status" || id.startsWith("weapon")) return "rare";
   if (id.includes("heart") || id.includes("burst") || id.includes("parry") || id.includes("beam")) return "rare";
   return "common";
 }
@@ -143,6 +150,84 @@ export class Game {
     this.world.step(0.016, {
       vex: { ...emptyIntent(), attack: true, ax: 1, ay: 0 },
       bram: { ...emptyIntent(), shield: true, ax: 1, ay: 0 },
+    });
+  }
+
+  debugPass5Draft(): void {
+    this.mode = "solo";
+    this.loadout = { vex: "glaive", bram: "greathammer" };
+    this.floor = 1;
+    this.room = 1;
+    this.startRoom();
+    this.world.applyBoon("hammer-glaive");
+    this.draftOwner = "vex";
+    this.draftPicks = [
+      { id: "hammer-glaive", owner: "vex", name: "Blazing Orbit", desc: "Hammer: Glaive swings leave a spinning solar ring.", tag: "hammer", weapon: "glaive" },
+      { id: "evo-glaive", owner: "vex", name: "Solar Tempest", desc: "Evolution: the Glaive's solar ring widens and sears harder.", tag: "evolution", weapon: "glaive", requires: "hammer-glaive" },
+      { id: "mod-split", owner: "shared", name: "Split", desc: "Modifier: attacks throw extra angled arcs.", tag: "modifier" },
+    ];
+    this.scene = "draft";
+    this.renderMenus();
+  }
+
+  debugEvolvedCombat(): void {
+    this.world = new CombatWorld();
+    this.mode = "coop";
+    this.loadout = { vex: "glaive", bram: "aegis" };
+    this.floor = 1;
+    this.room = 1;
+    this.startRoom();
+    this.world.applyBoon("hammer-glaive");
+    this.world.applyBoon("evo-glaive");
+    this.world.applyBoon("mod-split");
+    this.world.applyBoon("mod-homing");
+    this.world.applyBoon("mod-bounce");
+    this.world.applyBoon("mod-orbit");
+    this.world.enemies = [];
+    const foe = this.world.spawn("ashWretch", 640, 360, 400);
+    this.world.addStatus(foe, "burn", 4);
+    this.world.addStatus(foe, "frost", 3);
+    foe.vulnerable = 1;
+    foe.stunned = 4;
+    this.world.players.vex.x = 560;
+    this.world.players.vex.y = 360;
+    this.world.players.bram.x = 600;
+    this.world.players.bram.y = 360;
+    this.world.players.vex.facing = 0;
+    this.world.players.bram.shieldUp = true;
+    this.world.step(0.016, {
+      vex: { ...emptyIntent(), attack: true, ax: 1, ay: 0 },
+      bram: { ...emptyIntent(), shield: true, ax: 1, ay: 0 },
+    });
+  }
+
+  debugDetonate(): void {
+    this.world = new CombatWorld();
+    this.mode = "coop";
+    this.loadout = { vex: "twinblades", bram: "greathammer" };
+    this.floor = 1;
+    this.room = 1;
+    this.startRoom();
+    this.world.applyBoon("status-catalyst");
+    this.world.applyBoon("status-detonate");
+    this.world.enemies = [];
+    const foe = this.world.spawn("ashWretch", 560, 360, 500);
+    const stacked = this.world.spawn("ashWretch", 820, 300, 500);
+    this.world.addStatus(foe, "burn", 4);
+    this.world.addStatus(foe, "frost", 3);
+    this.world.addStatus(stacked, "burn", 5);
+    this.world.addStatus(stacked, "frost", 3);
+    stacked.vulnerable = 1;
+    foe.stunned = 4;
+    stacked.stunned = 4;
+    this.world.players.vex.x = 500;
+    this.world.players.vex.y = 360;
+    this.world.players.vex.facing = 0;
+    this.world.players.bram.x = 700;
+    this.world.players.bram.y = 430;
+    this.world.step(0.016, {
+      vex: { ...emptyIntent(), ability: true, ax: 1, ay: 0 },
+      bram: emptyIntent(),
     });
   }
 
@@ -348,7 +433,7 @@ export class Game {
 
   private openDraft(owner: CharId): void {
     this.draftOwner = owner;
-    this.draftPicks = draftChoices(owner, this.taken, this.world.weapons);
+    this.draftPicks = draftChoices(owner, this.taken, this.world.weapons, this.world.boons);
     this.scene = "draft";
     this.renderMenus();
   }
@@ -412,7 +497,7 @@ export class Game {
         <div class="portrait vex">
           <div class="badge">${VEX_EMBLEM}</div>
           <div>
-            <div class="name">Vex · ${WEAPONS[this.world.weapons.vex].name} ${v.state !== "alive" ? "· BLEEDING" : ""}</div>
+            <div class="name">Vex · ${this.world.evolvedName("vex") ?? WEAPONS[this.world.weapons.vex].name}${this.world.evolvedName("vex") ? " ★" : ""} ${v.state !== "alive" ? "· BLEEDING" : ""}</div>
             <div class="bar"><i style="width:${(v.hp / v.maxHp) * 100}%"></i></div>
             <div class="hpnum">${Math.max(0, Math.ceil(v.hp))}/${v.maxHp}</div>
           </div>
@@ -425,7 +510,7 @@ export class Game {
         <div class="portrait bram">
           <div class="badge">${BRAM_EMBLEM}</div>
           <div>
-            <div class="name">Bram · ${WEAPONS[this.world.weapons.bram].name} ${b.state !== "alive" ? "· BLEEDING" : ""}</div>
+            <div class="name">Bram · ${this.world.evolvedName("bram") ?? WEAPONS[this.world.weapons.bram].name}${this.world.evolvedName("bram") ? " ★" : ""} ${b.state !== "alive" ? "· BLEEDING" : ""}</div>
             <div class="bar"><i style="width:${(b.hp / b.maxHp) * 100}%"></i></div>
             <div class="hpnum">${Math.max(0, Math.ceil(b.hp))}/${b.maxHp}</div>
           </div>
@@ -543,7 +628,7 @@ export class Game {
             ${this.draftPicks
               .map((b) => {
                 const rarity = boonRarity(b.id);
-                return `<button class="card ${rarity}" data-boon="${b.id}"><i class="boon-icon">${boonIcon(b.id)}</i><em>${rarity}</em><strong>${b.name}</strong><span>${b.desc}</span></button>`;
+                return `<button class="card ${rarity} ${boonKind(b.id)}" data-boon="${b.id}"><i class="boon-icon">${boonIcon(b.id)}</i><em>${boonKind(b.id) === "common" ? rarity : boonKind(b.id)}</em><strong>${b.name}</strong><span>${b.desc}</span></button>`;
               })
               .join("")}
           </div>

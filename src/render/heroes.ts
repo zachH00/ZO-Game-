@@ -356,8 +356,22 @@ export function applyWeapon(rig: HeroRig, weapon: WeaponId): void {
   }
 }
 
-export function updateHero(rig: HeroRig, p: Player, time: number, dt: number, weapon?: WeaponId): void {
+export function updateHero(rig: HeroRig, p: Player, time: number, dt: number, weapon?: WeaponId, evolved = false): void {
   if (weapon) applyWeapon(rig, weapon);
+  rig.root.userData.evolved = evolved;
+  const aura = rig.root.getObjectByName("evo-aura");
+  if (evolved && !aura) {
+    const ring = new THREE.Mesh(GEO.torus, glow(p.id === "vex" ? "#ffb15a" : "#9ad8ff", 2.2, 0.8));
+    ring.name = "evo-aura";
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 8;
+    ring.scale.setScalar(16);
+    rig.root.add(ring);
+  }
+  if (aura) {
+    aura.visible = evolved;
+    aura.rotation.z = time * 2.4;
+  }
   rig.root.position.set(p.x, 0, p.y);
   rig.root.rotation.y = facingYaw(p.facing);
   const speed = Math.hypot(p.vx, p.vy);

@@ -17,10 +17,14 @@ export interface Projectile {
   life: number;
   from: "enemy" | "vex" | "parry";
   hostile: boolean;
-  kind?: "bolt" | "chakram";
+  kind?: "bolt" | "chakram" | "spectral";
   returning?: boolean;
   pierce?: boolean;
   hitIds?: number[];
+  homing?: boolean;
+  bounce?: boolean;
+  split?: boolean;
+  splitDone?: boolean;
 }
 
 export interface WeaponZone {
@@ -28,7 +32,7 @@ export interface WeaponZone {
   y: number;
   r: number;
   life: number;
-  kind: "fissure" | "chill" | "vortex" | "dome";
+  kind: "fissure" | "chill" | "vortex" | "dome" | "orbit" | "pillar" | "trail";
 }
 
 export interface Pillar {
@@ -107,6 +111,7 @@ export class CombatWorld {
   time = 0;
   sovereignSplit = false;
   weapons: Record<CharId, WeaponId> = { vex: "twinblades", bram: "aegis" };
+  evolved: Record<CharId, string | null> = { vex: null, bram: null };
   zones: WeaponZone[] = [];
   private vexDashWeapon: WeaponId | null = null;
   private comboLock = 0;
@@ -216,8 +221,39 @@ export class CombatWorld {
     return true;
   }
 
+  evolutionReady(owner: CharId): boolean {
+    const weapon = this.weapons[owner];
+    return this.boons.has(`hammer-${weapon}`) && !this.evolved[owner];
+  }
+
+  evolvedName(owner: CharId): string | null {
+    return this.evolved[owner];
+  }
+
+  addStatus(enemy: Enemy, kind: "burn" | "frost" | "vulnerable", stacks: number): void {
+    enemy[kind] += stacks;
+    if (kind === "frost") {
+      enemy.chilled = Math.max(enemy.chilled, 1.2 + enemy.frost * 0.15);
+      if (enemy.frost >= 3) enemy.brittle = Math.max(enemy.brittle, 1.4);
+    }
+  }
+
   applyBoon(id: string): void {
     this.boons.add(id);
+    if (id.startsWith("evo-")) {
+      const owner: CharId = id === "evo-aegis" || id === "evo-greathammer" || id === "evo-halberd" ? "bram" : "vex";
+      const names: Record<string, string> = {
+        "evo-twinblades": "Hellfire Cyclone",
+        "evo-glaive": "Solar Tempest",
+        "evo-chakrams": "Astral Orbitals",
+        "evo-aegis": "Bastion Sovereign",
+        "evo-greathammer": "Glacier Cataclysm",
+        "evo-halberd": "Runic Singularity",
+      };
+      this.evolved[owner] = names[id] ?? id;
+      const p = this.players[owner];
+      this.float(p.x, p.y - 28, "EVOLVED", "#ffe7a3");
+    }
     if (id === "vex-heart") {
       this.players.vex.maxHp += 18;
       this.players.vex.hp += 18;
@@ -257,7 +293,12 @@ export class CombatWorld {
     for (const e of this.enemies) {
       if (e.chilled > 0) e.chilled = Math.max(0, e.chilled - dt);
       if (e.brittle > 0) e.brittle = Math.max(0, e.brittle - dt);
+      if (e.burn > 0) {
+        e.hp -= e.burn * 2.2 * dt;
+        if (e.hp < 0) e.hp = 0;
+      }
     }
+    this.tickModifiers(dt);
     if (this.comboLock > 0) this.comboLock -= dt;
     for (const e of this.enemies) {
       if (e.stunned > 0) e.stunned -= dt;
@@ -348,6 +389,7 @@ export class CombatWorld {
       this.events.push({ type: "dash" });
       this.burst(p.x, p.y, id === "vex" ? "#6cf0ff" : "#f0b35a", 8);
       if (id === "vex") this.beginVexDash();
+      if (this.boons.has("mod-trail")) this.zones.push({ x: p.x, y: p.y, r: 26, life: 0.9, kind: "trail" });
     }
 
     if (intent.attack && p.attackCd <= 0) this.basicAttack(id);
@@ -374,6 +416,7 @@ export class CombatWorld {
       for (const spread of [-0.16, 0.16]) this.spawnChakram(p, p.facing + spread, 340, weapon.damage * this.hitMul());
       this.burst(p.x + Math.cos(p.facing) * 24, p.y + Math.sin(p.facing) * 24, "#ff9a4a", 8);
       this.events.push({ type: "hit" });
+      this.afterAttack(id, weapon.id);
       this.tryBulwark();
       return;
     }
@@ -386,6 +429,7 @@ export class CombatWorld {
       this.damageEnemy(e, dmg, p);
       if (id === "vex") {
         applyMark(e, this.boons.has("vex-mark") ? 5.5 : 3.8);
+        this.addStatus(e, "burn", 1);
         this.events.push({ type: "mark" });
       }
       if (weapon.id === "greathammer") this.chill(e, 1.8);
@@ -421,6 +465,7 @@ export class CombatWorld {
     }
     this.burst(p.x + Math.cos(p.facing) * 28, p.y + Math.sin(p.facing) * 28, id === "vex" ? "#6cf0ff" : "#f0b35a", hit ? 10 : 5);
     this.events.push({ type: "hit" });
+    this.afterAttack(id, weapon.id);
     if (id === "vex") this.tryBulwark();
   }
 
@@ -436,8 +481,10 @@ export class CombatWorld {
       };
       this.burst(this.anchor.x, this.anchor.y, "#6cf0ff", 14);
       this.vexSpecial(p);
+      this.statusPayoff(p);
     } else {
       this.shatter(p);
+      this.statusPayoff(p);
     }
   }
 
@@ -499,6 +546,21 @@ export class CombatWorld {
     }
     this.burst(p.x, p.y, "#f0b35a", 16);
     if (this.weapons.bram === "aegis") this.float(p.x, p.y - 26, "SHOCKWAVE", "#ffe7a3");
+    if (this.boons.has("hammer-greathammer") && this.weapons.bram === "greathammer") {
+      for (let i = 1; i <= 3; i++) {
+        const reach = i * (this.evolved.bram ? 46 : 36);
+        this.zones.push({
+          x: clamp(p.x + Math.cos(p.facing) * reach, ARENA.minX, ARENA.maxX),
+          y: clamp(p.y + Math.sin(p.facing) * reach, ARENA.minY, ARENA.maxY),
+          r: this.evolved.bram ? 34 : 26,
+          life: 1.3,
+          kind: "pillar",
+        });
+      }
+      for (const e of this.enemies) {
+        if (this.inArc(p, e, 140, 0.7)) this.addStatus(e, "frost", 2);
+      }
+    }
     if (this.weapons.bram === "greathammer") {
       this.zones.push({ x: p.x, y: p.y, r: radius + 8, life: this.boons.has("weapon-frost") ? 3.4 : 2.4, kind: "fissure" });
       for (const e of this.enemies) {
@@ -569,9 +631,15 @@ export class CombatWorld {
       if (diff > Math.PI) diff = Math.PI * 2 - diff;
       if (diff < 0.9) dmg *= 0.25;
     }
-    if (e.brittle > 0) dmg *= 1.2;
+    if (e.brittle > 0 || e.frost >= 3) dmg *= 1.2;
+    if (e.vulnerable > 0) dmg *= 1.35;
     e.hp -= dmg;
     this.float(e.x, e.y - 12, `${Math.round(dmg)}`, "#fff4d8");
+    if (from.id === "vex") {
+      applyMark(e, 3.2);
+      if (this.boons.has("status-chain")) e.vulnerable = Math.max(e.vulnerable, 1);
+    }
+    if (e.hp <= 0 && this.boons.has("status-chain")) this.spreadStacks(e);
     if (from.id === "vex" && e.chilled > 0) this.shatterSpark(e);
     this.burst(e.x, e.y, "#ffd7a1", 5);
     if (e.kind === "sovereign") this.updateSovereignPhase(e);
@@ -608,7 +676,7 @@ export class CombatWorld {
       }
 
       if (e.kind === "ashWretch" || e.kind === "shieldedRusher") {
-        const spd = e.kind === "shieldedRusher" ? 128 : 96;
+        const spd = (e.kind === "shieldedRusher" ? 128 : 96) * (e.frost > 0 ? 0.62 : 1);
         const n = norm(target.x - e.x, target.y - e.y);
         e.x += n.x * spd * dt;
         e.y += n.y * spd * dt;
@@ -853,8 +921,57 @@ export class CombatWorld {
         pr.vy = n.y * 420;
         if (dist(pr, vex) < 22) pr.life = 0;
       } else if (pr.kind === "chakram" && pr.life < 1.02) {
+        if (!pr.returning && this.boons.has("hammer-chakrams") && !pr.splitDone) {
+          pr.splitDone = true;
+          const base = Math.atan2(pr.vy, pr.vx);
+          for (const spread of [-0.45, 0.45]) {
+            this.projectiles.push({
+              ...pr,
+              vx: Math.cos(base + spread) * 300,
+              vy: Math.sin(base + spread) * 300,
+              life: 0.9,
+              returning: true,
+              splitDone: true,
+              hitIds: [],
+            });
+          }
+        }
         pr.returning = true;
         pr.hitIds = [];
+      }
+      if (pr.homing && !pr.hostile) {
+        const target = this.enemies.filter((e) => e.hp > 0).sort((a, b) => dist(pr, a) - dist(pr, b))[0];
+        if (target) {
+          const n = norm(target.x - pr.x, target.y - pr.y);
+          pr.vx = pr.vx * 0.82 + n.x * 420 * 0.18;
+          pr.vy = pr.vy * 0.82 + n.y * 420 * 0.18;
+        }
+      }
+      if (pr.bounce && !pr.hostile) {
+        if (pr.x < 80) {
+          pr.x = 80;
+          pr.vx = Math.abs(pr.vx);
+        } else if (pr.x > 1200) {
+          pr.x = 1200;
+          pr.vx = -Math.abs(pr.vx);
+        }
+        if (pr.y < 100) {
+          pr.y = 100;
+          pr.vy = Math.abs(pr.vy);
+        } else if (pr.y > 630) {
+          pr.y = 630;
+          pr.vy = -Math.abs(pr.vy);
+        }
+        for (const pil of this.pillars) {
+          if (dist(pr, pil) < pil.r + pr.r) {
+            const n = norm(pr.x - pil.x, pr.y - pil.y);
+            pr.x = pil.x + n.x * (pil.r + pr.r + 1);
+            pr.y = pil.y + n.y * (pil.r + pr.r + 1);
+            const dot = pr.vx * n.x + pr.vy * n.y;
+            pr.vx -= 2 * dot * n.x;
+            pr.vy -= 2 * dot * n.y;
+          }
+        }
       }
       pr.x += pr.vx * dt;
       pr.y += pr.vy * dt;
@@ -906,6 +1023,21 @@ export class CombatWorld {
           if (dist(pr, e) < pr.r + e.radius) {
             this.damageEnemy(e, pr.damage, this.players.vex);
             if (pr.from === "vex") applyMark(e, 3.2);
+            if (pr.split && !pr.splitDone) {
+              pr.splitDone = true;
+              const base = Math.atan2(pr.vy, pr.vx);
+              const speed = Math.hypot(pr.vx, pr.vy) || 360;
+              for (const spread of [-0.42, 0.42]) {
+                this.projectiles.push({
+                  ...pr,
+                  vx: Math.cos(base + spread) * speed,
+                  vy: Math.sin(base + spread) * speed,
+                  life: Math.max(0.35, pr.life),
+                  splitDone: true,
+                  hitIds: [e.id],
+                });
+              }
+            }
             if (pr.pierce || pr.kind === "chakram") {
               pr.hitIds = [...(pr.hitIds ?? []), e.id];
             } else pr.life = 0;
@@ -914,7 +1046,7 @@ export class CombatWorld {
       }
     }
     this.projectiles = this.projectiles.filter(
-      (p) => p.life > 0 && (p.kind === "chakram" || (p.x > 20 && p.x < 1260 && p.y > 40 && p.y < 700)),
+      (p) => p.life > 0 && (p.bounce || p.kind === "chakram" || (p.x > 20 && p.x < 1260 && p.y > 40 && p.y < 700)),
     );
   }
 
@@ -1003,14 +1135,145 @@ export class CombatWorld {
       vy: Math.sin(angle) * speed,
       r: 8,
       damage,
-      life: 1.35,
+      life: this.evolved.vex ? 1.8 : 1.35,
       from: "vex",
       hostile: false,
       kind: "chakram",
       returning: false,
       pierce: true,
       hitIds: [],
+      homing: this.boons.has("mod-homing"),
+      bounce: this.boons.has("mod-bounce"),
+      split: this.boons.has("mod-split"),
     });
+  }
+
+  private afterAttack(id: CharId, weapon: WeaponId): void {
+    const p = this.players[id];
+    const evo = this.evolved[id] ? 1.28 : 1;
+    if (evo > 1) {
+      for (const e of this.enemies) {
+        if (dist(p, e) < 70 + e.radius) e.hp -= 4 * evo;
+      }
+    }
+    if (weapon === "twinblades" && this.evolved.vex) {
+      this.zones.push({ x: p.x, y: p.y, r: 64, life: 0.7, kind: "orbit" });
+      for (const e of this.enemies) {
+        if (dist(p, e) < 64 + e.radius) this.damageEnemy(e, 6 * this.hitMul(), p);
+      }
+    }
+    if (weapon === "twinblades" && p.combo === 0 && this.boons.has("hammer-twinblades")) {
+      for (const spread of [-0.12, 0.12]) this.spawnShot(p, p.facing + spread, 460, 9, "spectral");
+      for (const e of this.enemies) {
+        if (this.inArc(p, e, 130, 0.5)) this.damageEnemy(e, 8 * this.hitMul(), p);
+      }
+      this.float(p.x, p.y - 20, "PHANTOM", "#d7b8ff");
+    }
+    if (weapon === "glaive" && (this.boons.has("hammer-glaive") || this.evolved.vex)) {
+      const r = this.evolved.vex ? 78 : 58;
+      this.zones.push({ x: p.x, y: p.y, r, life: 1.1, kind: "orbit" });
+      for (const e of this.enemies) {
+        if (dist(p, e) < r + e.radius) this.damageEnemy(e, (this.evolved.vex ? 8 : 5) * this.hitMul(), p);
+      }
+    }
+    if (weapon === "aegis" && this.boons.has("hammer-aegis")) {
+      const chain = this.enemies.filter((e) => e.hp > 0).sort((a, b) => dist(p, a) - dist(p, b)).slice(0, this.evolved.bram ? 4 : 3);
+      for (const e of chain) this.damageEnemy(e, (this.evolved.bram ? 14 : 10) * this.hitMul(), p);
+      this.float(p.x, p.y - 20, "RICOCHET", "#ffe7a3");
+    }
+    if (weapon === "halberd" && this.boons.has("hammer-halberd")) {
+      const reach = this.evolved.bram ? 150 : 120;
+      for (const e of this.enemies) {
+        if (!this.inArc(p, e, reach, 0.38)) continue;
+        this.damageEnemy(e, 8 * this.hitMul(), p);
+        const n = norm(p.x - e.x, p.y - e.y);
+        e.x = clamp(e.x + n.x * 28, ARENA.minX, ARENA.maxX);
+        e.y = clamp(e.y + n.y * 28, ARENA.minY, ARENA.maxY);
+      }
+      this.float(p.x, p.y - 20, "SKEWER", "#e8c27a");
+    }
+    if (this.boons.has("mod-split") && id === "vex") {
+      for (const spread of [-0.34, 0.34]) this.spawnShot(p, p.facing + spread, 400, 7, "bolt");
+    }
+    for (const pr of this.projectiles) {
+      if (pr.from !== "vex" && pr.from !== "parry") continue;
+      pr.homing = pr.homing || this.boons.has("mod-homing");
+      pr.bounce = pr.bounce || this.boons.has("mod-bounce");
+      pr.split = pr.split || this.boons.has("mod-split");
+    }
+    if (this.boons.has("mod-trail")) {
+      this.zones.push({ x: p.x, y: p.y, r: 28, life: 0.8, kind: "trail" });
+    }
+  }
+
+  private spawnShot(p: Player, angle: number, speed: number, damage: number, kind: "bolt" | "spectral"): void {
+    this.projectiles.push({
+      x: p.x,
+      y: p.y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      r: 5,
+      damage: damage * this.hitMul(),
+      life: 1.15,
+      from: "vex",
+      hostile: false,
+      kind,
+      homing: this.boons.has("mod-homing"),
+      bounce: this.boons.has("mod-bounce"),
+      split: this.boons.has("mod-split"),
+    });
+  }
+
+  private statusPayoff(p: Player): void {
+    let popped = false;
+    for (const e of this.enemies) {
+      if (dist(p, e) > 110 + e.radius) continue;
+      if (this.boons.has("status-catalyst")) {
+        e.burn *= 2;
+        e.frost *= 2;
+      }
+      if (this.boons.has("status-detonate") && (e.burn > 0 || e.frost > 0)) {
+        const burst = (e.burn + e.frost) * 8 * this.hitMul();
+        e.hp -= burst;
+        e.burn = 0;
+        e.frost = 0;
+        popped = true;
+        this.burst(e.x, e.y, "#ffb15a", 22);
+        this.zones.push({ x: e.x, y: e.y, r: 54, life: 0.55, kind: "vortex" });
+      }
+    }
+    if (popped) this.float(p.x - 70, p.y - 86, "DETONATE", "#ffb15a");
+  }
+
+  private spreadStacks(dead: Enemy): void {
+    for (const e of this.enemies) {
+      if (e === dead || e.hp <= 0) continue;
+      if (dist(dead, e) < 90) {
+        this.addStatus(e, "burn", 2);
+        applyMark(e, 2.2);
+      }
+    }
+  }
+
+  private tickModifiers(dt: number): void {
+    if (this.boons.has("mod-orbit")) {
+      for (const id of ["vex", "bram"] as CharId[]) {
+        const p = this.players[id];
+        if (p.state !== "alive") continue;
+        for (const e of this.enemies) {
+          if (dist(p, e) < 36 + e.radius) e.hp -= 18 * dt;
+        }
+      }
+    }
+    for (const z of this.zones) {
+      if (z.kind !== "trail" && z.kind !== "orbit" && z.kind !== "pillar") continue;
+      for (const e of this.enemies) {
+        if (dist(z, e) < z.r + e.radius) {
+          e.hp -= (z.kind === "pillar" ? 16 : 10) * dt;
+          if (z.kind === "pillar") this.addStatus(e, "frost", 1);
+        }
+      }
+    }
   }
 
   private beginVexDash(): void {
@@ -1163,7 +1426,13 @@ export class CombatWorld {
   }
 
   float(x: number, y: number, text: string, color: string): void {
-    this.floaters.push({ x, y, text, life: 0.7, color });
+    let yy = y;
+    for (let i = 0; i < 8; i++) {
+      const clash = this.floaters.some((f) => Math.abs(f.x - x) < 78 && Math.abs(f.y - yy) < 16);
+      if (!clash) break;
+      yy -= 18;
+    }
+    this.floaters.push({ x, y: yy, text, life: text.length >= 7 ? 1.6 : 0.9, color });
   }
 
   private decayFx(dt: number): void {

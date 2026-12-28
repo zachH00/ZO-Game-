@@ -168,8 +168,8 @@ export class Renderer {
     this.hubBram.root.visible = false;
     this.vex.root.visible = true;
     this.bram.root.visible = true;
-    updateHero(this.vex, world.players.vex, world.time, dt, world.weapons.vex);
-    updateHero(this.bram, world.players.bram, world.time, dt, world.weapons.bram);
+    updateHero(this.vex, world.players.vex, world.time, dt, world.weapons.vex, !!world.evolved.vex);
+    updateHero(this.bram, world.players.bram, world.time, dt, world.weapons.bram, !!world.evolved.bram);
     this.syncFoes(world);
     this.fx.sync(world, world.time);
     this.aimMark.visible = true;

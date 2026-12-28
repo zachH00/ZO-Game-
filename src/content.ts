@@ -5,8 +5,21 @@ export interface Boon {
   owner: "vex" | "bram" | "shared";
   name: string;
   desc: string;
-  tag?: "duo" | "weapon";
+  tag?: "duo" | "weapon" | "hammer" | "evolution" | "modifier" | "status";
   weapon?: string;
+  requires?: string;
+}
+
+export type BoonKind = "hammer" | "evolution" | "duo" | "modifier" | "status" | "relic" | "common";
+
+export function boonKind(id: string): BoonKind {
+  if (id.startsWith("hammer-")) return "hammer";
+  if (id.startsWith("evo-")) return "evolution";
+  if (id.startsWith("duo-")) return "duo";
+  if (id.startsWith("mod-")) return "modifier";
+  if (id.startsWith("status-")) return "status";
+  if (id.startsWith("risk")) return "relic";
+  return "common";
 }
 
 export const BOONS: Boon[] = [
@@ -32,14 +45,45 @@ export const BOONS: Boon[] = [
   { id: "duo-spark", owner: "shared", name: "Shatter-Spark", desc: "Duo: Vex striking a Greathammer-chilled foe detonates a thermal burst.", tag: "duo" },
   { id: "duo-ricochet", owner: "shared", name: "Chain Hymn", desc: "Duo: Chakrams or a dash across the Tether chain farther.", tag: "duo" },
   { id: "duo-bulwark", owner: "shared", name: "Solar Vow", desc: "Duo: Sunfire Bulwark grows when Vex strikes inside the Aegis dome.", tag: "duo" },
+  { id: "hammer-twinblades", owner: "vex", name: "Phantom Flurry", desc: "Hammer: every 3rd Twinblade hit unleashes twin spectral blades.", tag: "hammer", weapon: "twinblades" },
+  { id: "hammer-glaive", owner: "vex", name: "Blazing Orbit", desc: "Hammer: Glaive swings leave a spinning solar ring.", tag: "hammer", weapon: "glaive" },
+  { id: "hammer-chakrams", owner: "vex", name: "Split-Disc", desc: "Hammer: returning Chakrams split into two angled discs.", tag: "hammer", weapon: "chakrams" },
+  { id: "hammer-aegis", owner: "bram", name: "Titan Ricochet", desc: "Hammer: shield waves ricochet between up to 3 enemies.", tag: "hammer", weapon: "aegis" },
+  { id: "hammer-greathammer", owner: "bram", name: "Avalanche Chain", desc: "Hammer: slams trigger 3 cascading ice pillars forward.", tag: "hammer", weapon: "greathammer" },
+  { id: "hammer-halberd", owner: "bram", name: "Starlight Skewer", desc: "Hammer: thrusts become a runic beam that pulls foes in.", tag: "hammer", weapon: "halberd" },
+  { id: "evo-twinblades", owner: "vex", name: "Hellfire Cyclone", desc: "Evolution: Twinblades become a circling hellfire storm.", tag: "evolution", weapon: "twinblades", requires: "hammer-twinblades" },
+  { id: "evo-glaive", owner: "vex", name: "Solar Tempest", desc: "Evolution: the Glaive's solar ring widens and sears harder.", tag: "evolution", weapon: "glaive", requires: "hammer-glaive" },
+  { id: "evo-chakrams", owner: "vex", name: "Astral Orbitals", desc: "Evolution: Chakrams linger as orbiting astral discs.", tag: "evolution", weapon: "chakrams", requires: "hammer-chakrams" },
+  { id: "evo-aegis", owner: "bram", name: "Bastion Sovereign", desc: "Evolution: the Aegis wave jumps farther and hits harder.", tag: "evolution", weapon: "aegis", requires: "hammer-aegis" },
+  { id: "evo-greathammer", owner: "bram", name: "Glacier Cataclysm", desc: "Evolution: Avalanche pillars freeze a wider lane.", tag: "evolution", weapon: "greathammer", requires: "hammer-greathammer" },
+  { id: "evo-halberd", owner: "bram", name: "Runic Singularity", desc: "Evolution: the Skewer beam pulls and brands a longer line.", tag: "evolution", weapon: "halberd", requires: "hammer-halberd" },
+  { id: "mod-split", owner: "shared", name: "Split", desc: "Modifier: attacks throw extra angled arcs.", tag: "modifier" },
+  { id: "mod-homing", owner: "shared", name: "Homing", desc: "Modifier: projectiles curve toward enemies.", tag: "modifier" },
+  { id: "mod-bounce", owner: "shared", name: "Bounce", desc: "Modifier: projectiles ricochet off walls and pillars.", tag: "modifier" },
+  { id: "mod-orbit", owner: "shared", name: "Orbit", desc: "Modifier: ember motes circle the hero and burn on contact.", tag: "modifier" },
+  { id: "mod-trail", owner: "shared", name: "Trail", desc: "Modifier: dashes and shots leave burning ground.", tag: "modifier" },
+  { id: "status-catalyst", owner: "shared", name: "Catalyst", desc: "Status: Special and Slam double Burn and Frost stacks.", tag: "status" },
+  { id: "status-detonate", owner: "shared", name: "Thermal Detonate", desc: "Status: Special pops Burn and Frost for a burst.", tag: "status" },
+  { id: "status-chain", owner: "shared", name: "Chain Exposure", desc: "Status: Mark also applies Vulnerable and spreads on kill.", tag: "status" },
 ];
 
 export function draftChoices(
   owner: "vex" | "bram",
   taken: Set<string>,
   weapons?: { vex: string; bram: string },
+  owned?: Set<string>,
 ): Boon[] {
-  const pool = BOONS.filter((b) => (b.owner === owner || b.owner === "shared") && !taken.has(b.id));
+  const held = owned ?? taken;
+  const pool = BOONS.filter((b) => {
+    if (!((b.owner === owner || b.owner === "shared") && !taken.has(b.id))) return false;
+    if (b.tag === "hammer" && weapons && b.weapon !== weapons[b.owner === "bram" ? "bram" : "vex"]) return false;
+    if (b.tag === "evolution") {
+      if (!weapons || !b.weapon || !b.requires) return false;
+      const wielding = b.owner === "bram" ? weapons.bram : weapons.vex;
+      if (wielding !== b.weapon || !held.has(b.requires)) return false;
+    }
+    return true;
+  });
   const preferred = pool.filter((b) => {
     if (b.tag === "duo") return true;
     if (b.weapon && weapons && (b.weapon === weapons.vex || b.weapon === weapons.bram)) return true;
