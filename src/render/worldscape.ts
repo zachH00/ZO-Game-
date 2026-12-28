@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { ARENA_BOUNDS, type CombatWorld, type Pillar } from "../sim/world";
 import { GEO, clearGroup, glow, put, std } from "./kit";
-import { abyssTexture, disposeMaps, medallionTexture, moteSprite, stoneTiles, wallStone, type SurfaceMaps } from "./textures";
+import { abyssTexture, aoOverlay, disposeMaps, medallionTexture, moteSprite, stoneTiles, wallStone, type SurfaceMaps } from "./textures";
 
 export type BiomeId = "sanctuary" | "kiln" | "ossuary" | "vault";
 
@@ -22,11 +22,11 @@ export const BIOMES: Record<BiomeId, BiomeLook> = {
   sanctuary: {
     id: "sanctuary",
     fog: 0x120c10,
-    fogDensity: 0.00062,
+    fogDensity: 0.00052,
     ambient: 0x3a2a28,
     sun: 0xffc08a,
     sunColor: 0xffb070,
-    fill: 0x4a2030,
+    fill: 0x5a3040,
     accent: "#ff7a3c",
     mote: "#ffb070",
     abyss: "sanctuary",
@@ -34,11 +34,11 @@ export const BIOMES: Record<BiomeId, BiomeLook> = {
   kiln: {
     id: "kiln",
     fog: 0x1a0804,
-    fogDensity: 0.0007,
+    fogDensity: 0.00058,
     ambient: 0x6a3020,
     sun: 0xffb070,
     sunColor: 0xff8a4a,
-    fill: 0x803018,
+    fill: 0x8a4030,
     accent: "#ff7a3c",
     mote: "#ff9a4a",
     abyss: "lava",
@@ -46,11 +46,11 @@ export const BIOMES: Record<BiomeId, BiomeLook> = {
   ossuary: {
     id: "ossuary",
     fog: 0x07141c,
-    fogDensity: 0.00064,
+    fogDensity: 0.00054,
     ambient: 0x1a3040,
     sun: 0xd8f6ff,
     sunColor: 0x9ad8ee,
-    fill: 0x204858,
+    fill: 0x2a5868,
     accent: "#7ad7ff",
     mote: "#b8f0ff",
     abyss: "crystal",
@@ -58,11 +58,11 @@ export const BIOMES: Record<BiomeId, BiomeLook> = {
   vault: {
     id: "vault",
     fog: 0x08060e,
-    fogDensity: 0.00072,
+    fogDensity: 0.0006,
     ambient: 0x241830,
     sun: 0xe8c27a,
     sunColor: 0xf0d090,
-    fill: 0x3a2060,
+    fill: 0x4a3070,
     accent: "#e8c27a",
     mote: "#e8c27a",
     abyss: "void",
@@ -100,53 +100,53 @@ export class Worldscape {
     this.vortex = [];
 
     const floorMaps = sanctuary
-      ? stoneTiles({ base: "#3e322c", grout: "#1c1412", accent: "#6a4a38", crack: "#140e0c", rune: "#ff7a3c", gold: "#c9a15a" })
+      ? stoneTiles({ base: "#5a4a40", grout: "#241c18", accent: "#8a6248", crack: "#1a1210", rune: "#ff7a3c", gold: "#c9a15a", seed: 11 })
       : biome === "ossuary"
-        ? stoneTiles({ base: "#8fb8be", grout: "#1c343c", accent: "#4aa8bc", crack: "#6a98a0", rune: "#d8f6ff", vein: "#7ad7ff" })
+        ? stoneTiles({ base: "#9ec4c8", grout: "#243c44", accent: "#4aa8bc", crack: "#6a98a0", rune: "#d8f6ff", vein: "#7ad7ff", seed: 23 })
         : biome === "vault"
-          ? stoneTiles({ base: "#2a1c32", grout: "#120e18", accent: "#e8c27a", crack: "#0c0a12", rune: "#e8c27a", gold: "#e8c27a" })
-          : stoneTiles({ base: "#6a4330", grout: "#2e1c14", accent: "#c46a38", crack: "#241410", rune: "#ff9a4a", vein: "#ff7a3c" });
+          ? stoneTiles({ base: "#3a2a44", grout: "#16101c", accent: "#e8c27a", crack: "#0c0a12", rune: "#e8c27a", gold: "#e8c27a", seed: 31 })
+          : stoneTiles({ base: "#7a5644", grout: "#2e1c14", accent: "#c46a38", crack: "#241410", rune: "#ff9a4a", vein: "#ff7a3c", seed: 7 });
     const wallMaps = sanctuary
-      ? wallStone("#2e2628", "#ff7a3c", "#141012")
+      ? wallStone("#4a3c38", "#ff7a3c", "#1c1412")
       : biome === "ossuary"
-        ? wallStone("#b7d8de", "#e8fbff", "#6aa0aa")
+        ? wallStone("#c4e0e4", "#e8fbff", "#6aa0aa")
         : biome === "vault"
-          ? wallStone("#1e1628", "#e8c27a", "#0c0812")
-          : wallStone("#4a281c", "#ff7a3c", "#1a0e0a");
+          ? wallStone("#2a2034", "#e8c27a", "#100c16")
+          : wallStone("#6a4030", "#ff7a3c", "#241410");
     maps.push(floorMaps, wallMaps);
 
     const floorMat = std({
       map: floorMaps.map,
       roughnessMap: floorMaps.roughnessMap,
       normalMap: floorMaps.normalMap,
-      roughness: 0.84,
-      metalness: biome === "vault" ? 0.26 : 0.08,
+      roughness: 0.82,
+      metalness: biome === "vault" ? 0.22 : 0.08,
     });
     const wallMat = std({
       map: wallMaps.map,
       roughnessMap: wallMaps.roughnessMap,
       normalMap: wallMaps.normalMap,
-      roughness: biome === "ossuary" ? 0.28 : 0.78,
-      metalness: biome === "ossuary" ? 0.15 : 0.14,
+      roughness: biome === "ossuary" ? 0.28 : 0.74,
+      metalness: biome === "ossuary" ? 0.15 : 0.16,
       transparent: biome === "ossuary",
-      opacity: biome === "ossuary" ? 0.84 : 1,
+      opacity: biome === "ossuary" ? 0.88 : 1,
     });
     const accentMat = glow(look.accent, 1.15);
-    const iron = std({ color: "#4a4440", metalness: 0.78, roughness: 0.38 });
+    const iron = std({ color: "#5a5450", metalness: 0.78, roughness: 0.36 });
 
     const abyssMap = abyssTexture(look.abyss);
     extras.push(abyssMap);
     const abyss = new THREE.Mesh(
-      new THREE.PlaneGeometry(3200, 2600),
+      new THREE.PlaneGeometry(3600, 3000),
       new THREE.MeshStandardMaterial({
         map: abyssMap,
         emissive: look.accent,
-        emissiveIntensity: biome === "kiln" ? 0.7 : 0.28,
+        emissiveIntensity: biome === "kiln" ? 0.62 : 0.28,
         roughness: 1,
       }),
     );
     abyss.rotation.x = -Math.PI / 2;
-    abyss.position.set(640, -90, 360);
+    abyss.position.set(640, -110, 360);
     this.root.add(abyss);
 
     const minX = ARENA_BOUNDS.minX - 18;
@@ -170,6 +170,16 @@ export class Worldscape {
     floor.receiveShadow = true;
     this.root.add(floor);
 
+    const aoMap = aoOverlay(pillars, { minX, maxX, minY: minZ, maxY: maxZ });
+    extras.push(aoMap);
+    const ao = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, d),
+      new THREE.MeshBasicMaterial({ map: aoMap, transparent: true, depthWrite: false, opacity: 0.85 }),
+    );
+    ao.rotation.x = -Math.PI / 2;
+    ao.position.set(cx, 0.08, cz);
+    this.root.add(ao);
+
     const medalMap = medallionTexture(look.accent, biome === "ossuary" ? "#e8fbff" : "#e8c27a");
     extras.push(medalMap);
     const medal = new THREE.Mesh(
@@ -177,23 +187,24 @@ export class Worldscape {
       new THREE.MeshStandardMaterial({ map: medalMap, transparent: true, roughness: 0.55, metalness: 0.2, emissive: look.accent, emissiveIntensity: 0.18 }),
     );
     medal.rotation.x = -Math.PI / 2;
-    medal.position.set(cx, 0.12, cz);
+    medal.position.set(cx, 0.14, cz);
     medal.receiveShadow = true;
     this.root.add(medal);
 
     this.addPerimeter(cx, cz, w, d, minX, maxX, minZ, maxZ, wallMat, iron, accentMat, look.accent, sanctuary);
     for (const p of pillars) this.addPillar(p, biome, wallMat, accentMat, look.accent);
     this.addRimProps(biome, look.accent, wallMat, iron);
+    this.addVista(biome, look.accent, wallMat, iron, minZ, maxZ);
     if (sanctuary) this.addSanctuary(wallMat, iron, look.accent);
 
     const moteMap = moteSprite(look.mote);
     extras.push(moteMap);
-    const count = 320;
+    const count = 360;
     const positions = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      positions[i * 3] = 40 + Math.random() * 1200;
-      positions[i * 3 + 1] = 8 + Math.random() * 110;
-      positions[i * 3 + 2] = 40 + Math.random() * 620;
+      positions[i * 3] = 20 + Math.random() * 1240;
+      positions[i * 3 + 1] = 8 + Math.random() * 140;
+      positions[i * 3 + 2] = -40 + Math.random() * 760;
     }
     const moteGeo = new THREE.BufferGeometry();
     moteGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
@@ -284,11 +295,52 @@ export class Worldscape {
     }
   }
 
+  private addVista(biome: BiomeId, accent: string, wallMat: THREE.Material, iron: THREE.Material, minZ: number, maxZ: number): void {
+    for (let i = 0; i < 5; i++) {
+      const x = 80 + i * 280;
+      const z = minZ - 160 - (i % 2) * 40;
+      put(this.root, GEO.box, wallMat, x, 90, z, 18, 180, 18);
+      put(this.root, GEO.box, wallMat, x + 70, 90, z, 18, 180, 18);
+      put(this.root, GEO.box, wallMat, x + 35, 182, z, 96, 14, 20);
+      put(this.root, GEO.cone, wallMat, x + 35, 206, z, 16, 32, 16);
+    }
+    for (let i = 0; i < 6; i++) {
+      const chain = new THREE.Mesh(GEO.torus, iron);
+      chain.position.set(140 + i * 180, 90 + (i % 2) * 16, minZ - 110);
+      chain.scale.setScalar(7);
+      chain.rotation.x = Math.PI / 2.1;
+      this.root.add(chain);
+    }
+
+    if (biome === "kiln" || biome === "sanctuary") {
+      for (let i = 0; i < 6; i++) {
+        const fissure = put(this.root, GEO.box, glow(accent, 1.6, 0.7), 120 + i * 190, -70, minZ - 90, 18, 8, 70, false);
+        fissure.rotation.y = 0.2 * (i % 2 === 0 ? 1 : -1);
+      }
+    } else if (biome === "ossuary") {
+      for (let i = 0; i < 8; i++) {
+        const spire = put(this.root, GEO.octa, glow("#7ad7ff", 1.2, 0.8), 60 + i * 160, 20 + (i % 3) * 18, minZ - 140 - (i % 2) * 30, 10, 70 + (i % 3) * 24, 10, false);
+        spire.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.12;
+      }
+    } else {
+      for (let i = 0; i < 6; i++) {
+        const mono = put(this.root, GEO.box, std({ color: "#1a1224", metalness: 0.4, roughness: 0.4 }), 100 + i * 200, 40 + (i % 3) * 20, minZ - 150, 16, 90 + (i % 3) * 20, 16);
+        put(this.root, GEO.octa, glow("#e8c27a", 1.5), mono.position.x, mono.position.y + 58, mono.position.z, 8, 12, 8, false);
+      }
+    }
+
+    for (let i = 0; i < 4; i++) {
+      put(this.root, GEO.box, wallMat, 40, 50, 80 + i * 160, 22, 100, 22);
+      put(this.root, GEO.box, wallMat, 1240, 50, 80 + i * 160, 22, 100, 22);
+    }
+    void maxZ;
+  }
+
   private addPillar(p: Pillar, biome: BiomeId, wallMat: THREE.Material, accentMat: THREE.Material, accent: string): void {
     const h = Math.max(62, p.h + 8);
     const mat =
       biome === "ossuary"
-        ? std({ color: "#d8f4f2", roughness: 0.18, metalness: 0.2, transparent: true, opacity: 0.74, emissive: "#7ad7ff", emissiveIntensity: 0.28 })
+        ? std({ color: "#d8f4f2", roughness: 0.18, metalness: 0.2, transparent: true, opacity: 0.78, emissive: "#7ad7ff", emissiveIntensity: 0.22 })
         : wallMat;
     const group = new THREE.Group();
     group.position.set(p.x, 0, p.y);
@@ -311,7 +363,7 @@ export class Worldscape {
     if (biome !== "ossuary") {
       put(group, GEO.cyl, wallMat, 0, h + 8, 0, p.r * 0.7, 5, p.r * 0.7);
       put(group, GEO.sphere, glow(accent, 2.2), 0, h + 14, 0, 4.2, 5.4, 4.2, false);
-      const light = new THREE.PointLight(accent, 10, 140, 2);
+      const light = new THREE.PointLight(accent, 12, 160, 2);
       light.position.set(0, h + 16, 0);
       group.add(light);
       this.flicker.push(light);
@@ -355,44 +407,70 @@ export class Worldscape {
 
   private addSanctuary(wallMat: THREE.Material, iron: THREE.Material, accent: string): void {
     const keeper = new THREE.Group();
-    keeper.position.set(640, 0, 348);
-    put(keeper, GEO.cyl8, wallMat, 0, 6, 0, 34, 12, 34);
-    put(keeper, GEO.cyl8, wallMat, 0, 14, 0, 26, 6, 26);
-    put(keeper, GEO.capsule, std({ color: "#2a1c24", roughness: 0.78 }), 0, 42, 0, 13, 28, 12);
-    put(keeper, GEO.cone, std({ color: "#1a1016", roughness: 0.84, side: THREE.DoubleSide }), 0, 28, -6, 16, 28, 10);
-    put(keeper, GEO.sphere, std({ color: "#e0c8b4" }), 0, 68, 1, 8, 8.4, 8);
-    put(keeper, GEO.cone, std({ color: "#24161c" }), 0, 78, -1, 11, 16, 11);
-    put(keeper, GEO.box, glow("#ffb070", 2.2), -2.4, 68.4, 7.4, 2.2, 0.7, 0.5, false);
-    put(keeper, GEO.box, glow("#ffb070", 2.2), 2.4, 68.4, 7.4, 2.2, 0.7, 0.5, false);
-    const halo = put(keeper, GEO.torus, glow(accent, 1.8), 0, 86, 0, 12, 12, 12, false);
-    halo.rotation.x = Math.PI / 2.4;
-    put(keeper, GEO.cyl, iron, 12, 40, 4, 1.2, 48, 1.2);
-    put(keeper, GEO.octa, glow(accent, 2.3), 12, 66, 4, 3.4, 4.4, 3.4, false);
-    keeper.scale.setScalar(1.2);
+    keeper.position.set(468, 0, 408);
+    put(keeper, GEO.cyl8, wallMat, 0, 6, 0, 36, 12, 36);
+    put(keeper, GEO.cyl8, wallMat, 0, 14, 0, 28, 6, 28);
+    put(keeper, GEO.cyl8, std({ color: "#3a2818", metalness: 0.4, roughness: 0.4 }), 0, 18, 0, 22, 2, 22);
+    const robe = std({ color: "#241820", roughness: 0.8 });
+    put(keeper, GEO.capsule, robe, 0, 44, 0, 12, 30, 11);
+    put(keeper, GEO.cone, std({ color: "#1a1016", roughness: 0.84, side: THREE.DoubleSide }), 0, 30, -7, 18, 32, 12);
+    put(keeper, GEO.plane, std({ color: "#2a1820", side: THREE.DoubleSide }), -10, 40, -4, 10, 28, 1).rotation.y = 0.4;
+    put(keeper, GEO.plane, std({ color: "#2a1820", side: THREE.DoubleSide }), 10, 40, -4, 10, 28, 1).rotation.y = -0.4;
+    put(keeper, GEO.sphere, std({ color: "#d8c0ac" }), 0, 70, 1, 7.4, 7.8, 7.4);
+    put(keeper, GEO.cone, std({ color: "#1c1218" }), 0, 80, -1, 12, 18, 12);
+    put(keeper, GEO.box, glow("#ffb070", 2.4), -2.3, 70.4, 7.2, 2.1, 0.55, 0.45, false);
+    put(keeper, GEO.box, glow("#ffb070", 2.4), 2.3, 70.4, 7.2, 2.1, 0.55, 0.45, false);
+    const halo = put(keeper, GEO.torus, glow(accent, 1.9), 0, 90, 0, 13, 13, 13, false);
+    halo.rotation.x = Math.PI / 2.3;
+    put(keeper, GEO.cone, glow(accent, 1.6), -10, 92, 0, 1.4, 8, 1.4, false);
+    put(keeper, GEO.cone, glow(accent, 1.6), 10, 92, 0, 1.4, 8, 1.4, false);
+    put(keeper, GEO.cyl, iron, 13, 42, 4, 1.15, 52, 1.15);
+    put(keeper, GEO.octa, glow(accent, 2.4), 13, 70, 4, 3.6, 4.8, 3.6, false);
+    put(keeper, GEO.sphere, glow("#ffd7a1", 2.1, 0.85), 13, 70, 4, 5.2, 5.2, 5.2, false);
+    keeper.scale.setScalar(1.22);
     this.root.add(keeper);
-    const keeperLight = new THREE.PointLight(accent, 18, 220, 2);
-    keeperLight.position.set(640, 70, 280);
+    this.vortex.push(halo);
+    const keeperLight = new THREE.PointLight(accent, 20, 240, 2);
+    keeperLight.position.set(640, 74, 280);
     this.lights.add(keeperLight);
     this.flicker.push(keeperLight);
 
     const gate = new THREE.Group();
-    gate.position.set(640, 0, 575);
-    gate.scale.setScalar(0.82);
-    put(gate, GEO.box, wallMat, -40, 42, 0, 16, 84, 16);
-    put(gate, GEO.box, wallMat, 40, 42, 0, 16, 84, 16);
-    put(gate, GEO.box, wallMat, 0, 88, 0, 98, 16, 18);
-    put(gate, GEO.cyl8, wallMat, 0, 4, 10, 36, 8, 22);
-    const portal = put(gate, GEO.circle, glow(accent, 2.3, 0.5), 0, 40, 3, 22, 30, 1, false);
-    const ringA = put(gate, GEO.torus, glow(accent, 2), 0, 40, 4, 24, 24, 24, false);
-    const ringB = put(gate, GEO.torus, glow("#ffd7a1", 1.6, 0.7), 0, 40, 5, 18, 18, 18, false);
-    this.vortex.push(ringA, ringB, portal);
+    gate.position.set(640, 0, 612);
+    put(gate, GEO.box, wallMat, -38, 42, 0, 18, 84, 18);
+    put(gate, GEO.box, wallMat, 38, 42, 0, 18, 84, 18);
+    const leftArch = put(gate, GEO.box, wallMat, -16, 96, 0, 36, 14, 16);
+    leftArch.rotation.z = 0.72;
+    const rightArch = put(gate, GEO.box, wallMat, 16, 96, 0, 36, 14, 16);
+    rightArch.rotation.z = -0.72;
+    put(gate, GEO.cone, wallMat, 0, 124, 0, 12, 28, 12);
+    put(gate, GEO.box, wallMat, 0, 108, 0, 14, 16, 16);
+    put(gate, GEO.octa, glow(accent, 2.1), 0, 112, 6, 5, 6.4, 5, false);
+    put(gate, GEO.box, wallMat, 0, 3, 18, 54, 6, 18);
+    put(gate, GEO.box, wallMat, 0, 8, 28, 44, 5, 12);
+    const portal = put(gate, GEO.circle, glow(accent, 2.1, 0.48), 0, 42, 3, 20, 28, 1, false);
+    const ringA = put(gate, GEO.torus, glow(accent, 2.1), 0, 42, 4, 24, 24, 24, false);
+    const ringB = put(gate, GEO.torus, glow("#ffd7a1", 1.7, 0.72), 0, 42, 5, 18, 18, 18, false);
+    const ringC = put(gate, GEO.torus, glow("#ff7a3c", 1.5, 0.6), 0, 42, 6, 12, 12, 12, false);
+    this.vortex.push(ringA, ringB, ringC, portal);
     this.root.add(gate);
 
+    for (const x of [560, 720]) {
+      const brazier = new THREE.Group();
+      brazier.position.set(x, 0, 548);
+      put(brazier, GEO.cyl8, wallMat, 0, 8, 0, 6, 16, 6);
+      put(brazier, GEO.sphere, glow(accent, 2.4), 0, 20, 0, 4.4, 6, 4.4, false);
+      this.root.add(brazier);
+    }
+
     for (const [x, color] of [
-      [430, "#6cf0ff"],
-      [850, "#f0b35a"],
+      [500, "#6cf0ff"],
+      [780, "#f0b35a"],
     ] as const) {
-      put(this.root, GEO.cyl8, glow(color, 1.1, 0.45), x, 1.1, 430, 20, 1.6, 20, false);
+      put(this.root, GEO.cyl8, wallMat, x, 1.4, 390, 22, 2.4, 22);
+      const rune = put(this.root, GEO.torus, glow(color, 1.8), x, 2.6, 390, 16, 16, 16, false);
+      rune.rotation.x = Math.PI / 2;
+      put(this.root, GEO.circle, glow(color, 1.2, 0.35), x, 2.7, 390, 12, 12, 1, false).rotation.x = -Math.PI / 2;
     }
 
     for (const x of [250, 1030]) {
@@ -410,7 +488,7 @@ export class Worldscape {
       const pos = this.motes.geometry.getAttribute("position") as THREE.BufferAttribute;
       for (let i = 0; i < pos.count; i++) {
         let y = pos.getY(i) + 0.12;
-        if (y > 110) y = 8;
+        if (y > 130) y = 8;
         pos.setY(i, y);
         pos.setX(i, pos.getX(i) + Math.sin(time + i) * 0.04);
       }

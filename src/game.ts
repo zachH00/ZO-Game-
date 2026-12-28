@@ -10,6 +10,22 @@ import type { CharId } from "./sim/types";
 type Scene = "title" | "select" | "sanctuary" | "combat" | "draft" | "adapt" | "story" | "victory";
 type Mode = "solo" | "coop";
 
+const VEX_EMBLEM = `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4 L34 16 L32 28 L24 44 L16 28 L14 16 Z" fill="#12343c" stroke="#6cf0ff" stroke-width="2"/><path d="M18 20 H22 M26 20 H30" stroke="#9af7ff" stroke-width="2.4" stroke-linecap="round"/><path d="M10 30 C16 22 20 34 24 26 C28 34 32 22 38 30" fill="none" stroke="#b48cff" stroke-width="2"/></svg>`;
+const BRAM_EMBLEM = `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 5 L40 14 L37 32 L24 43 L11 32 L8 14 Z" fill="#3a2a18" stroke="#f0b35a" stroke-width="2"/><path d="M24 12 L33 18 L31 30 L24 36 L17 30 L15 18 Z" fill="none" stroke="#ffe7a3" stroke-width="1.6"/><circle cx="24" cy="24" r="3.2" fill="#f0b35a"/></svg>`;
+
+function boonIcon(id: string): string {
+  if (id.startsWith("vex")) return `<svg viewBox="0 0 48 48"><path d="M8 30 C16 14 22 34 28 18 C32 28 36 16 42 28" fill="none" stroke="#6cf0ff" stroke-width="3"/></svg>`;
+  if (id.startsWith("bram")) return `<svg viewBox="0 0 48 48"><path d="M24 6 L40 16 L36 34 L24 42 L12 34 L8 16 Z" fill="none" stroke="#f0b35a" stroke-width="3"/></svg>`;
+  if (id.startsWith("risk")) return `<svg viewBox="0 0 48 48"><path d="M24 6 L42 40 H6 Z" fill="none" stroke="#ff7a3c" stroke-width="3"/><circle cx="24" cy="28" r="3" fill="#ff7a3c"/></svg>`;
+  return `<svg viewBox="0 0 48 48"><path d="M24 8 C30 18 38 20 38 30 A14 14 0 1 1 10 30 C10 20 18 18 24 8 Z" fill="none" stroke="#e8c27a" stroke-width="3"/></svg>`;
+}
+
+function boonRarity(id: string): string {
+  if (id.startsWith("risk")) return "relic";
+  if (id.includes("heart") || id.includes("burst") || id.includes("parry") || id.includes("beam")) return "rare";
+  return "common";
+}
+
 export class Game {
   private renderer: Renderer;
   private input: Input;
@@ -26,8 +42,6 @@ export class Game {
   private wins = 0;
   private lastKiller: string | null = null;
   private showHints = true;
-  private banner = "";
-  private bannerT = 0;
   private adapt: FloorAdapt | null = null;
   private draftOwner: CharId = "vex";
   private draftPicks: Boon[] = [];
@@ -67,6 +81,27 @@ export class Game {
     this.startRoom();
   }
 
+  debugSanctuary(): void {
+    this.startSolo("vex");
+  }
+
+  debugDraft(): void {
+    this.mode = "solo";
+    this.controlled = "vex";
+    this.floor = 1;
+    this.room = 1;
+    this.startRoom();
+    this.openDraft("vex");
+  }
+
+  debugBeam(): void {
+    this.world.beamTimer = 2.4;
+  }
+
+  debugSlam(): void {
+    this.world.players.bram.abilityCd = 3.28;
+  }
+
   startSolo(as: CharId): void {
     this.mode = "solo";
     this.p1Char = as;
@@ -104,14 +139,6 @@ export class Game {
     const bias = this.adapt?.spawnBias ?? ["ashWretch", "kilnSpitter"];
     this.world.startRoom(this.floor, this.room, boss, bias);
     this.scene = "combat";
-    this.banner = boss
-      ? this.floor === 3
-        ? "The Split Sovereign"
-        : this.floor === 2
-          ? "Ossuary Heart"
-          : "Kiln Heart"
-      : `${FLOOR_NAMES[this.floor]} — Room ${this.room}`;
-    this.bannerT = 2.2;
     this.renderMenus();
   }
 
@@ -134,7 +161,6 @@ export class Game {
     }
 
     if (this.scene === "combat") this.stepCombat(dt);
-    if (this.bannerT > 0) this.bannerT -= dt;
 
     if (this.scene === "combat") this.renderer.drawWorld(this.world, this.world.shake);
     else this.renderer.drawSanctuaryBackdrop(this.scene === "sanctuary" ? 1 : 0.82);
@@ -239,7 +265,6 @@ export class Game {
   continueAdapt(): void {
     this.floor += 1;
     this.room = 1;
-    this.banner = this.adapt?.telegraph ?? "";
     this.startRoom();
   }
 
@@ -249,8 +274,9 @@ export class Game {
 
   private abilitySlot(label: string, key: string, cd: number, max: number): string {
     const ready = cd <= 0.02;
-    const pct = ready ? 100 : Math.max(0, 100 - (cd / Math.max(0.01, max)) * 100);
-    return `<div class="slot ${ready ? "ready" : ""}"><b>${label}</b><span>${key}</span><i style="width:${pct}%"></i></div>`;
+    const remain = ready ? 0 : Math.min(1, cd / Math.max(0.01, max));
+    const pct = ready ? 100 : Math.max(0, 100 - remain * 100);
+    return `<div class="slot ${ready ? "ready" : ""}"><em class="sweep" style="--cd:${remain}"></em><b>${label}</b><span>${key}</span><i style="width:${pct}%"></i></div>`;
   }
 
   private edge(now: Intent, prev: Intent): Intent {
@@ -271,13 +297,17 @@ export class Game {
     const v = this.world.players.vex;
     const b = this.world.players.bram;
     const pads = this.input.padsConnected;
+    const boss = this.world.enemies.find((e) => e.kind === "kilnHeart" || e.kind === "ossuaryHeart" || e.kind === "sovereign");
+    const bossName = boss?.kind === "ossuaryHeart" ? "Ossuary Heart" : boss?.kind === "sovereign" ? "The Split Sovereign" : "Kiln Heart";
+    const bossSub = boss?.kind === "ossuaryHeart" ? "Crystal reliquary of the Glass Ossuary" : boss?.kind === "sovereign" ? "Split-crown monarch of the Vault" : "Armored forge-heart of the Sunken Kiln";
     this.hud.innerHTML = `
       <div class="hud-top">
         <div class="portrait vex">
-          <div class="badge">VX</div>
+          <div class="badge">${VEX_EMBLEM}</div>
           <div>
             <div class="name">Vex · Spark ${v.state !== "alive" ? "· BLEEDING" : ""}</div>
             <div class="bar"><i style="width:${(v.hp / v.maxHp) * 100}%"></i></div>
+            <div class="hpnum">${Math.max(0, Math.ceil(v.hp))}/${v.maxHp}</div>
           </div>
         </div>
         <div class="mid-hud">
@@ -286,14 +316,23 @@ export class Game {
           <div>Embers ${this.world.revive.soulEmbers} · Tether ${this.world.players.bram.pulseCd <= 0 ? "READY" : "charging"}</div>
         </div>
         <div class="portrait bram">
-          <div class="badge">BW</div>
+          <div class="badge">${BRAM_EMBLEM}</div>
           <div>
             <div class="name">Bram · Ward ${b.state !== "alive" ? "· BLEEDING" : ""}</div>
             <div class="bar"><i style="width:${(b.hp / b.maxHp) * 100}%"></i></div>
+            <div class="hpnum">${Math.max(0, Math.ceil(b.hp))}/${b.maxHp}</div>
           </div>
         </div>
       </div>
-      ${this.bannerT > 0 && this.room > this.roomsPerFloor ? `<div class="banner">${this.banner}</div>` : ""}
+      ${
+        boss
+          ? `<div class="boss-bar">
+              <div class="boss-name">${bossName}</div>
+              <div class="boss-sub">${bossSub}</div>
+              <div class="boss-track"><i style="width:${Math.max(0, (boss.hp / boss.maxHp) * 100)}%"></i><b class="phase" style="left:66%"></b><b class="phase" style="left:33%"></b></div>
+            </div>`
+          : ""
+      }
       <div class="ability-bar">
         ${this.abilitySlot("Attack", "LMB / J", v.attackCd, this.controlled === "vex" || this.mode === "coop" ? 0.2 : 0.42)}
         ${this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Shield" : "Dash", "RMB / K", (this.mode === "solo" && this.controlled === "bram" ? b : v).dashCd, 0.7)}
@@ -384,9 +423,10 @@ export class Game {
           <h2>Take a gift. Leave a debt.</h2>
           <div class="cards">
             ${this.draftPicks
-              .map(
-                (b) => `<button class="card" data-boon="${b.id}"><strong>${b.name}</strong><span>${b.desc}</span></button>`,
-              )
+              .map((b) => {
+                const rarity = boonRarity(b.id);
+                return `<button class="card ${rarity}" data-boon="${b.id}"><i class="boon-icon">${boonIcon(b.id)}</i><em>${rarity}</em><strong>${b.name}</strong><span>${b.desc}</span></button>`;
+              })
               .join("")}
           </div>
         </div></div>`;

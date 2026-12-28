@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GEO, glow, put } from "./kit";
+import { fractureTexture } from "./textures";
 import type { CombatWorld } from "../sim/world";
 import { BLEED_RING_RADIUS } from "../sim/revive";
 
@@ -10,6 +11,7 @@ export class CombatFx {
   private bleed: THREE.Mesh[] = [];
   private slam: THREE.Mesh;
   private slamCrack: THREE.Mesh;
+  private slamFracture: THREE.Mesh;
   private beam: THREE.Mesh;
   private beam2: THREE.Mesh;
   private sparks: THREE.Points;
@@ -48,6 +50,12 @@ export class CombatFx {
     this.slamCrack = new THREE.Mesh(GEO.ring, new THREE.MeshBasicMaterial({ color: "#ffe7a3", transparent: true, opacity: 0.0, side: THREE.DoubleSide }));
     this.slamCrack.rotation.x = -Math.PI / 2;
     this.root.add(this.slamCrack);
+    this.slamFracture = new THREE.Mesh(
+      new THREE.CircleGeometry(1, 32),
+      new THREE.MeshBasicMaterial({ map: fractureTexture(), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    this.slamFracture.rotation.x = -Math.PI / 2;
+    this.root.add(this.slamFracture);
 
     for (let i = 0; i < 160; i++) {
       const m = new THREE.Mesh(GEO.sphere, glow("#ffffff", 1.4, 0.9));
@@ -146,17 +154,23 @@ export class CombatFx {
 
     this.slam.position.set(world.players.bram.x, 0.8, world.players.bram.y);
     this.slamCrack.position.set(world.players.bram.x, 0.9, world.players.bram.y);
+    this.slamFracture.position.set(world.players.bram.x, 0.95, world.players.bram.y);
     const slamMat = this.slam.material as THREE.MeshBasicMaterial;
     const crackMat = this.slamCrack.material as THREE.MeshBasicMaterial;
+    const fracMat = this.slamFracture.material as THREE.MeshBasicMaterial;
     if (world.players.bram.abilityCd > 3.05) {
-      slamMat.opacity = 0.7;
-      crackMat.opacity = 0.55;
+      slamMat.opacity = 0.78;
+      crackMat.opacity = 0.62;
+      fracMat.opacity = 0.9;
       const grow = 36 + (3.4 - world.players.bram.abilityCd) * 110;
       this.slam.scale.setScalar(grow);
       this.slamCrack.scale.setScalar(grow * 0.62);
+      this.slamFracture.scale.setScalar(grow * 0.9);
+      this.slam.position.y = 1.4 + (3.4 - world.players.bram.abilityCd) * 8;
     } else {
       slamMat.opacity *= 0.86;
       crackMat.opacity *= 0.82;
+      fracMat.opacity *= 0.88;
     }
 
     this.syncFloaters(world);
@@ -196,9 +210,9 @@ export class CombatFx {
     world.floaters.forEach((f, i) => {
       const sprite = this.floaters[i]!;
       sprite.visible = true;
-      const pop = 1 + (1 - f.life / 0.7) * 0.18;
-      sprite.position.set(f.x, 34 + (1 - f.life / 0.7) * 10, f.y);
-      sprite.scale.set(48 * pop, 20 * pop, 1);
+      const pop = 1.15 + (1 - f.life / 0.7) * 0.28;
+      sprite.position.set(f.x, 36 + (1 - f.life / 0.7) * 16, f.y);
+      sprite.scale.set(56 * pop, 24 * pop, 1);
       let canvas = sprite.userData.canvas as HTMLCanvasElement | undefined;
       if (!canvas) {
         canvas = document.createElement("canvas");
@@ -210,13 +224,14 @@ export class CombatFx {
       const g = canvas.getContext("2d")!;
       g.clearRect(0, 0, 192, 64);
       const crit = f.text === "SHATTER" || f.text === "TETHER" || f.text === "PARRY";
-      g.font = crit ? "800 34px Palatino, Georgia, serif" : "800 30px Trebuchet MS, sans-serif";
+      const mark = f.text === "MARK" || f.color === "#6cf0ff";
+      g.font = crit ? "800 36px Palatino, Georgia, serif" : "800 32px Trebuchet MS, sans-serif";
       g.textAlign = "center";
-      g.lineWidth = 6;
-      g.strokeStyle = "rgba(8,4,10,0.9)";
+      g.lineWidth = 7;
+      g.strokeStyle = "rgba(8,4,10,0.92)";
       g.globalAlpha = Math.max(0, f.life / 0.7);
       g.strokeText(f.text, 96, 42);
-      g.fillStyle = crit ? "#ffe7a3" : f.color;
+      g.fillStyle = crit ? "#ffe7a3" : mark ? "#9af7ff" : f.color;
       g.fillText(f.text, 96, 42);
       sprite.material.map!.needsUpdate = true;
     });

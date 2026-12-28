@@ -18,6 +18,7 @@ export interface HeroRig {
   sigils: THREE.Object3D[];
   clones: THREE.Group[];
   slash: THREE.Mesh;
+  slashB?: THREE.Mesh;
   lastAttackCd: number;
   swing: number;
 }
@@ -27,11 +28,20 @@ function limb(parent: THREE.Object3D, mat: THREE.Material, y: number, sx: number
 }
 
 function crescentBlade(parent: THREE.Object3D, blade: THREE.Material, grip: THREE.Material, flip: number): void {
-  put(parent, GEO.cyl, grip, 0, 0, 1.4, 0.7, 3.4, 0.7, false);
-  const arc = put(parent, GEO.crescent, blade, 0, 0.2, 5.2, 5.4, 5.4, 5.4, false);
+  put(parent, GEO.cyl, grip, 0, 0, 1.6, 0.55, 4.2, 0.55, false);
+  const arc = put(parent, GEO.crescent, blade, 0, 0.15, 7.4, 7.6, 7.6, 7.6, false);
   arc.rotation.y = Math.PI / 2;
-  arc.rotation.z = flip * 0.35;
-  put(parent, GEO.cone, blade, 0, 0.2, 9.4, 0.7, 2.4, 0.7, false).rotation.x = Math.PI / 2;
+  arc.rotation.z = flip * 0.42;
+  const tip = put(parent, GEO.cone, blade, 0, 0.15, 13.6, 0.55, 3.4, 0.55, false);
+  tip.rotation.x = Math.PI / 2;
+}
+
+function slashRibbon(color: string): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.TorusGeometry(18, 1.15, 8, 28, Math.PI * 1.15), glow(color, 2.8, 0.78));
+  m.rotation.x = -Math.PI / 2.15;
+  m.position.set(0, 18, 10);
+  m.visible = false;
+  return m;
 }
 
 export function createVex(): HeroRig {
@@ -39,70 +49,77 @@ export function createVex(): HeroRig {
   const body = new THREE.Group();
   root.add(body);
 
-  const cloth = std({ color: "#2a7a8a", roughness: 0.55, metalness: 0.18 });
-  const tunic = std({ color: "#3a96a8", roughness: 0.46, metalness: 0.26 });
-  const dark = std({ color: "#0c1c22", roughness: 0.82 });
-  const leather = std({ color: "#2a4a52", roughness: 0.5, metalness: 0.28 });
-  const cyan = glow("#6cf0ff", 2.1);
-  const violet = glow("#b48cff", 1.6);
-  const blade = glow("#9af7ff", 1.7);
+  const cloth = std({ color: "#1f6a78", roughness: 0.5, metalness: 0.2 });
+  const tunic = std({ color: "#2f8ea0", roughness: 0.42, metalness: 0.28 });
+  const dark = std({ color: "#0a161c", roughness: 0.78 });
+  const leather = std({ color: "#244850", roughness: 0.46, metalness: 0.32 });
+  const cyan = glow("#6cf0ff", 2.4);
+  const violet = glow("#b48cff", 1.7);
+  const blade = glow("#b8fbff", 2.05);
 
-  put(body, GEO.cyl, tunic, 0, 15.5, 0, 5.2, 11, 4.2);
-  put(body, GEO.box, leather, 0, 20.5, 1.6, 8.4, 6.2, 4.4);
-  put(body, GEO.box, cyan, 0, 18.2, 3.6, 5.2, 1.1, 0.6, false);
-  put(body, GEO.sphere, dark, 0, 27.4, 0.2, 4.4, 4.6, 4.4);
-  const hood = put(body, GEO.sphere, cloth, 0, 29.2, -0.8, 6.4, 5.8, 6.6);
-  hood.scale.y = 6.2;
-  put(body, GEO.cone, cloth, 0, 33.4, -2.2, 3.4, 7.2, 3.6);
-  put(body, GEO.box, dark, 0, 27.2, 3.6, 6.2, 3.2, 1.4);
-  put(body, GEO.box, cyan, -1.6, 27.6, 4.4, 1.8, 0.55, 0.4, false);
-  put(body, GEO.box, cyan, 1.6, 27.6, 4.4, 1.8, 0.55, 0.4, false);
+  put(body, GEO.cyl, tunic, 0, 16.4, 0, 4.6, 12.4, 3.6);
+  put(body, GEO.box, leather, 0, 21.6, 1.4, 7.6, 5.4, 3.8);
+  put(body, GEO.sphere, leather, -4.6, 22.4, 0.2, 2.4, 2.1, 2.2);
+  put(body, GEO.sphere, leather, 4.6, 22.4, 0.2, 2.4, 2.1, 2.2);
+  put(body, GEO.box, cyan, 0, 18.6, 3.2, 4.4, 0.9, 0.5, false);
+  put(body, GEO.sphere, dark, 0, 28.6, 0.4, 3.8, 4.1, 3.8);
+  const hood = put(body, GEO.sphere, cloth, 0, 30.4, -0.6, 5.6, 5.4, 5.8);
+  hood.scale.y = 5.8;
+  const peak = put(body, GEO.cone, cloth, 0, 36.2, -2.6, 2.6, 9.4, 2.8);
+  peak.rotation.x = -0.28;
+  put(body, GEO.box, dark, 0, 28.2, 3.5, 5.6, 2.8, 1.2);
+  put(body, GEO.box, cyan, -1.5, 28.6, 4.3, 1.9, 0.42, 0.35, false);
+  put(body, GEO.box, cyan, 1.5, 28.6, 4.3, 1.9, 0.42, 0.35, false);
 
-  const cloak = put(body, GEO.plane, std({ color: "#0d242c", roughness: 0.88, side: THREE.DoubleSide }), 0, 16, -4.8, 13, 22, 1);
-  cloak.rotation.x = 0.22;
+  const cloak = put(body, GEO.plane, std({ color: "#0b222a", roughness: 0.86, side: THREE.DoubleSide }), 1.4, 16.5, -4.6, 14, 24, 1);
+  cloak.rotation.x = 0.18;
+  cloak.rotation.z = -0.28;
 
   const scarf: THREE.Object3D[] = [];
-  for (let i = 0; i < 3; i++) {
-    const tail = put(body, GEO.plane, i === 1 ? violet : cyan, -2 + i * 2.2, 22, -5.4 - i * 0.4, 2.2, 12 + i * 2, 1, false);
-    tail.rotation.x = 0.35;
+  for (let i = 0; i < 4; i++) {
+    const tail = put(body, GEO.plane, i % 2 === 0 ? cyan : violet, -3.4 + i * 1.6, 23.2, -5.2 - i * 0.35, 2.4, 14 + i * 2.4, 1, false);
+    tail.rotation.x = 0.42;
+    tail.rotation.z = -0.55 + i * 0.12;
     scarf.push(tail);
   }
 
   const armL = new THREE.Group();
-  armL.position.set(-6.4, 21, 0.4);
+  armL.position.set(-6.2, 22.2, 0.4);
   body.add(armL);
-  limb(armL, cloth, -4.2, 2.1, 7.2);
-  put(armL, GEO.sphere, leather, 0, -8.2, 0.4, 1.8, 1.8, 1.8);
+  put(armL, GEO.sphere, leather, 0, 0.4, 0, 2.1, 2.1, 2.1);
+  limb(armL, cloth, -4.6, 1.85, 7.6);
+  put(armL, GEO.sphere, leather, 0, -8.8, 0.4, 1.6, 1.6, 1.6);
   const weaponL = new THREE.Group();
-  weaponL.position.set(0, -9.2, 1.2);
+  weaponL.position.set(0, -9.6, 1.4);
   armL.add(weaponL);
   crescentBlade(weaponL, blade, violet, 1);
 
   const armR = new THREE.Group();
-  armR.position.set(6.4, 21, 0.4);
+  armR.position.set(6.2, 22.2, 0.4);
   body.add(armR);
-  limb(armR, cloth, -4.2, 2.1, 7.2);
-  put(armR, GEO.sphere, leather, 0, -8.2, 0.4, 1.8, 1.8, 1.8);
+  put(armR, GEO.sphere, leather, 0, 0.4, 0, 2.1, 2.1, 2.1);
+  limb(armR, cloth, -4.6, 1.85, 7.6);
+  put(armR, GEO.sphere, leather, 0, -8.8, 0.4, 1.6, 1.6, 1.6);
   const weaponR = new THREE.Group();
-  weaponR.position.set(0, -9.2, 1.2);
+  weaponR.position.set(0, -9.6, 1.4);
   armR.add(weaponR);
   crescentBlade(weaponR, blade, violet, -1);
 
   const legL = new THREE.Group();
-  legL.position.set(-2.6, 10.5, 0.2);
+  legL.position.set(-2.4, 11.2, 0.2);
   body.add(legL);
-  limb(legL, dark, -4.4, 2.3, 7.4);
-  put(legL, GEO.box, leather, 0, -8.6, 1.1, 2.8, 2, 4.4);
+  limb(legL, dark, -4.8, 2.05, 8.2);
+  put(legL, GEO.box, leather, 0, -9.2, 1.2, 2.5, 1.8, 4.6);
 
   const legR = new THREE.Group();
-  legR.position.set(2.6, 10.5, 0.2);
+  legR.position.set(2.4, 11.2, 0.2);
   body.add(legR);
-  limb(legR, dark, -4.4, 2.3, 7.4);
-  put(legR, GEO.box, leather, 0, -8.6, 1.1, 2.8, 2, 4.4);
+  limb(legR, dark, -4.8, 2.05, 8.2);
+  put(legR, GEO.box, leather, 0, -9.2, 1.2, 2.5, 1.8, 4.6);
 
   const sigils: THREE.Object3D[] = [];
   for (let i = 0; i < 3; i++) {
-    sigils.push(put(root, GEO.octa, i === 1 ? violet : cyan, 0, 30, 0, 1.3, 1.3, 1.3, false));
+    sigils.push(put(root, GEO.octa, i === 1 ? violet : cyan, 0, 32, 0, 1.2, 1.2, 1.2, false));
   }
 
   const clones: THREE.Group[] = [];
@@ -111,7 +128,7 @@ export function createVex(): HeroRig {
     clone.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.isMesh) {
-        m.material = glow("#6cf0ff", 0.9, 0.2);
+        m.material = glow("#6cf0ff", 0.9, 0.22);
         m.castShadow = false;
       }
     });
@@ -120,29 +137,28 @@ export function createVex(): HeroRig {
     clones.push(clone);
   }
 
-  const slash = new THREE.Mesh(new THREE.RingGeometry(9, 20, 28, 1, -1.05, 2.1), glow("#9af7ff", 2.4, 0.62));
-  slash.rotation.x = -Math.PI / 2.4;
-  slash.position.set(0, 16, 8);
-  slash.visible = false;
-  root.add(slash);
+  const slash = slashRibbon("#9af7ff");
+  const slashB = slashRibbon("#6cf0ff");
+  slashB.rotation.z = 0.7;
+  root.add(slash, slashB);
 
   const shadow = put(root, GEO.circle, new THREE.MeshBasicMaterial({ color: "#000", transparent: true, opacity: 0.4 }), 0, 0.4, 0, 13, 8, 1, false);
   shadow.rotation.x = -Math.PI / 2;
-  root.scale.setScalar(2.2);
+  root.scale.setScalar(2.28);
 
-  return { root, body, cloak, scarf, weaponL, weaponR, armL, armR, legL, legR, sigils, clones, slash, lastAttackCd: 0, swing: 0 };
+  return { root, body, cloak, scarf, weaponL, weaponR, armL, armR, legL, legR, sigils, clones, slash, slashB, lastAttackCd: 0, swing: 0 };
 }
 
 function kiteShield(): THREE.ExtrudeGeometry {
   const s = new THREE.Shape();
-  s.moveTo(0, 11);
-  s.lineTo(8.5, 4);
-  s.lineTo(7, -7);
-  s.lineTo(0, -12);
-  s.lineTo(-7, -7);
-  s.lineTo(-8.5, 4);
+  s.moveTo(0, 12);
+  s.lineTo(9.2, 4.4);
+  s.lineTo(7.4, -7.4);
+  s.lineTo(0, -13);
+  s.lineTo(-7.4, -7.4);
+  s.lineTo(-9.2, 4.4);
   s.closePath();
-  const geo = new THREE.ExtrudeGeometry(s, { depth: 1.4, bevelEnabled: true, bevelThickness: 0.45, bevelSize: 0.35, bevelSegments: 1 });
+  const geo = new THREE.ExtrudeGeometry(s, { depth: 1.6, bevelEnabled: true, bevelThickness: 0.55, bevelSize: 0.42, bevelSegments: 2 });
   geo.center();
   return geo;
 }
@@ -152,90 +168,101 @@ export function createBram(): HeroRig {
   const body = new THREE.Group();
   root.add(body);
 
-  const iron = std({ color: "#3a343c", roughness: 0.36, metalness: 0.82 });
-  const plate = std({ color: "#4a4450", roughness: 0.32, metalness: 0.86 });
-  const gold = std({ color: "#e0b45e", roughness: 0.26, metalness: 0.9 });
-  const cloth = std({ color: "#5a3018", roughness: 0.78 });
-  const ember = glow("#f0b35a", 1.9);
-  const shieldFace = glow("#ffd27a", 1.4, 0.78);
-  shieldFace.side = THREE.DoubleSide;
-  shieldFace.transparent = true;
+  const iron = std({ color: "#6a6270", roughness: 0.34, metalness: 0.78 });
+  const plate = std({ color: "#7c7484", roughness: 0.28, metalness: 0.84 });
+  const gold = std({ color: "#e8c27a", roughness: 0.24, metalness: 0.92 });
+  const cloth = std({ color: "#6a3820", roughness: 0.76 });
+  const ember = glow("#f0b35a", 2.05);
+  const rune = glow("#ffd27a", 1.7, 0.88);
+  rune.side = THREE.DoubleSide;
 
-  put(body, GEO.box, plate, 0, 18.5, 0.4, 13.5, 14, 8.2);
-  put(body, GEO.box, gold, 0, 24.2, 4.4, 11, 1.6, 1.1);
-  put(body, GEO.box, gold, 0, 13.4, 4.2, 10, 1.4, 1);
-  put(body, GEO.sphere, ember, 0, 19.2, 4.8, 2.2, 2.2, 1.4, false);
-  put(body, GEO.box, iron, 0, 11.2, 0, 12, 4.4, 7.4);
+  put(body, GEO.cyl8, plate, 0, 20.2, 0.3, 7.4, 15.2, 5.6);
+  put(body, GEO.box, gold, 0, 26.4, 4.6, 10.4, 1.4, 1);
+  put(body, GEO.box, gold, 0, 14.2, 4.4, 11.2, 1.8, 1.2);
+  put(body, GEO.sphere, ember, 0, 20.4, 5.1, 2.3, 2.3, 1.5, false);
+  put(body, GEO.box, iron, 0, 12.2, 0, 12.4, 4.2, 7.2);
 
-  const helm = put(body, GEO.cyl8, iron, 0, 30.4, 0.2, 5.2, 6.4, 5.4);
+  const helm = put(body, GEO.cyl8, iron, 0, 32.6, 0.2, 5.1, 7.2, 5.3);
   helm.rotation.y = Math.PI / 8;
-  put(body, GEO.box, gold, 0, 30.6, 4.4, 6.4, 1.1, 0.7);
-  put(body, GEO.box, ember, 0, 30.6, 4.9, 4.6, 0.45, 0.35, false);
-  put(body, GEO.cone, gold, 0, 36.2, -0.4, 1.6, 6.4, 1.6);
-  put(body, GEO.box, gold, 0, 33.6, -2.8, 1.4, 4.2, 3.2);
+  put(body, GEO.box, gold, 0, 32.8, 4.5, 6.6, 1.15, 0.7);
+  put(body, GEO.box, ember, 0, 32.8, 5.05, 4.8, 0.42, 0.32, false);
+  put(body, GEO.cone, gold, 0, 39.2, -0.2, 1.5, 7.4, 1.5);
+  put(body, GEO.box, gold, 0, 36.2, -2.8, 1.3, 4.6, 3.4);
 
   const pauldron = (x: number) => {
-    const p = put(body, GEO.sphere, plate, x, 24.6, 0, 5.2, 3.2, 4.6);
-    p.rotation.z = x > 0 ? -0.45 : 0.45;
-    put(body, GEO.box, gold, x, 25.4, 1.4, 5.4, 1.1, 3.4);
+    const p = put(body, GEO.sphere, plate, x, 26.4, 0, 5.4, 3.4, 4.8);
+    p.rotation.z = x > 0 ? -0.48 : 0.48;
+    put(body, GEO.box, gold, x, 27.2, 1.5, 5.6, 1.15, 3.5);
+    put(body, GEO.cone, gold, x, 29.4, 0.2, 1.1, 3.2, 1.1);
   };
-  pauldron(-9.2);
-  pauldron(9.2);
+  pauldron(-9.6);
+  pauldron(9.6);
 
-  const cape = put(body, GEO.plane, cloth, 0, 17, -5.6, 16, 24, 1);
-  cape.rotation.x = 0.14;
+  const cape = put(body, GEO.plane, cloth, 0, 18.4, -5.8, 17, 26, 1);
+  cape.rotation.x = 0.12;
 
   const armL = new THREE.Group();
-  armL.position.set(-8.2, 21, 0.6);
+  armL.position.set(-8.6, 22.4, 0.6);
   body.add(armL);
-  limb(armL, iron, -4.6, 2.8, 8);
-  put(armL, GEO.box, gold, 0, -8.6, 0.6, 3.4, 2.4, 3.2);
+  put(armL, GEO.sphere, plate, 0, 0.2, 0, 2.6, 2.4, 2.4);
+  limb(armL, iron, -5, 2.7, 8.6);
+  put(armL, GEO.box, gold, 0, -9.2, 0.6, 3.5, 2.5, 3.3);
   const weaponL = new THREE.Group();
-  weaponL.position.set(-1.2, -8.4, 3.2);
+  weaponL.position.set(-1.4, -8.8, 3.4);
   armL.add(weaponL);
-  const shield = new THREE.Mesh(kiteShield(), shieldFace);
-  shield.castShadow = true;
-  weaponL.add(shield);
-  const frame = new THREE.Mesh(kiteShield(), gold);
-  frame.scale.set(1.08, 1.08, 0.45);
-  frame.position.z = -0.4;
+  const frame = new THREE.Mesh(kiteShield(), iron);
+  frame.castShadow = true;
   weaponL.add(frame);
-  put(weaponL, GEO.octa, ember, 0, 0.4, 1.2, 1.6, 1.6, 0.8, false);
+  const rim = new THREE.Mesh(kiteShield(), gold);
+  rim.scale.set(1.1, 1.1, 0.42);
+  rim.position.z = -0.35;
+  weaponL.add(rim);
+  const shield = new THREE.Mesh(GEO.hex, rune);
+  shield.scale.set(6.4, 6.4, 8);
+  shield.position.z = 1.15;
+  shield.rotation.x = Math.PI / 2;
+  weaponL.add(shield);
+  put(weaponL, GEO.octa, ember, 0, 0.2, 1.5, 1.5, 1.5, 0.7, false);
+  const hexRing = put(weaponL, GEO.torus, gold, 0, 0, 1.2, 5.4, 5.4, 5.4, false);
+  hexRing.rotation.x = Math.PI / 2;
 
   const armR = new THREE.Group();
-  armR.position.set(8.2, 21, 0.6);
+  armR.position.set(8.6, 22.4, 0.6);
   body.add(armR);
-  limb(armR, iron, -4.6, 2.8, 8);
-  put(armR, GEO.box, gold, 0, -8.6, 0.6, 3.4, 2.4, 3.2);
+  put(armR, GEO.sphere, plate, 0, 0.2, 0, 2.6, 2.4, 2.4);
+  limb(armR, iron, -5, 2.7, 8.6);
+  put(armR, GEO.box, gold, 0, -9.2, 0.6, 3.5, 2.5, 3.3);
   const weaponR = new THREE.Group();
-  weaponR.position.set(0.4, -9.2, 1.4);
+  weaponR.position.set(0.4, -9.6, 1.5);
   armR.add(weaponR);
-  put(weaponR, GEO.cyl, gold, 0, 0, 5.5, 1.1, 12, 1.1);
-  put(weaponR, GEO.box, iron, 0, 0, 12.4, 7.2, 4.4, 4.6);
-  put(weaponR, GEO.box, gold, 0, 0, 12.4, 7.6, 1.2, 5);
-  put(weaponR, GEO.octa, ember, 0, 0, 15.2, 2, 2, 2, false);
+  put(weaponR, GEO.cyl, gold, 0, 0, 6.2, 1.05, 13.4, 1.05);
+  put(weaponR, GEO.box, iron, 0, 0, 13.6, 8.2, 5, 5.2);
+  put(weaponR, GEO.box, gold, 0, 0, 13.6, 8.6, 1.3, 5.6);
+  put(weaponR, GEO.octa, ember, 0, 0, 16.8, 2.2, 2.2, 2.2, false);
 
   const legL = new THREE.Group();
-  legL.position.set(-3.4, 10.2, 0.3);
+  legL.position.set(-3.5, 11.2, 0.3);
   body.add(legL);
-  limb(legL, iron, -4.6, 3.1, 8);
-  put(legL, GEO.box, gold, 0, -9, 1.2, 3.8, 2.2, 5);
+  limb(legL, iron, -5, 3.05, 8.8);
+  put(legL, GEO.box, plate, 0, -6.4, 0.8, 3.6, 5.2, 3.4);
+  put(legL, GEO.box, gold, 0, -9.6, 1.3, 3.9, 2.3, 5.2);
 
   const legR = new THREE.Group();
-  legR.position.set(3.4, 10.2, 0.3);
+  legR.position.set(3.5, 11.2, 0.3);
   body.add(legR);
-  limb(legR, iron, -4.6, 3.1, 8);
-  put(legR, GEO.box, gold, 0, -9, 1.2, 3.8, 2.2, 5);
+  limb(legR, iron, -5, 3.05, 8.8);
+  put(legR, GEO.box, plate, 0, -6.4, 0.8, 3.6, 5.2, 3.4);
+  put(legR, GEO.box, gold, 0, -9.6, 1.3, 3.9, 2.3, 5.2);
 
-  const slash = new THREE.Mesh(new THREE.RingGeometry(11, 24, 22, 1, -0.8, 1.6), glow("#f0b35a", 1.9, 0.52));
-  slash.rotation.x = -Math.PI / 2.3;
-  slash.position.set(4, 10, 8);
+  const slash = new THREE.Mesh(new THREE.TorusGeometry(20, 1.4, 8, 22, Math.PI * 0.95), glow("#f0b35a", 2.1, 0.58));
+  slash.rotation.x = -Math.PI / 2.2;
+  slash.position.set(4, 12, 9);
   slash.visible = false;
   root.add(slash);
 
-  const shadow = put(root, GEO.circle, new THREE.MeshBasicMaterial({ color: "#000", transparent: true, opacity: 0.44 }), 0, 0.4, 0, 17, 10, 1, false);
+  const shadow = put(root, GEO.circle, new THREE.MeshBasicMaterial({ color: "#000", transparent: true, opacity: 0.44 }), 0, 0.4, 0, 18, 11, 1, false);
   shadow.rotation.x = -Math.PI / 2;
-  root.scale.setScalar(2.28);
+  root.scale.setScalar(2.36);
 
   return {
     root,
@@ -265,35 +292,41 @@ export function updateHero(rig: HeroRig, p: Player, time: number, dt: number): v
   const dashing = p.dashTimer > 0;
   const stride = moving || dashing ? Math.sin(time * (dashing ? 16 : 11)) : 0;
   const breathe = Math.sin(time * 2.4) * 0.04;
-  rig.body.position.y = moving ? Math.abs(stride) * 1.1 : breathe * 7;
-  rig.body.rotation.x = dashing ? 0.38 : moving ? Math.min(0.2, speed / 980) : 0;
-  rig.cloak.rotation.x = 0.18 + Math.sin(time * 3.1) * 0.07 + (moving ? 0.16 : 0) + (dashing ? 0.2 : 0);
+  rig.body.position.y = moving ? Math.abs(stride) * 1.15 : breathe * 7;
+  rig.body.rotation.x = dashing ? 0.4 : moving ? Math.min(0.22, speed / 980) : 0;
+  rig.cloak.rotation.x = 0.16 + Math.sin(time * 3.1) * 0.08 + (moving ? 0.18 : 0) + (dashing ? 0.22 : 0);
   for (let i = 0; i < rig.scarf.length; i++) {
-    rig.scarf[i]!.rotation.x = 0.4 + Math.sin(time * 4 + i) * 0.12 + (moving ? 0.18 : 0);
-    rig.scarf[i]!.rotation.z = Math.sin(time * 3.4 + i) * 0.1;
+    rig.scarf[i]!.rotation.x = 0.46 + Math.sin(time * 4.2 + i) * 0.16 + (moving ? 0.2 : 0);
+    rig.scarf[i]!.rotation.z = -0.5 + Math.sin(time * 3.6 + i) * 0.14;
   }
 
-  rig.legL.rotation.x = stride * 0.55;
-  rig.legR.rotation.x = -stride * 0.55;
-  rig.armL.rotation.x = -stride * 0.4;
-  rig.armR.rotation.x = stride * 0.35;
+  rig.legL.rotation.x = stride * 0.58;
+  rig.legR.rotation.x = -stride * 0.58;
+  rig.armL.rotation.x = -stride * 0.42;
+  rig.armR.rotation.x = stride * 0.36;
 
-  if (p.attackCd > rig.lastAttackCd + 0.04) rig.swing = 0.24;
+  if (p.attackCd > rig.lastAttackCd + 0.04) rig.swing = 0.26;
   rig.lastAttackCd = p.attackCd;
   if (rig.swing > 0) {
     rig.swing -= dt;
-    const t = 1 - rig.swing / 0.24;
-    rig.armR.rotation.x = -1.1 + t * 2.2;
-    rig.armR.rotation.y = -0.4 + t * 1.1;
+    const t = 1 - rig.swing / 0.26;
+    rig.armR.rotation.x = -1.15 + t * 2.3;
+    rig.armR.rotation.y = -0.45 + t * 1.15;
     if (p.id === "vex") {
-      rig.armL.rotation.x = 1.0 - t * 2.0;
-      rig.armL.rotation.y = 0.4 - t * 1.0;
+      rig.armL.rotation.x = 1.05 - t * 2.1;
+      rig.armL.rotation.y = 0.45 - t * 1.05;
     }
     rig.slash.visible = true;
-    rig.slash.rotation.z = t * 1.5;
-    (rig.slash.material as THREE.MeshStandardMaterial).opacity = 0.75 * (1 - t);
+    rig.slash.rotation.z = t * 1.6;
+    (rig.slash.material as THREE.MeshStandardMaterial).opacity = 0.82 * (1 - t);
+    if (rig.slashB) {
+      rig.slashB.visible = true;
+      rig.slashB.rotation.z = 0.8 - t * 1.5;
+      (rig.slashB.material as THREE.MeshStandardMaterial).opacity = 0.7 * (1 - t);
+    }
   } else {
     rig.slash.visible = false;
+    if (rig.slashB) rig.slashB.visible = false;
     rig.armR.rotation.y *= 0.82;
     rig.armL.rotation.y *= 0.82;
   }
@@ -301,7 +334,7 @@ export function updateHero(rig: HeroRig, p: Player, time: number, dt: number): v
   for (let i = 0; i < rig.sigils.length; i++) {
     const s = rig.sigils[i]!;
     const a = time * 1.8 + (i / rig.sigils.length) * Math.PI * 2;
-    s.position.set(Math.cos(a) * 11, 29 + Math.sin(time * 3 + i) * 2.2, Math.sin(a) * 11);
+    s.position.set(Math.cos(a) * 11, 31 + Math.sin(time * 3 + i) * 2.2, Math.sin(a) * 11);
     s.rotation.y += dt * 2;
   }
 
@@ -317,14 +350,14 @@ export function updateHero(rig: HeroRig, p: Player, time: number, dt: number): v
   if (rig.shield) {
     const mat = rig.shield.material as THREE.MeshStandardMaterial;
     const up = p.shieldUp || p.parryWindow > 0;
-    mat.opacity = up ? 0.92 : 0.42;
-    mat.emissiveIntensity = p.parryWindow > 0 ? 3.6 : up ? 2.3 : 0.85;
-    rig.weaponL.scale.setScalar(up ? 1.14 : 1);
+    mat.opacity = up ? 0.95 : 0.72;
+    mat.emissiveIntensity = p.parryWindow > 0 ? 3.8 : up ? 2.5 : 1.35;
+    rig.weaponL.scale.setScalar(up ? 1.16 : 1);
   }
 
   rig.root.visible = p.state !== "dead";
   if (p.state === "soulBleed") rig.body.position.y = 2;
   const flash = p.hurtFlash > 0 ? 1.07 : 1;
-  const base = p.id === "bram" ? 2.28 : 2.2;
+  const base = p.id === "bram" ? 2.36 : 2.28;
   rig.root.scale.setScalar(base * (p.iframe > 0 ? 1.02 : 1) * flash);
 }

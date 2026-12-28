@@ -58,7 +58,7 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: 4vh;
+  padding-top: 2.2vh;
   background:
     radial-gradient(ellipse at 50% 18%, rgba(255, 122, 60, 0.12), transparent 40%),
     radial-gradient(ellipse at 50% 100%, rgba(80, 20, 90, 0.22), transparent 52%),
@@ -66,8 +66,8 @@ body {
 }
 
 .panel {
-  width: min(920px, 92vw);
-  padding: 28px 32px 26px;
+  width: min(860px, 90vw);
+  padding: 22px 28px 20px;
   border: 2px solid #c9a15a;
   background:
     linear-gradient(180deg, rgba(22, 12, 26, 0.94), rgba(8, 6, 12, 0.96)),
@@ -153,17 +153,63 @@ button.ghost:hover,
 .cards {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
+  gap: 14px;
 }
 
 .card {
+  position: relative;
   text-align: left;
-  min-height: 148px;
-  padding: 14px;
-  border: 1px solid rgba(232, 194, 122, 0.28);
-  background: rgba(255, 255, 255, 0.03);
+  min-height: 188px;
+  padding: 16px 14px 14px;
+  border: 2px solid rgba(232, 194, 122, 0.38);
+  background:
+    linear-gradient(180deg, rgba(28, 16, 32, 0.96), rgba(10, 7, 14, 0.96)),
+    radial-gradient(ellipse at 50% 0%, rgba(232, 194, 122, 0.12), transparent 60%);
   color: inherit;
   cursor: pointer;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 220, 160, 0.08),
+    inset 0 0 0 6px rgba(12, 8, 14, 0.7);
+}
+
+.card.rare {
+  border-color: #7ad7ff;
+  box-shadow: 0 0 22px rgba(122, 215, 255, 0.18), inset 0 0 0 6px rgba(12, 8, 14, 0.7);
+}
+
+.card.relic {
+  border-color: #ff7a3c;
+  box-shadow: 0 0 24px rgba(255, 122, 60, 0.22), inset 0 0 0 6px rgba(12, 8, 14, 0.7);
+}
+
+.card .boon-icon {
+  display: block;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 8px;
+}
+
+.card .boon-icon svg {
+  width: 42px;
+  height: 42px;
+}
+
+.card em {
+  display: block;
+  font-style: normal;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  font-size: 11px;
+  color: var(--gold);
+  margin-bottom: 4px;
+}
+
+.card.rare em {
+  color: #9ad8ee;
+}
+
+.card.relic em {
+  color: #ffb070;
 }
 
 .card strong {
@@ -211,14 +257,23 @@ button.ghost:hover,
 }
 
 .badge {
-  width: 42px;
-  height: 42px;
+  width: 46px;
+  height: 46px;
   display: grid;
   place-items: center;
   border: 1px solid rgba(232, 194, 122, 0.55);
   background: radial-gradient(circle at 40% 30%, rgba(255, 255, 255, 0.12), rgba(0, 0, 0, 0.35));
-  font-family: Palatino, Georgia, serif;
-  font-weight: 700;
+}
+
+.badge svg {
+  width: 34px;
+  height: 34px;
+}
+
+.hpnum {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
   letter-spacing: 0.04em;
 }
 
@@ -311,6 +366,13 @@ button.ghost:hover,
   text-align: center;
 }
 
+.slot .sweep {
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(rgba(4, 2, 8, 0.62) calc(var(--cd) * 360deg), transparent 0);
+  pointer-events: none;
+}
+
 .slot.ready {
   border-color: #e8c27a;
   box-shadow: 0 0 16px rgba(232, 194, 122, 0.18);
@@ -347,6 +409,55 @@ button.ghost:hover,
   border: 1px solid rgba(255, 122, 60, 0.5);
   color: #ffd7b0;
   letter-spacing: 0.04em;
+}
+
+.boss-bar {
+  position: absolute;
+  top: 92px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, 52vw);
+  padding: 8px 14px 10px;
+  text-align: center;
+  background: linear-gradient(180deg, rgba(22, 8, 12, 0.94), rgba(8, 4, 8, 0.92));
+  border: 2px solid #c9a15a;
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px rgba(255, 220, 160, 0.1),
+    inset 0 0 0 5px rgba(16, 6, 10, 0.88);
+}
+
+.boss-name {
+  font-family: Palatino, Georgia, serif;
+  font-size: 20px;
+  color: #ffe7a3;
+}
+
+.boss-sub {
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.boss-track {
+  position: relative;
+  height: 14px;
+  background: #1a0c10;
+  border: 1px solid rgba(232, 194, 122, 0.45);
+}
+
+.boss-track > i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #8a1c18, #ff5a3c 55%, #e8c27a);
+}
+
+.boss-track .phase {
+  position: absolute;
+  top: -2px;
+  width: 2px;
+  height: 18px;
+  background: #ffe7a3;
 }
 
 .mute {

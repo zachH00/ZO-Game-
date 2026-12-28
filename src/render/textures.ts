@@ -15,10 +15,10 @@ function canvas(size: number): { c: HTMLCanvasElement; g: CanvasRenderingContext
   return { c, g };
 }
 
-function tex(c: HTMLCanvasElement, repeatX: number, repeatY: number, srgb: boolean): THREE.CanvasTexture {
+function tex(c: HTMLCanvasElement, repeatX: number, repeatY: number, srgb: boolean, clamp = false): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c);
-  t.wrapS = THREE.RepeatWrapping;
-  t.wrapT = THREE.RepeatWrapping;
+  t.wrapS = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+  t.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   t.repeat.set(repeatX, repeatY);
   t.anisotropy = 8;
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -88,11 +88,33 @@ function normalFrom(src: HTMLCanvasElement, strength = 2.4): HTMLCanvasElement {
   return c;
 }
 
-function mapsFrom(albedo: HTMLCanvasElement, repeatX: number, repeatY: number, invertRough = false): SurfaceMaps {
+function mapsFrom(albedo: HTMLCanvasElement, repeatX: number, repeatY: number, invertRough = false, clamp = false): SurfaceMaps {
   return {
-    map: tex(albedo, repeatX, repeatY, true),
-    roughnessMap: tex(roughnessFrom(albedo, invertRough), repeatX, repeatY, false),
-    normalMap: tex(normalFrom(albedo), repeatX, repeatY, false),
+    map: tex(albedo, repeatX, repeatY, true, clamp),
+    roughnessMap: tex(roughnessFrom(albedo, invertRough), repeatX, repeatY, false, clamp),
+    normalMap: tex(normalFrom(albedo, 3.1), repeatX, repeatY, false, clamp),
+  };
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const h = hex.replace("#", "");
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+
+function shade(hex: string, delta: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  const c = (v: number) => Math.max(0, Math.min(255, Math.round(v + delta)));
+  return `rgb(${c(r)},${c(g)},${c(b)})`;
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
 
@@ -104,63 +126,185 @@ export function stoneTiles(opts: {
   rune: string;
   vein?: string;
   gold?: string;
+  seed?: number;
 }): SurfaceMaps {
-  const size = 512;
+  const size = 1024;
   const { c, g } = canvas(size);
+  const rand = mulberry32(opts.seed ?? 17);
   g.fillStyle = opts.grout;
   g.fillRect(0, 0, size, size);
-  const tile = 128;
-  for (let y = 0; y < size; y += tile) {
-    for (let x = 0; x < size; x += tile) {
-      const inset = 5;
-      const shade = ((x + y) / tile) % 2 === 0 ? 0 : 8;
-      g.fillStyle = opts.base;
-      g.fillRect(x + inset, y + inset, tile - inset * 2, tile - inset * 2);
-      g.fillStyle = `rgba(255,255,255,${0.04 + shade / 400})`;
-      g.fillRect(x + inset, y + inset, tile - inset * 2, 10);
-      g.strokeStyle = opts.accent;
-      g.globalAlpha = 0.18;
-      g.strokeRect(x + inset + 8, y + inset + 8, tile - inset * 2 - 16, tile - inset * 2 - 16);
-      g.globalAlpha = 1;
+
+  let y = 0;
+  let row = 0;
+  while (y < size) {
+    const rowH = 78 + Math.floor(rand() * 46);
+    let x = row % 2 === 0 ? 0 : -40 - Math.floor(rand() * 50);
+    while (x < size) {
+      const w = 92 + Math.floor(rand() * 86);
+      const inset = 4 + rand() * 2.4;
+      const jitter = (rand() - 0.5) * 18;
+      const sx = x + inset;
+      const sy = y + inset;
+      const sw = w - inset * 2;
+      const sh = rowH - inset * 2;
+      g.fillStyle = shade(opts.base, jitter);
+      g.beginPath();
+      g.moveTo(sx + 3, sy);
+      g.lineTo(sx + sw - 2, sy + 1);
+      g.lineTo(sx + sw, sy + sh - 3);
+      g.lineTo(sx + 1, sy + sh);
+      g.closePath();
+      g.fill();
+
+      g.fillStyle = `rgba(255,255,255,${0.07 + rand() * 0.06})`;
+      g.fillRect(sx + 2, sy + 2, sw - 4, 7);
+      g.fillStyle = `rgba(255,255,255,${0.04 + rand() * 0.04})`;
+      g.fillRect(sx + 2, sy + 2, 6, sh - 4);
+      g.fillStyle = `rgba(0,0,0,${0.16 + rand() * 0.1})`;
+      g.fillRect(sx + 2, sy + sh - 8, sw - 4, 6);
+      g.fillRect(sx + sw - 7, sy + 2, 5, sh - 4);
+
+      if (rand() > 0.62) {
+        g.strokeStyle = opts.crack;
+        g.globalAlpha = 0.28 + rand() * 0.2;
+        g.lineWidth = 1.1;
+        g.beginPath();
+        let cx = sx + 10 + rand() * (sw - 20);
+        let cy = sy + 10 + rand() * (sh - 20);
+        g.moveTo(cx, cy);
+        for (let s = 0; s < 3; s++) {
+          cx += (rand() - 0.5) * 22;
+          cy += (rand() - 0.5) * 18;
+          g.lineTo(cx, cy);
+        }
+        g.stroke();
+        g.globalAlpha = 1;
+      }
+      x += w;
     }
+    y += rowH;
+    row += 1;
   }
-  g.strokeStyle = opts.crack;
-  g.lineWidth = 1.1;
-  for (let i = 0; i < 10; i++) {
-    g.beginPath();
-    let x = 20 + Math.random() * (size - 40);
-    let y = 20 + Math.random() * (size - 40);
-    g.moveTo(x, y);
-    for (let s = 0; s < 4; s++) {
-      x += (Math.random() - 0.5) * 28;
-      y += (Math.random() - 0.5) * 28;
-      g.lineTo(x, y);
-    }
-    g.globalAlpha = 0.22;
-    g.stroke();
-    g.globalAlpha = 1;
-  }
+
   if (opts.vein) {
     g.strokeStyle = opts.vein;
-    g.lineWidth = 2.2;
-    g.globalAlpha = 0.28;
-    g.beginPath();
-    g.moveTo(0, size * 0.5);
-    g.lineTo(size, size * 0.5);
-    g.moveTo(size * 0.5, 0);
-    g.lineTo(size * 0.5, size);
-    g.stroke();
+    g.lineWidth = 3.4;
+    g.globalAlpha = 0.55;
+    g.shadowColor = opts.vein;
+    g.shadowBlur = 10;
+    for (let i = 0; i < 7; i++) {
+      g.beginPath();
+      let vx = rand() * size;
+      let vy = rand() * size;
+      g.moveTo(vx, vy);
+      for (let s = 0; s < 8; s++) {
+        vx += (rand() - 0.45) * 90;
+        vy += (rand() - 0.5) * 70;
+        g.lineTo(vx, vy);
+      }
+      g.stroke();
+    }
+    g.shadowBlur = 0;
     g.globalAlpha = 1;
   }
+
   if (opts.gold) {
     g.strokeStyle = opts.gold;
-    g.lineWidth = 3;
-    g.globalAlpha = 0.4;
-    g.strokeRect(10, 10, size - 20, size - 20);
+    g.lineWidth = 2.2;
+    g.globalAlpha = 0.42;
+    for (let i = 0; i < 5; i++) {
+      const gy = 80 + i * 180 + rand() * 40;
+      g.beginPath();
+      g.moveTo(0, gy);
+      for (let x = 0; x <= size; x += 40) g.lineTo(x, gy + Math.sin(x * 0.04 + i) * 10);
+      g.stroke();
+    }
     g.globalAlpha = 1;
   }
-  noise(g, size, 0.08, opts.base);
-  return mapsFrom(c, 6, 3.4);
+
+  const ao = g.createRadialGradient(size / 2, size / 2, size * 0.28, size / 2, size / 2, size * 0.72);
+  ao.addColorStop(0, "rgba(0,0,0,0)");
+  ao.addColorStop(1, "rgba(0,0,0,0.38)");
+  g.fillStyle = ao;
+  g.fillRect(0, 0, size, size);
+
+  noise(g, size, 0.07, opts.base);
+  return mapsFrom(c, 1, 1, false, true);
+}
+
+export function aoOverlay(
+  pillars: { x: number; y: number; r: number }[],
+  bounds: { minX: number; maxX: number; minY: number; maxY: number },
+): THREE.CanvasTexture {
+  const size = 1024;
+  const { c, g } = canvas(size);
+  g.clearRect(0, 0, size, size);
+  const w = bounds.maxX - bounds.minX;
+  const d = bounds.maxY - bounds.minY;
+  const toU = (x: number) => ((x - bounds.minX) / w) * size;
+  const toV = (y: number) => ((y - bounds.minY) / d) * size;
+
+  const edge = g.createLinearGradient(0, 0, 0, size);
+  edge.addColorStop(0, "rgba(0,0,0,0.42)");
+  edge.addColorStop(0.08, "rgba(0,0,0,0)");
+  edge.addColorStop(0.92, "rgba(0,0,0,0)");
+  edge.addColorStop(1, "rgba(0,0,0,0.42)");
+  g.fillStyle = edge;
+  g.fillRect(0, 0, size, size);
+  const side = g.createLinearGradient(0, 0, size, 0);
+  side.addColorStop(0, "rgba(0,0,0,0.38)");
+  side.addColorStop(0.07, "rgba(0,0,0,0)");
+  side.addColorStop(0.93, "rgba(0,0,0,0)");
+  side.addColorStop(1, "rgba(0,0,0,0.38)");
+  g.fillStyle = side;
+  g.fillRect(0, 0, size, size);
+
+  for (const p of pillars) {
+    const u = toU(p.x);
+    const v = toV(p.y);
+    const r = (p.r / w) * size * 2.4;
+    const grd = g.createRadialGradient(u, v, r * 0.2, u, v, r);
+    grd.addColorStop(0, "rgba(0,0,0,0.45)");
+    grd.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = grd;
+    g.beginPath();
+    g.arc(u, v, r, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+
+export function fractureTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const { c, g } = canvas(size);
+  g.clearRect(0, 0, size, size);
+  g.strokeStyle = "rgba(255, 214, 140, 0.9)";
+  g.lineWidth = 3;
+  g.shadowColor = "#f0b35a";
+  g.shadowBlur = 8;
+  for (let i = 0; i < 11; i++) {
+    const a = (i / 11) * Math.PI * 2 + 0.2;
+    g.beginPath();
+    g.moveTo(128, 128);
+    let x = 128;
+    let y = 128;
+    for (let s = 0; s < 5; s++) {
+      x += Math.cos(a + (Math.random() - 0.5) * 0.5) * (16 + Math.random() * 14);
+      y += Math.sin(a + (Math.random() - 0.5) * 0.5) * (16 + Math.random() * 14);
+      g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  g.beginPath();
+  g.arc(128, 128, 28, 0, Math.PI * 2);
+  g.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 export function medallionTexture(accent: string, gold: string): THREE.CanvasTexture {
@@ -224,8 +368,9 @@ export function abyssTexture(kind: "lava" | "crystal" | "void" | "sanctuary"): T
     grd.addColorStop(1, "#120604");
     g.fillStyle = grd;
     g.fillRect(0, 0, size, size);
-    g.strokeStyle = "rgba(255,180,80,0.35)";
-    for (let i = 0; i < 18; i++) {
+    g.strokeStyle = "rgba(255,180,80,0.45)";
+    g.lineWidth = 3;
+    for (let i = 0; i < 22; i++) {
       g.beginPath();
       g.moveTo(Math.random() * size, Math.random() * size);
       g.lineTo(Math.random() * size, Math.random() * size);
