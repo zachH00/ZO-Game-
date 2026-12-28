@@ -22,7 +22,7 @@ export const BOONS: Boon[] = [
   { id: "bram-swift", owner: "bram", name: "Iron March", desc: "Bram moves faster under fire." },
   { id: "bram-heart", owner: "bram", name: "Bastion Heart", desc: "Bram gains max HP." },
   { id: "shared-flask", owner: "shared", name: "Shared Mercy", desc: "The Soul Flask gains a charge. Spend it wisely." },
-  { id: "risk-glass", owner: "shared", name: "Glass Vow", desc: "Relic: both hit harder next rooms, but the flask starts thinner." },
+  { id: "risk-glass", owner: "shared", name: "Glass Vow", desc: "Relic: both hit harder, but max HP drops and the flask starts thinner." },
 ];
 
 export function draftChoices(owner: "vex" | "bram", taken: Set<string>): Boon[] {
@@ -49,6 +49,8 @@ export function keeperLine(deaths: number, killer: string | null, wins: number):
     shieldedRusher: "They adapted to your range. Circle the shield. Strike the back.",
     mortarSplitter: "You huddled. The dungeon answered with fire from above. Split, then cross the beam.",
     riftStalker: "They severed the Tether because you leaned on it. Make the beam a surprise, not a habit.",
+    kilnHeart: "The Kiln Heart slams, charges, and spits embers. Split the tells. Do not stand in the rings.",
+    ossuaryHeart: "The Ossuary Heart fans crystal, plants glass, and blinks. Watch the floor, then the flash.",
     sovereign: "The Split Sovereign wants you apart and afraid. Cross the beam anyway.",
     bleed: "One of you fell and the ring went cold. Embers are scarce. Spend the revive like a blade.",
     hazard: "The floor itself took you. Watch the telegraphs. The dungeon always tells the truth first.",

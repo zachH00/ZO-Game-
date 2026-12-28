@@ -166,8 +166,8 @@ export class CombatWorld {
 
   private spawnEncounter(floor: number, room: number, boss: boolean, bias: EnemyKind[]): void {
     if (boss) {
-      if (floor === 1) this.spawn("ashWretch", 640, 220, 220, 26);
-      else if (floor === 2) this.spawn("kilnSpitter", 640, 210, 260, 24);
+      if (floor === 1) this.spawn("kilnHeart", 640, 220, 280, 32);
+      else if (floor === 2) this.spawn("ossuaryHeart", 640, 210, 300, 30);
       else this.spawn("sovereign", 640, 230, 520, 34);
       const extras = floor === 3 ? 2 : 3;
       for (let i = 0; i < extras; i++) this.spawn(bias[i % bias.length] ?? "ashWretch", 280 + i * 280, 500, 36 + floor * 6);
@@ -183,9 +183,10 @@ export class CombatWorld {
   }
 
   spawn(kind: EnemyKind, x: number, y: number, hp: number, radius?: number): Enemy {
-    const e = createEnemy({ id: this.nextId++, x, y, hp, kind, radius: radius ?? (kind === "sovereign" ? 34 : 16) });
+    const bossRadius = kind === "sovereign" ? 34 : kind === "kilnHeart" || kind === "ossuaryHeart" ? 30 : 16;
+    const e = createEnemy({ id: this.nextId++, x, y, hp, kind, radius: radius ?? bossRadius });
     if (kind === "shieldedRusher") e.shielded = true;
-    if (kind === "sovereign") e.phase = 1;
+    if (kind === "sovereign" || kind === "kilnHeart" || kind === "ossuaryHeart") e.phase = 1;
     this.enemies.push(e);
     return e;
   }
@@ -267,6 +268,7 @@ export class CombatWorld {
     p.attackCd = Math.max(0, p.attackCd - dt);
     p.dashCd = Math.max(0, p.dashCd - dt);
     p.abilityCd = Math.max(0, p.abilityCd - dt);
+    p.pulseCd = Math.max(0, p.pulseCd - dt);
     p.iframe = Math.max(0, p.iframe - dt);
     p.hurtFlash = Math.max(0, p.hurtFlash - dt);
     p.parryWindow = Math.max(0, p.parryWindow - dt);
@@ -309,7 +311,7 @@ export class CombatWorld {
 
     if (intent.attack && p.attackCd <= 0) this.basicAttack(id);
     if (intent.ability && p.abilityCd <= 0) this.ability(id);
-    if (id === "bram" && intent.pulse && p.abilityCd <= 0) this.linkPulse();
+    if (id === "bram" && intent.pulse && p.pulseCd <= 0) this.linkPulse();
     if (intent.flask) {
       const drank = drinkFlask(this.flask, p);
       if (drank.ok) {
@@ -334,7 +336,7 @@ export class CombatWorld {
         let diff = Math.abs(ang - p.facing);
         if (diff > Math.PI) diff = Math.PI * 2 - diff;
         if (d < range + e.radius && diff < arc) {
-          this.damageEnemy(e, this.boons.has("vex-edge") ? 13 : 10, p);
+          this.damageEnemy(e, (this.boons.has("vex-edge") ? 13 : 10) * this.hitMul(), p);
           applyMark(e, this.boons.has("vex-mark") ? 5.5 : 3.8);
           this.events.push({ type: "mark" });
           hit = true;
@@ -350,7 +352,7 @@ export class CombatWorld {
             vx: Math.cos(a) * 420,
             vy: Math.sin(a) * 420,
             r: 5,
-            damage: 8,
+            damage: 8 * this.hitMul(),
             life: 0.55,
             from: "vex",
             hostile: false,
@@ -362,7 +364,7 @@ export class CombatWorld {
       p.attackCd = 0.42;
       this.roomStats.meleeAttacks += 1;
       for (const e of this.enemies) {
-        if (dist(p, e) < 50 + e.radius) this.damageEnemy(e, 16, p);
+        if (dist(p, e) < 50 + e.radius) this.damageEnemy(e, 16 * this.hitMul(), p);
       }
       this.burst(p.x + Math.cos(p.facing) * 24, p.y + Math.sin(p.facing) * 24, "#f0b35a", 8);
     }
@@ -389,15 +391,16 @@ export class CombatWorld {
   private shatter(p: Player): void {
     p.abilityCd = this.boons.has("bram-slam") ? 2.6 : 3.4;
     const radius = this.boons.has("bram-slam") ? 92 : 74;
+    const mul = this.hitMul();
     const result = shatterSlam(p, radius, this.enemies, {
-      baseDamage: 14,
-      markedBurst: this.boons.has("bram-burst") ? 48 : 34,
+      baseDamage: 14 * mul,
+      markedBurst: (this.boons.has("bram-burst") ? 48 : 34) * mul,
       stunSeconds: 1.25,
     });
     if (this.anchor && dist(p, this.anchor) < 160) {
       shatterSlam(this.anchor, radius * 0.85, this.enemies, {
-        baseDamage: 10,
-        markedBurst: 22,
+        baseDamage: 10 * mul,
+        markedBurst: 22 * mul,
         stunSeconds: 0.8,
       });
       this.burst(this.anchor.x, this.anchor.y, "#ffe7a3", 16);
@@ -424,10 +427,10 @@ export class CombatWorld {
     const vex = this.players.vex;
     const bram = this.players.bram;
     if (vex.state !== "alive" || bram.state !== "alive") return;
-    bram.abilityCd = 3.8;
+    bram.pulseCd = 3.8;
     this.roomStats.tetherUses += 1;
     const width = this.boons.has("bram-beam") ? 16 : 11;
-    const dmg = this.boons.has("bram-beam") ? 26 : 20;
+    const dmg = (this.boons.has("bram-beam") ? 26 : 20) * this.hitMul();
     const segments: [Vec2, Vec2][] = this.anchor
       ? [
           [vex, this.anchor],
@@ -456,6 +459,10 @@ export class CombatWorld {
       const e = this.enemies.find((x) => x.id === id);
       if (e) this.float(e.x, e.y - 16, "TETHER", "#d7b8ff");
     }
+  }
+
+  private hitMul(): number {
+    return this.boons.has("risk-glass") ? 1.25 : 1;
   }
 
   private damageEnemy(e: Enemy, amount: number, from: Player): void {
@@ -545,6 +552,34 @@ export class CombatWorld {
           e.telegraph = 0.28;
           e.attackCd = 1.4;
         }
+      } else if (e.kind === "kilnHeart") {
+        e.phase = e.hp / e.maxHp < 0.5 ? 2 : 1;
+        const n = norm(target.x - e.x, target.y - e.y);
+        const spd = e.phase === 2 ? 62 : 42;
+        e.x += n.x * spd * dt;
+        e.y += n.y * spd * dt;
+        if (e.attackCd <= 0) {
+          e.pattern = (e.pattern + 1) % 3;
+          e.telegraph = e.pattern === 1 ? 0.42 : 0.62;
+          e.attackCd = e.phase === 2 ? 1.25 : 1.7;
+        }
+      } else if (e.kind === "ossuaryHeart") {
+        e.phase = e.hp / e.maxHp < 0.5 ? 2 : 1;
+        e.shielded = e.phase === 2 && Math.sin(this.time * 2.4) > 0.35;
+        if (d < 200) {
+          const n = norm(e.x - target.x, e.y - target.y);
+          e.x += n.x * 78 * dt;
+          e.y += n.y * 78 * dt;
+        } else if (d > 300) {
+          const n = norm(target.x - e.x, target.y - e.y);
+          e.x += n.x * 64 * dt;
+          e.y += n.y * 64 * dt;
+        }
+        if (e.attackCd <= 0) {
+          e.pattern = (e.pattern + 1) % 3;
+          e.telegraph = e.pattern === 2 ? 0.38 : 0.58;
+          e.attackCd = e.phase === 2 ? 1.35 : 1.85;
+        }
       } else if (e.kind === "sovereign") {
         const n = norm(target.x - e.x, target.y - e.y);
         e.x += n.x * (e.phase === 3 ? 80 : 50) * dt;
@@ -559,13 +594,113 @@ export class CombatWorld {
       e.y = clamp(e.y, ARENA.minY, ARENA.maxY);
       this.resolvePillars(e);
 
-      if (d < e.radius + target.radius + 2 && e.kind !== "kilnSpitter") {
-        this.hurtPlayer(target, 8 + this.floor * 1.5, e.kind);
+      if (d < e.radius + target.radius + 2 && e.kind !== "kilnSpitter" && e.kind !== "ossuaryHeart") {
+        this.hurtPlayer(target, (e.kind === "kilnHeart" ? 14 : 8) + this.floor * 1.5, e.kind);
       }
     }
   }
 
+  private fireBolt(x: number, y: number, angle: number, speed: number, damage: number, radius = 7): void {
+    this.projectiles.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      r: radius,
+      damage,
+      life: 2.2,
+      from: "enemy",
+      hostile: true,
+    });
+  }
+
   private resolveEnemyAttack(e: Enemy, target: Player): void {
+    if (e.kind === "kilnHeart") {
+      if (e.pattern === 0) {
+        const spots = [
+          { x: target.x, y: target.y },
+          { x: target.x + 70, y: target.y - 40 },
+          { x: target.x - 64, y: target.y + 48 },
+        ];
+        for (const s of spots) {
+          this.hazards.push({
+            x: clamp(s.x, ARENA.minX, ARENA.maxX),
+            y: clamp(s.y, ARENA.minY, ARENA.maxY),
+            r: e.phase === 2 ? 62 : 50,
+            telegraph: 0.72,
+            active: 0,
+            damage: 15 + this.floor * 2,
+          });
+        }
+        if (e.phase === 2) {
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2;
+            this.hazards.push({
+              x: clamp(e.x + Math.cos(a) * 110, ARENA.minX, ARENA.maxX),
+              y: clamp(e.y + Math.sin(a) * 110, ARENA.minY, ARENA.maxY),
+              r: 36,
+              telegraph: 0.9,
+              active: 0,
+              damage: 12 + this.floor,
+            });
+          }
+        }
+      } else if (e.pattern === 1) {
+        const n = norm(target.x - e.x, target.y - e.y);
+        e.x = clamp(e.x + n.x * 150, ARENA.minX, ARENA.maxX);
+        e.y = clamp(e.y + n.y * 150, ARENA.minY, ARENA.maxY);
+        this.burst(e.x, e.y, "#ff7a3c", 16);
+        this.shake = Math.max(this.shake, 7);
+        if (dist(e, target) < e.radius + target.radius + 18) this.hurtPlayer(target, 16 + this.floor, e.kind);
+      } else {
+        const base = Math.atan2(target.y - e.y, target.x - e.x);
+        const count = e.phase === 2 ? 7 : 5;
+        for (let i = 0; i < count; i++) {
+          const a = base + (i - (count - 1) / 2) * 0.18;
+          this.fireBolt(e.x, e.y, a, 250, 11 + this.floor, 8);
+        }
+      }
+      return;
+    }
+    if (e.kind === "ossuaryHeart") {
+      if (e.pattern === 0) {
+        const base = Math.atan2(target.y - e.y, target.x - e.x);
+        const count = e.phase === 2 ? 9 : 7;
+        for (let i = 0; i < count; i++) {
+          const a = base + (i - (count - 1) / 2) * 0.16;
+          this.fireBolt(e.x, e.y, a, 230, 10 + this.floor, 6);
+        }
+      } else if (e.pattern === 1) {
+        const cx = (this.players.vex.x + this.players.bram.x) / 2;
+        const cy = (this.players.vex.y + this.players.bram.y) / 2;
+        for (let i = 0; i < 3; i++) {
+          const a = this.time * 0.7 + (i / 3) * Math.PI * 2;
+          this.hazards.push({
+            x: clamp(cx + Math.cos(a) * 78, ARENA.minX, ARENA.maxX),
+            y: clamp(cy + Math.sin(a) * 78, ARENA.minY, ARENA.maxY),
+            r: 46,
+            telegraph: 0.95,
+            active: 0,
+            damage: 14 + this.floor * 2,
+          });
+        }
+      } else {
+        const corners = [
+          { x: 280, y: 200 },
+          { x: 1000, y: 200 },
+          { x: 300, y: 520 },
+          { x: 980, y: 520 },
+        ];
+        const dest = corners[Math.floor(this.time * 3) % corners.length]!;
+        this.burst(e.x, e.y, "#7ad7ff", 14);
+        e.x = dest.x;
+        e.y = dest.y;
+        this.burst(e.x, e.y, "#e8fbff", 18);
+        const base = Math.atan2(target.y - e.y, target.x - e.x);
+        for (const spread of [-0.28, 0, 0.28]) this.fireBolt(e.x, e.y, base + spread, 270, 12 + this.floor, 6);
+      }
+      return;
+    }
     if (e.kind === "kilnSpitter" || (e.kind === "sovereign" && e.phase !== 2)) {
       const n = norm(target.x - e.x, target.y - e.y);
       this.projectiles.push({
@@ -631,7 +766,7 @@ export class CombatWorld {
                   pr.from = "parry";
                   pr.vx *= -1.15;
                   pr.vy *= -1.15;
-                  pr.damage = 18;
+                  pr.damage = 18 * this.hitMul();
                   this.events.push({ type: "parry" });
                   this.float(p.x, p.y - 22, "PARRY", "#ffe7a3");
                 } else {

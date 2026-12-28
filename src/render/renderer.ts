@@ -1,365 +1,252 @@
+import * as THREE from "three";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import type { CombatWorld } from "../sim/world";
-import type { CharId, Enemy, Player } from "../sim/types";
+import { CombatFx } from "./fx";
+import { createFoe, updateFoe, type FoeRig } from "./foes";
+import { createBram, createVex, updateHero, type HeroRig } from "./heroes";
+import { BIOMES, Worldscape, biomeForFloor, combatPillars, sanctuaryPillars } from "./worldscape";
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
-
-const FLOOR_PALETTES = [
-  { floor: "#2a1810", grout: "#1a0e0a", accent: "#ff7a3c", fog: "rgba(80,24,8,0.18)" },
-  { floor: "#142028", grout: "#0c1418", accent: "#7ad7ff", fog: "rgba(20,60,80,0.2)" },
-  { floor: "#1c1428", grout: "#100c18", accent: "#e8c27a", fog: "rgba(70,30,90,0.22)" },
-];
 
 export class Renderer {
   scale = 1;
   offsetX = 0;
   offsetY = 0;
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera: THREE.PerspectiveCamera;
+  private composer: EffectComposer;
+  private bloom: UnrealBloomPass;
+  private sun: THREE.DirectionalLight;
+  private hemi: THREE.HemisphereLight;
+  private fill: THREE.PointLight;
+  private worldscape = new Worldscape();
+  private fx = new CombatFx();
+  private vex: HeroRig;
+  private bram: HeroRig;
+  private hubVex: HeroRig;
+  private hubBram: HeroRig;
+  private foes = new Map<number, FoeRig>();
+  private actors = new THREE.Group();
+  private raycaster = new THREE.Raycaster();
+  private ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private ndc = new THREE.Vector2();
+  private hit = new THREE.Vector3();
+  private aim = { x: 640, y: 360 };
+  private aimMark: THREE.Mesh;
+  private camTarget = new THREE.Vector3(640, 0, 380);
+  private camPos = new THREE.Vector3(640, 520, 980);
+  private last = performance.now();
+  private sceneKey = "";
+  private useBloom = true;
 
-  constructor(private ctx: CanvasRenderingContext2D) {}
+  constructor(canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.38;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.setClearColor(0x07050b, 1);
+
+    this.camera = new THREE.PerspectiveCamera(42, 1, 8, 4000);
+    this.scene.fog = new THREE.FogExp2(0x120c10, 0.0012);
+    this.scene.add(this.worldscape.root, this.worldscape.lights, this.actors, this.fx.root);
+
+    this.hemi = new THREE.HemisphereLight(0xffe6c8, 0x2a1818, 0.95);
+    this.sun = new THREE.DirectionalLight(0xffc08a, 2.15);
+    this.sun.position.set(420, 720, 180);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.camera.near = 40;
+    this.sun.shadow.camera.far = 1800;
+    this.sun.shadow.camera.left = -700;
+    this.sun.shadow.camera.right = 700;
+    this.sun.shadow.camera.top = 700;
+    this.sun.shadow.camera.bottom = -700;
+    this.sun.shadow.bias = -0.0008;
+    this.fill = new THREE.PointLight(0xffe0c0, 22, 620, 2);
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.fill);
+    this.aimMark = new THREE.Mesh(
+      new THREE.RingGeometry(7, 11, 24),
+      new THREE.MeshBasicMaterial({ color: "#ffe7a3", transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    this.aimMark.rotation.x = -Math.PI / 2;
+    this.aimMark.visible = false;
+    this.scene.add(this.aimMark);
+
+    this.vex = createVex();
+    this.bram = createBram();
+    this.hubVex = createVex();
+    this.hubBram = createBram();
+    this.actors.add(this.vex.root, this.bram.root, this.hubVex.root, this.hubBram.root);
+
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), 0.42, 0.32, 0.78);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+
+    this.rebuild("sanctuary", sanctuaryPillars(), true);
+  }
 
   resize(canvas: HTMLCanvasElement): void {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.6);
     const w = window.innerWidth;
     const h = window.innerHeight;
-    canvas.width = Math.floor(w * dpr);
-    canvas.height = Math.floor(h * dpr);
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.setSize(w, h, false);
+    this.composer.setSize(w, h);
+    this.bloom.setSize(Math.floor(w * 0.5), Math.floor(h * 0.5));
+    this.camera.aspect = w / Math.max(1, h);
+    this.camera.updateProjectionMatrix();
     canvas.style.width = `${w}px`;
     canvas.style.height = `${h}px`;
     this.scale = Math.min(w / VIEW_W, h / VIEW_H);
     this.offsetX = (w - VIEW_W * this.scale) / 2;
     this.offsetY = (h - VIEW_H * this.scale) / 2;
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
   toView(clientX: number, clientY: number, canvas: HTMLCanvasElement): { x: number; y: number } {
     const r = canvas.getBoundingClientRect();
-    return {
-      x: (clientX - r.left - this.offsetX) / this.scale,
-      y: (clientY - r.top - this.offsetY) / this.scale,
-    };
-  }
-
-  private begin(): void {
-    const { ctx } = this;
-    ctx.setTransform(
-      (window.devicePixelRatio || 1) * this.scale,
-      0,
-      0,
-      (window.devicePixelRatio || 1) * this.scale,
-      this.offsetX * (window.devicePixelRatio || 1),
-      this.offsetY * (window.devicePixelRatio || 1),
-    );
+    this.ndc.x = ((clientX - r.left) / r.width) * 2 - 1;
+    this.ndc.y = -((clientY - r.top) / r.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    const ok = this.raycaster.ray.intersectPlane(this.ground, this.hit);
+    if (!ok) return { x: 640, y: 360 };
+    this.aim.x = this.hit.x;
+    this.aim.y = this.hit.z;
+    return { x: this.hit.x, y: this.hit.z };
   }
 
   clearMenu(): void {
-    const { ctx } = this;
-    const dpr = window.devicePixelRatio || 1;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#07050b";
-    ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
-    this.begin();
-    this.drawSanctuaryBackdrop(0.55);
+    this.drawSanctuaryBackdrop(0.82);
+  }
+
+  drawSanctuaryBackdrop(_alpha = 1): void {
+    const dt = this.delta();
+    this.ensureScene("sanctuary", sanctuaryPillars(), true, "sanctuary");
+    this.applyLook("sanctuary");
+    this.vex.root.visible = false;
+    this.bram.root.visible = false;
+    this.hubVex.root.visible = true;
+    this.hubBram.root.visible = true;
+    this.hubVex.root.position.set(430, 0, 430);
+    this.hubBram.root.position.set(850, 0, 430);
+    this.hubVex.root.rotation.y = 0.2;
+    this.hubBram.root.rotation.y = -0.2;
+    this.hubVex.body.position.y = Math.sin(performance.now() / 400) * 0.6;
+    this.hubBram.body.position.y = Math.sin(performance.now() / 460) * 0.5;
+    this.hideFoes();
+    this.fx.root.visible = false;
+    this.aimMark.visible = false;
+    this.frameCamera(640, 300, 180, 0, dt, true);
+    this.worldscape.tick(performance.now() / 1000);
+    this.present();
   }
 
   drawWorld(world: CombatWorld, camShake: number): void {
-    const { ctx } = this;
-    const dpr = window.devicePixelRatio || 1;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#07050b";
-    ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
-    this.begin();
-
-    const pal = FLOOR_PALETTES[(world.floor - 1) % FLOOR_PALETTES.length]!;
-    ctx.save();
-    ctx.translate((Math.random() - 0.5) * camShake, (Math.random() - 0.5) * camShake);
-    this.drawArena(pal);
-    this.drawHazards(world);
-    this.drawAnchor(world);
-    this.drawBeam(world);
-
-    const drawables: { y: number; draw: () => void }[] = [];
-    for (const p of world.pillars) {
-      drawables.push({ y: p.y, draw: () => this.drawPillar(p.x, p.y, p.r, p.h, pal.accent) });
-    }
-    for (const e of world.enemies) drawables.push({ y: e.y, draw: () => this.drawEnemy(e) });
-    for (const id of ["vex", "bram"] as CharId[]) {
-      const pl = world.players[id];
-      drawables.push({ y: pl.y, draw: () => this.drawPlayer(pl, world) });
-    }
-    drawables.sort((a, b) => a.y - b.y);
-    for (const d of drawables) d.draw();
-
-    this.drawProjectiles(world);
-    this.drawParticles(world);
-    this.drawFloaters(world);
-    ctx.restore();
-
-    ctx.fillStyle = pal.fog;
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-    const vig = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, 160, VIEW_W / 2, VIEW_H / 2, 620);
-    vig.addColorStop(0, "rgba(0,0,0,0)");
-    vig.addColorStop(1, "rgba(0,0,0,0.55)");
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    const dt = this.delta();
+    const biome = biomeForFloor(world.floor);
+    this.ensureScene(`combat:${world.floor}:${world.room}:${world.boss ? 1 : 0}`, combatPillars(world), false, biome);
+    this.applyLook(biome);
+    this.fx.root.visible = true;
+    this.hubVex.root.visible = false;
+    this.hubBram.root.visible = false;
+    this.vex.root.visible = true;
+    this.bram.root.visible = true;
+    updateHero(this.vex, world.players.vex, world.time, dt);
+    updateHero(this.bram, world.players.bram, world.time, dt);
+    this.syncFoes(world);
+    this.fx.sync(world, world.time);
+    this.aimMark.visible = true;
+    this.aimMark.position.set(this.aim.x, 1.1, this.aim.y);
+    const midX = (world.players.vex.x + world.players.bram.x) / 2;
+    const midZ = (world.players.vex.y + world.players.bram.y) / 2;
+    const sep = Math.hypot(world.players.vex.x - world.players.bram.x, world.players.vex.y - world.players.bram.y);
+    this.frameCamera(midX, midZ, sep, camShake, dt, false);
+    this.fill.position.set(world.players.vex.x, 40, world.players.vex.y);
+    this.worldscape.tick(world.time);
+    this.present();
   }
 
-  drawSanctuaryBackdrop(alpha = 1): void {
-    const { ctx } = this;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = "#1a1014";
-    ctx.beginPath();
-    ctx.ellipse(VIEW_W / 2, 560, 420, 90, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#3a2418";
-    ctx.fillRect(VIEW_W / 2 - 70, 300, 140, 180);
-    ctx.fillStyle = "#ff7a3c";
-    ctx.beginPath();
-    ctx.arc(VIEW_W / 2, 360, 18, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+  private delta(): number {
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    return dt;
   }
 
-  private drawArena(pal: (typeof FLOOR_PALETTES)[0]): void {
-    const { ctx } = this;
-    ctx.fillStyle = pal.floor;
-    ctx.beginPath();
-    ctx.moveTo(90, 120);
-    ctx.lineTo(1190, 120);
-    ctx.lineTo(1240, 660);
-    ctx.lineTo(40, 660);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.strokeStyle = pal.grout;
-    ctx.lineWidth = 1;
-    for (let x = 80; x <= 1200; x += 48) {
-      ctx.beginPath();
-      ctx.moveTo(x, 130);
-      ctx.lineTo(x - 20, 650);
-      ctx.stroke();
-    }
-    for (let y = 140; y <= 640; y += 36) {
-      ctx.beginPath();
-      ctx.moveTo(70, y);
-      ctx.lineTo(1210, y);
-      ctx.stroke();
-    }
-
-    ctx.strokeStyle = pal.accent;
-    ctx.globalAlpha = 0.45;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(78, 108, 1124, 548);
-    ctx.globalAlpha = 1;
+  private ensureScene(key: string, pillars: { x: number; y: number; r: number; h: number }[], sanctuary: boolean, biome: keyof typeof BIOMES): void {
+    if (this.sceneKey === key) return;
+    this.sceneKey = key;
+    this.worldscape.rebuild(biome, pillars, sanctuary);
   }
 
-  private drawPillar(x: number, y: number, r: number, h: number, accent: string): void {
-    const { ctx } = this;
-    ctx.fillStyle = "rgba(0,0,0,0.35)";
-    ctx.beginPath();
-    ctx.ellipse(x, y + 8, r * 1.15, r * 0.45, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#2a2230";
-    ctx.fillRect(x - r * 0.7, y - h, r * 1.4, h);
-    ctx.fillStyle = "#3c3244";
-    ctx.beginPath();
-    ctx.ellipse(x, y - h, r * 0.75, r * 0.32, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = accent;
-    ctx.globalAlpha = 0.5;
-    ctx.strokeRect(x - r * 0.7, y - h, r * 1.4, h);
-    ctx.globalAlpha = 1;
+  private rebuild(biome: keyof typeof BIOMES, pillars: { x: number; y: number; r: number; h: number }[], sanctuary: boolean): void {
+    this.worldscape.rebuild(biome, pillars, sanctuary);
+    this.sceneKey = sanctuary ? "sanctuary" : biome;
   }
 
-  private drawPlayer(p: Player, world: CombatWorld): void {
-    const { ctx } = this;
-    ctx.fillStyle = "rgba(0,0,0,0.38)";
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y + 10, p.radius * 1.2, p.radius * 0.45, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (p.state === "soulBleed") {
-      ctx.strokeStyle = `rgba(255,90,120,${0.45 + Math.sin(world.time * 8) * 0.25})`;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 52, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = "rgba(255,90,120,0.12)";
-      ctx.fill();
-    }
-
-    const body = p.id === "vex" ? "#6cf0ff" : "#f0b35a";
-    const cloak = p.id === "vex" ? "#163844" : "#4a2e12";
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    if (p.hurtFlash > 0) ctx.globalAlpha = 0.55;
-    if (p.iframe > 0) ctx.globalAlpha = 0.7;
-
-    ctx.fillStyle = cloak;
-    ctx.beginPath();
-    ctx.moveTo(-12, 8);
-    ctx.lineTo(0, p.id === "bram" ? -34 : -30);
-    ctx.lineTo(12, 8);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = body;
-    ctx.beginPath();
-    ctx.arc(0, -10, p.id === "bram" ? 13 : 11, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = "#fff6e0";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, -8);
-    ctx.lineTo(Math.cos(p.facing) * 22, -8 + Math.sin(p.facing) * 16);
-    ctx.stroke();
-
-    if (p.id === "bram" && p.shieldUp) {
-      ctx.strokeStyle = "rgba(240,179,90,0.9)";
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.arc(0, -6, 26, p.facing - 1.05, p.facing + 1.05);
-      ctx.stroke();
-    }
-    ctx.restore();
+  private applyLook(biome: keyof typeof BIOMES): void {
+    const look = BIOMES[biome];
+    this.scene.fog = new THREE.FogExp2(look.fog, look.fogDensity);
+    this.scene.background = new THREE.Color(look.fog);
+    this.hemi.color.set(look.sun);
+    this.hemi.groundColor.set(look.fill);
+    this.sun.color.set(look.sunColor);
+    this.renderer.setClearColor(look.fog, 1);
   }
 
-  private drawEnemy(e: Enemy): void {
-    const { ctx } = this;
-    ctx.fillStyle = "rgba(0,0,0,0.35)";
-    ctx.beginPath();
-    ctx.ellipse(e.x, e.y + 8, e.radius * 1.1, e.radius * 0.4, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (e.telegraph > 0) {
-      ctx.strokeStyle = "rgba(255,80,60,0.85)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(e.x, e.y, e.radius + 16, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    const colors: Record<string, string> = {
-      ashWretch: "#c45a3a",
-      kilnSpitter: "#d98a3a",
-      shieldedRusher: "#8a8f9c",
-      mortarSplitter: "#b85cff",
-      riftStalker: "#9a6bff",
-      sovereign: "#e8c27a",
-    };
-    ctx.fillStyle = colors[e.kind] ?? "#c45a3a";
-    ctx.beginPath();
-    ctx.arc(e.x, e.y - 6, e.radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#1a1014";
-    ctx.beginPath();
-    ctx.arc(e.x + Math.cos(e.facing) * 6, e.y - 8, 3, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (e.shielded) {
-      ctx.strokeStyle = "#d0d6e2";
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(e.x, e.y - 6, e.radius + 6, e.facing - 0.9, e.facing + 0.9);
-      ctx.stroke();
-    }
-    if (e.marked) {
-      ctx.strokeStyle = "#6cf0ff";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(e.x, e.y - 6, e.radius + 8, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    const w = e.radius * 2;
-    ctx.fillStyle = "#1a1014";
-    ctx.fillRect(e.x - e.radius, e.y - e.radius - 16, w, 4);
-    ctx.fillStyle = "#ff6b4a";
-    ctx.fillRect(e.x - e.radius, e.y - e.radius - 16, w * Math.max(0, e.hp / e.maxHp), 4);
+  private frameCamera(x: number, z: number, sep: number, shake: number, dt: number, sanctuary: boolean): void {
+    const dist = sanctuary ? 680 : THREE.MathUtils.clamp(470 + sep * 0.42, 500, 740);
+    const height = sanctuary ? 300 : dist * 0.66;
+    const back = sanctuary ? 560 : dist * 0.68;
+    const sway = sanctuary ? Math.sin(performance.now() / 2400) * 40 : 0;
+    const targetPos = new THREE.Vector3(x + sway, height, z + back);
+    const targetLook = new THREE.Vector3(x, sanctuary ? 28 : 18, z - 20);
+    const k = 1 - Math.exp(-dt * 4.2);
+    this.camPos.lerp(targetPos, k);
+    this.camTarget.lerp(targetLook, k);
+    const jx = (Math.random() - 0.5) * shake * 0.55;
+    const jz = (Math.random() - 0.5) * shake * 0.55;
+    this.camera.position.set(this.camPos.x + jx, this.camPos.y, this.camPos.z + jz);
+    this.camera.lookAt(this.camTarget);
+    this.sun.position.set(x - 220, 640, z - 280);
+    this.sun.target.position.set(x, 0, z);
+    this.sun.target.updateMatrixWorld();
   }
 
-  private drawProjectiles(world: CombatWorld): void {
-    const { ctx } = this;
-    for (const p of world.projectiles) {
-      ctx.fillStyle = p.hostile ? "#ff6b4a" : p.from === "parry" ? "#ffe7a3" : "#6cf0ff";
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  private drawHazards(world: CombatWorld): void {
-    const { ctx } = this;
-    for (const h of world.hazards) {
-      ctx.beginPath();
-      ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2);
-      if (h.telegraph > 0) {
-        ctx.strokeStyle = "rgba(255,90,60,0.9)";
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.fillStyle = "rgba(255,90,60,0.12)";
-        ctx.fill();
-      } else {
-        ctx.fillStyle = "rgba(255,140,60,0.45)";
-        ctx.fill();
+  private syncFoes(world: CombatWorld): void {
+    const live = new Set(world.enemies.map((e) => e.id));
+    for (const [id, rig] of this.foes) {
+      if (!live.has(id)) {
+        this.actors.remove(rig.root);
+        this.foes.delete(id);
       }
     }
-  }
-
-  private drawAnchor(world: CombatWorld): void {
-    if (!world.anchor) return;
-    const { ctx } = this;
-    const a = world.anchor;
-    ctx.strokeStyle = "#6cf0ff";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(a.x, a.y, 14, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(a.x - 10, a.y);
-    ctx.lineTo(a.x + 10, a.y);
-    ctx.moveTo(a.x, a.y - 10);
-    ctx.lineTo(a.x, a.y + 10);
-    ctx.stroke();
-  }
-
-  private drawBeam(world: CombatWorld): void {
-    if (world.beamTimer <= 0) return;
-    const { ctx } = this;
-    ctx.strokeStyle = `rgba(215,184,255,${Math.min(1, world.beamTimer * 6)})`;
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    if (world.anchor) {
-      ctx.moveTo(world.players.vex.x, world.players.vex.y);
-      ctx.lineTo(world.anchor.x, world.anchor.y);
-      ctx.lineTo(world.players.bram.x, world.players.bram.y);
-    } else {
-      ctx.moveTo(world.players.vex.x, world.players.vex.y);
-      ctx.lineTo(world.players.bram.x, world.players.bram.y);
+    for (const e of world.enemies) {
+      let rig = this.foes.get(e.id);
+      if (!rig) {
+        rig = createFoe(e.kind);
+        this.foes.set(e.id, rig);
+        this.actors.add(rig.root);
+      }
+      updateFoe(rig, e, world.time, world.sovereignSplit);
     }
-    ctx.stroke();
   }
 
-  private drawParticles(world: CombatWorld): void {
-    const { ctx } = this;
-    for (const p of world.particles) {
-      ctx.globalAlpha = Math.max(0, p.life / p.max);
-      ctx.fillStyle = p.color;
-      ctx.fillRect(p.x, p.y, p.size, p.size);
-    }
-    ctx.globalAlpha = 1;
+  private hideFoes(): void {
+    for (const rig of this.foes.values()) this.actors.remove(rig.root);
+    this.foes.clear();
   }
 
-  private drawFloaters(world: CombatWorld): void {
-    const { ctx } = this;
-    ctx.font = "700 13px Trebuchet MS, sans-serif";
-    ctx.textAlign = "center";
-    for (const f of world.floaters) {
-      ctx.globalAlpha = Math.max(0, f.life / 0.7);
-      ctx.fillStyle = f.color;
-      ctx.fillText(f.text, f.x, f.y);
-    }
-    ctx.globalAlpha = 1;
+  private present(): void {
+    if (this.useBloom) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
   }
 }

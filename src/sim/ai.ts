@@ -72,7 +72,7 @@ export function thinkPartner(world: CombatWorld, id: CharId): Intent {
       const t = ((e.x - vx.x) * abx + (e.y - vx.y) * aby) / (abx * abx + aby * aby + 0.001);
       return t > 0.15 && t < 0.85;
     });
-    if (between.length >= 2 && dist(world.players.vex, world.players.bram) > 90) {
+    if (between.length >= 2 && dist(world.players.vex, world.players.bram) > 90 && me.pulseCd <= 0) {
       intent.pulse = true;
     } else if (marked && dist(me, marked) < 86) {
       intent.ability = true;

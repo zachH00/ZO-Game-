@@ -1,0 +1,85 @@
+import * as THREE from "three";
+
+export const GEO = {
+  box: new THREE.BoxGeometry(1, 1, 1),
+  sphere: new THREE.SphereGeometry(1, 16, 12),
+  sphereHi: new THREE.SphereGeometry(1, 24, 18),
+  cyl: new THREE.CylinderGeometry(1, 1, 1, 16),
+  cyl6: new THREE.CylinderGeometry(1, 1, 1, 6),
+  cone: new THREE.ConeGeometry(1, 1, 12),
+  torus: new THREE.TorusGeometry(1, 0.12, 8, 24),
+  ring: new THREE.RingGeometry(0.72, 1, 32),
+  circle: new THREE.CircleGeometry(1, 32),
+  plane: new THREE.PlaneGeometry(1, 1),
+  octa: new THREE.OctahedronGeometry(1, 0),
+  icosa: new THREE.IcosahedronGeometry(1, 0),
+  capsule: new THREE.CapsuleGeometry(0.45, 0.7, 4, 10),
+  hex: new THREE.CylinderGeometry(1, 1, 0.12, 6),
+};
+
+for (const g of Object.values(GEO)) g.userData.shared = true;
+
+export function std(opts: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({ roughness: 0.72, metalness: 0.12, ...opts });
+}
+
+export function glow(color: string, intensity = 1.4, opacity = 1): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    color,
+    emissive: color,
+    emissiveIntensity: intensity,
+    roughness: 0.28,
+    metalness: 0.2,
+    transparent: opacity < 1,
+    opacity,
+  });
+}
+
+export function put(
+  parent: THREE.Object3D,
+  geo: THREE.BufferGeometry,
+  mat: THREE.Material,
+  x: number,
+  y: number,
+  z: number,
+  sx = 1,
+  sy = 1,
+  sz = 1,
+  cast = true,
+): THREE.Mesh {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.scale.set(sx, sy, sz);
+  m.castShadow = cast;
+  m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+
+export function disposeTree(root: THREE.Object3D, disposeShared = false): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh && !(obj as THREE.Points).isPoints && !(obj as THREE.Line).isLine && !(obj as THREE.Sprite).isSprite) return;
+    const geom = (mesh as THREE.Mesh).geometry;
+    if (geom && (disposeShared || !geom.userData.shared)) geom.dispose();
+    const mat = (mesh as THREE.Mesh).material;
+    const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
+    for (const m of mats) {
+      if (!m) continue;
+      if (!disposeShared && m.userData.shared) continue;
+      const stdMat = m as THREE.MeshStandardMaterial;
+      stdMat.map?.dispose();
+      stdMat.normalMap?.dispose();
+      stdMat.roughnessMap?.dispose();
+      m.dispose();
+    }
+  });
+}
+
+export function clearGroup(group: THREE.Group): void {
+  while (group.children.length) {
+    const child = group.children[0]!;
+    group.remove(child);
+    disposeTree(child);
+  }
+}

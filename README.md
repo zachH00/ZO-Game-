@@ -4,7 +4,7 @@
 
 Public desktop build. Open the link in a PC browser and play. No sign-in required.
 
-A desktop PC prototype of Zach and Owen's two-player co-op action roguelike. Two distinct heroes share one flask, one revive budget, and one dungeon that learns how you fight.
+A desktop PC prototype of Zach and Owen's two-player co-op action roguelike. Two distinct heroes share one flask, one revive budget, and one dungeon that learns how you fight. The live build uses a **Three.js 3D renderer** with an angled co-op camera, procedural biome materials, and articulated hero silhouettes.
 
 This repo is the playable feel-test: snappy combat, co-op combos, short escalating runs, and a Sanctuary hub between deaths. Target **widescreen desktop browsers** with keyboard + mouse, shared 2P keyboard, and PC gamepads.
 
@@ -12,7 +12,7 @@ This repo is the playable feel-test: snappy combat, co-op combos, short escalati
 
 **Vex & Bram** is a punishing two-player co-op roguelike.
 
-- **Hades 1 & 2:** snappy combat, dash i-frames, angled 2.5D arenas, punchy boon drafts, and a between-run hub.
+- **Hades 1 & 2:** snappy combat, dash i-frames, angled 3D arenas, punchy boon drafts, and a between-run hub.
 - **It Takes Two:** two genuinely different kits that only sing when they work together.
 - **The Binding of Isaac:** tight room-to-room dungeon crawl and risk/reward relics.
 - **Cult of the Lamb:** crisp dark-occult shapes, dodge-roll snap, and a Sanctuary between runs.
@@ -153,7 +153,7 @@ Pad 1 drives P1 / the solo hero. Pad 2 drives P2 in local co-op.
 
 ## Codebase architecture
 
-Vite + TypeScript + HTML5 Canvas. Simulation is deterministic and unit-tested; rendering, input, and audio sit on top. No runtime art or sound assets.
+Vite + TypeScript + Three.js / WebGL. Simulation is deterministic and unit-tested; rendering, input, and audio sit on top. No runtime art or sound assets — textures, characters, and VFX are generated in code.
 
 ```
 ZO-Game-/
@@ -170,7 +170,7 @@ ZO-Game-/
     style.css             HUD and menu chrome
     audio/sfx.ts          Procedural Web Audio + mute
     input/input.ts        Keyboard, mouse, Gamepad API
-    render/renderer.ts    2.5D arena, shadows, telegraphs, particles
+    render/               Three.js 3D renderer, heroes, foes, biomes, VFX
     sim/
       types.ts            Shared combat types
       combat.ts           Mark, Shatter, player/enemy factories
@@ -181,7 +181,7 @@ ZO-Game-/
       run.ts              Run reset helpers
       world.ts            Live room simulation
       ai.ts               Solo co-op partner brain
-  tests/                  Combat, tether, flask, revive, director, permadeath
+  tests/                  Combat, tether, flask, revive, director, permadeath, playtest kits
 ```
 
 **Data flow:** `input` / `ai` produce intents → `CombatWorld.step` resolves combat → `Game` advances scenes → `Renderer` + HUD draw the frame.
@@ -209,7 +209,7 @@ npm run preview   # serve the production build
 
 - Online co-op (lockstep or rollback) so Zach and Owen can play from two machines
 - More heroes, dual-boon synergies, and cursed relics with sharper risk/reward
-- Camera experiments: closer Hades follow-cam vs locked arena, plus hit-pause tuning
+- Camera experiments: closer Hades follow-cam vs locked arena, plus hit-pause tuning on the 3D co-op rig
 - Richer Split Sovereign tells, more Rift Stalker sever rules, and elite room variants
 - Sanctuary upgrades that persist across deaths without softening permadeath
 - Local replay / death recap so the Keeper can quote the exact combo that failed

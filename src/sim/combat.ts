@@ -27,6 +27,7 @@ export function createEnemy(opts: {
     facing: 0,
     shielded: opts.kind === "shieldedRusher",
     phase: 1,
+    pattern: 0,
   };
 }
 
@@ -53,6 +54,7 @@ export function createPlayer(
     attackCd: 0,
     combo: 0,
     abilityCd: 0,
+    pulseCd: 0,
     shieldUp: false,
     parryWindow: 0,
     hurtFlash: 0,

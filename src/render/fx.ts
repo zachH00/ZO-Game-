@@ -1,0 +1,212 @@
+import * as THREE from "three";
+import { GEO, glow, put } from "./kit";
+import type { CombatWorld } from "../sim/world";
+import { BLEED_RING_RADIUS } from "../sim/revive";
+
+export class CombatFx {
+  readonly root = new THREE.Group();
+  private projectiles: THREE.Mesh[] = [];
+  private hazards: THREE.Mesh[] = [];
+  private bleed: THREE.Mesh[] = [];
+  private slam: THREE.Mesh;
+  private beam: THREE.Mesh;
+  private beam2: THREE.Mesh;
+  private sparks: THREE.Points;
+  private anchor: THREE.Group;
+  private floaters: THREE.Sprite[] = [];
+  private projMatHostile = glow("#ff6b4a", 2);
+  private projMatVex = glow("#6cf0ff", 2);
+  private projMatParry = glow("#ffe7a3", 2.2);
+  private particlePool: THREE.Mesh[] = [];
+
+  constructor() {
+    this.beam = new THREE.Mesh(GEO.cyl, glow("#d7b8ff", 2.6, 0.85));
+    this.beam2 = new THREE.Mesh(GEO.cyl, glow("#9af7ff", 2.2, 0.7));
+    this.beam.visible = false;
+    this.beam2.visible = false;
+    this.root.add(this.beam, this.beam2);
+
+    const sparkPos = new Float32Array(48 * 3);
+    const sparkGeo = new THREE.BufferGeometry();
+    sparkGeo.setAttribute("position", new THREE.BufferAttribute(sparkPos, 3));
+    this.sparks = new THREE.Points(sparkGeo, new THREE.PointsMaterial({ color: "#efe0ff", size: 5, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.sparks.visible = false;
+    this.root.add(this.sparks);
+
+    this.anchor = new THREE.Group();
+    put(this.anchor, GEO.cyl, glow("#6cf0ff", 1.4), 0, 16, 0, 5, 32, 5, false);
+    put(this.anchor, GEO.octa, glow("#b48cff", 2), 0, 36, 0, 6, 8, 6, false);
+    const rune = put(this.anchor, GEO.torus, glow("#9af7ff", 2), 0, 8, 0, 12, 12, 12, false);
+    rune.rotation.x = Math.PI / 2;
+    this.anchor.visible = false;
+    this.root.add(this.anchor);
+
+    this.slam = new THREE.Mesh(GEO.ring, new THREE.MeshBasicMaterial({ color: "#f0b35a", transparent: true, opacity: 0.0, side: THREE.DoubleSide }));
+    this.slam.rotation.x = -Math.PI / 2;
+    this.root.add(this.slam);
+
+    for (let i = 0; i < 160; i++) {
+      const m = new THREE.Mesh(GEO.sphere, glow("#ffffff", 1.4, 0.9));
+      m.visible = false;
+      m.castShadow = false;
+      this.particlePool.push(m);
+      this.root.add(m);
+    }
+    for (let i = 0; i < 2; i++) {
+      const ring = new THREE.Mesh(GEO.torus, glow("#ff5a78", 1.8, 0.85));
+      ring.rotation.x = Math.PI / 2;
+      ring.visible = false;
+      this.bleed.push(ring);
+      this.root.add(ring);
+    }
+  }
+
+  sync(world: CombatWorld, time: number): void {
+    this.syncList(this.projectiles, world.projectiles.length, () => {
+      const m = new THREE.Mesh(GEO.sphere, this.projMatHostile);
+      this.root.add(m);
+      return m;
+    });
+    world.projectiles.forEach((p, i) => {
+      const m = this.projectiles[i]!;
+      m.visible = true;
+      m.position.set(p.x, 12, p.y);
+      m.scale.setScalar(p.r);
+      m.material = p.hostile ? this.projMatHostile : p.from === "parry" ? this.projMatParry : this.projMatVex;
+    });
+    for (let i = world.projectiles.length; i < this.projectiles.length; i++) this.projectiles[i]!.visible = false;
+
+    this.syncList(this.hazards, world.hazards.length, () => {
+      const m = new THREE.Mesh(GEO.circle, new THREE.MeshBasicMaterial({ color: "#ff5a3c", transparent: true, opacity: 0.35, side: THREE.DoubleSide }));
+      m.rotation.x = -Math.PI / 2;
+      this.root.add(m);
+      return m;
+    });
+    world.hazards.forEach((h, i) => {
+      const m = this.hazards[i]!;
+      m.visible = true;
+      m.position.set(h.x, 0.7, h.y);
+      m.scale.setScalar(h.r);
+      const mat = m.material as THREE.MeshBasicMaterial;
+      mat.opacity = h.telegraph > 0 ? 0.28 + Math.sin(time * 16) * 0.1 : 0.62;
+      mat.color.set(h.telegraph > 0 ? "#ff5a3c" : "#ffb15a");
+    });
+    for (let i = world.hazards.length; i < this.hazards.length; i++) this.hazards[i]!.visible = false;
+
+    const parts = world.particles;
+    for (let i = 0; i < this.particlePool.length; i++) {
+      const mesh = this.particlePool[i]!;
+      const p = parts[i];
+      if (!p) {
+        mesh.visible = false;
+        continue;
+      }
+      mesh.visible = true;
+      mesh.position.set(p.x, 10 + (1 - p.life / p.max) * 16, p.y);
+      mesh.scale.setScalar(p.size * 0.7);
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      mat.color.set(p.color);
+      mat.emissive.set(p.color);
+      mat.opacity = Math.max(0, p.life / p.max);
+    }
+
+    (["vex", "bram"] as const).forEach((id, i) => {
+      const p = world.players[id];
+      const ring = this.bleed[i]!;
+      ring.visible = p.state === "soulBleed";
+      ring.position.set(p.x, 1.2, p.y);
+      ring.scale.setScalar(BLEED_RING_RADIUS);
+      ring.rotation.z = time * 1.5;
+    });
+
+    if (world.anchor) {
+      this.anchor.visible = true;
+      this.anchor.position.set(world.anchor.x, 0, world.anchor.y);
+      this.anchor.rotation.y = time * 1.4;
+      this.anchor.position.y = Math.sin(time * 3) * 1.5;
+    } else this.anchor.visible = false;
+
+    if (world.beamTimer > 0) {
+      this.placeBeam(this.beam, world.players.vex, world.anchor ?? world.players.bram, time);
+      if (world.anchor) {
+        this.beam2.visible = true;
+        this.placeBeam(this.beam2, world.anchor, world.players.bram, time + 1);
+      } else this.beam2.visible = false;
+      this.sparks.visible = true;
+      this.scatterSparks(world, time);
+    } else {
+      this.beam.visible = false;
+      this.beam2.visible = false;
+      this.sparks.visible = false;
+    }
+
+    this.slam.position.set(world.players.bram.x, 0.8, world.players.bram.y);
+    const slamMat = this.slam.material as THREE.MeshBasicMaterial;
+    if (world.players.bram.abilityCd > 3.1) {
+      slamMat.opacity = 0.55;
+      this.slam.scale.setScalar(40 + (3.4 - world.players.bram.abilityCd) * 80);
+    } else slamMat.opacity *= 0.86;
+
+    this.syncFloaters(world);
+  }
+
+  private placeBeam(mesh: THREE.Mesh, a: { x: number; y: number }, b: { x: number; y: number }, time: number): void {
+    mesh.visible = true;
+    const dx = b.x - a.x;
+    const dz = b.y - a.y;
+    const len = Math.hypot(dx, dz) || 1;
+    mesh.position.set((a.x + b.x) / 2, 16 + Math.sin(time * 30) * 1.2, (a.y + b.y) / 2);
+    mesh.scale.set(2.4 + Math.sin(time * 40) * 0.5, len, 2.4);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx / len, 0, dz / len));
+  }
+
+  private scatterSparks(world: CombatWorld, time: number): void {
+    const pos = this.sparks.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const a = world.players.vex;
+    const b = world.players.bram;
+    for (let i = 0; i < pos.count; i++) {
+      const t = (i / pos.count + time * 0.8) % 1;
+      const via = world.anchor && t > 0.5;
+      const u = via ? (t - 0.5) * 2 : world.anchor ? t * 2 : t;
+      const p0 = via ? world.anchor! : a;
+      const p1 = via ? b : world.anchor ?? b;
+      pos.setXYZ(i, p0.x + (p1.x - p0.x) * u, 16 + Math.sin(time * 20 + i) * 6, p0.y + (p1.y - p0.y) * u);
+    }
+    pos.needsUpdate = true;
+  }
+
+  private syncFloaters(world: CombatWorld): void {
+    while (this.floaters.length < world.floaters.length) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false }));
+      this.floaters.push(s);
+      this.root.add(s);
+    }
+    world.floaters.forEach((f, i) => {
+      const sprite = this.floaters[i]!;
+      sprite.visible = true;
+      sprite.position.set(f.x, 36, f.y);
+      sprite.scale.set(42, 16, 1);
+      let canvas = sprite.userData.canvas as HTMLCanvasElement | undefined;
+      if (!canvas) {
+        canvas = document.createElement("canvas");
+        canvas.width = 128;
+        canvas.height = 48;
+        sprite.userData.canvas = canvas;
+        sprite.material.map = new THREE.CanvasTexture(canvas);
+      }
+      const g = canvas.getContext("2d")!;
+      g.clearRect(0, 0, 128, 48);
+      g.font = "700 28px Trebuchet MS, sans-serif";
+      g.textAlign = "center";
+      g.fillStyle = f.color;
+      g.globalAlpha = Math.max(0, f.life / 0.7);
+      g.fillText(f.text, 64, 34);
+      sprite.material.map!.needsUpdate = true;
+    });
+    for (let i = world.floaters.length; i < this.floaters.length; i++) this.floaters[i]!.visible = false;
+  }
+
+  private syncList(list: THREE.Mesh[], count: number, make: () => THREE.Mesh): void {
+    while (list.length < count) list.push(make());
+  }
+}

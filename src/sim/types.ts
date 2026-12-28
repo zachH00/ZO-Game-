@@ -6,6 +6,8 @@ export type EnemyKind =
   | "shieldedRusher"
   | "mortarSplitter"
   | "riftStalker"
+  | "kilnHeart"
+  | "ossuaryHeart"
   | "sovereign";
 
 export interface Vec2 {
@@ -31,6 +33,7 @@ export interface Enemy {
   facing: number;
   shielded: boolean;
   phase: number;
+  pattern: number;
 }
 
 export interface Player {
@@ -52,6 +55,7 @@ export interface Player {
   attackCd: number;
   combo: number;
   abilityCd: number;
+  pulseCd: number;
   shieldUp: boolean;
   parryWindow: number;
   hurtFlash: number;

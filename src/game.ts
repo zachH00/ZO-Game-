@@ -41,9 +41,7 @@ export class Game {
   hud: HTMLElement;
 
   constructor(canvas: HTMLCanvasElement, overlay: HTMLElement, hud: HTMLElement) {
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("Canvas unsupported");
-    this.renderer = new Renderer(ctx);
+    this.renderer = new Renderer(canvas);
     this.input = new Input(canvas);
     this.overlay = overlay;
     this.hud = hud;
@@ -133,10 +131,7 @@ export class Game {
     if (this.bannerT > 0) this.bannerT -= dt;
 
     if (this.scene === "combat") this.renderer.drawWorld(this.world, this.world.shake);
-    else {
-      this.renderer.clearMenu();
-      if (this.scene === "sanctuary") this.renderer.drawSanctuaryBackdrop(1);
-    }
+    else this.renderer.drawSanctuaryBackdrop(this.scene === "sanctuary" ? 1 : 0.82);
     this.paintHud();
     this.input.endFrame();
     requestAnimationFrame((t) => this.frame(t));
@@ -273,7 +268,7 @@ export class Game {
         <div class="mid-hud">
           <div>${FLOOR_NAMES[this.floor]} · ${this.room > this.roomsPerFloor ? "Boss" : `Room ${this.room}`}</div>
           <div class="flask">Soul Flask ${"◆".repeat(this.world.flask.charges)}${"◇".repeat(Math.max(0, this.world.flask.maxCharges - this.world.flask.charges))}</div>
-          <div>Embers ${this.world.revive.soulEmbers} · Tether ${this.world.players.bram.abilityCd <= 0 ? "READY" : "charging"}</div>
+          <div>Embers ${this.world.revive.soulEmbers} · Tether ${this.world.players.bram.pulseCd <= 0 ? "READY" : "charging"}</div>
         </div>
         <div class="portrait bram">
           <div class="name">Bram · Ward ${b.state !== "alive" ? "· BLEEDING" : ""}</div>
