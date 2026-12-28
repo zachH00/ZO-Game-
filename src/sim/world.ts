@@ -1,0 +1,764 @@
+import type { Intent } from "../input/input";
+import { applyMark, clamp, createEnemy, createPlayer, dist, norm, shatterSlam, tickMarks } from "./combat";
+import { createDuoStats, recordRoomBehavior, type DuoStats, type RoomBehavior } from "./director";
+import { createFlask, drinkFlask } from "./flask";
+import { createReviveState, downPlayer, tickRevive, type ReviveState } from "./revive";
+import { applyTetherBeam } from "./tether";
+import type { CharId, Enemy, EnemyKind, Player, SoulFlask, Vec2 } from "./types";
+
+export interface Projectile {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  damage: number;
+  life: number;
+  from: "enemy" | "vex" | "parry";
+  hostile: boolean;
+}
+
+export interface Pillar {
+  x: number;
+  y: number;
+  r: number;
+  h: number;
+}
+
+export interface Hazard {
+  x: number;
+  y: number;
+  r: number;
+  telegraph: number;
+  active: number;
+  damage: number;
+}
+
+export interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  max: number;
+  color: string;
+  size: number;
+}
+
+export interface Floater {
+  x: number;
+  y: number;
+  text: string;
+  life: number;
+  color: string;
+}
+
+export interface Anchor {
+  x: number;
+  y: number;
+  life: number;
+}
+
+export interface CombatEvent {
+  type: "hit" | "mark" | "shatter" | "dash" | "beam" | "parry" | "flask" | "hurt" | "boom" | "down";
+}
+
+const ARENA = { minX: 70, maxX: 1210, minY: 90, maxY: 640 };
+
+export class CombatWorld {
+  players: Record<CharId, Player>;
+  enemies: Enemy[] = [];
+  projectiles: Projectile[] = [];
+  pillars: Pillar[] = [];
+  hazards: Hazard[] = [];
+  particles: Particle[] = [];
+  floaters: Floater[] = [];
+  flask: SoulFlask = createFlask(3);
+  revive: ReviveState;
+  anchor: Anchor | null = null;
+  beamTimer = 0;
+  beamA: Vec2 = { x: 0, y: 0 };
+  beamB: Vec2 = { x: 0, y: 0 };
+  shake = 0;
+  hitstop = 0;
+  events: CombatEvent[] = [];
+  nextId = 1;
+  floor = 1;
+  room = 1;
+  boss = false;
+  cleared = false;
+  lastKiller: EnemyKind | "hazard" | "bleed" = "ashWretch";
+  stats: DuoStats = createDuoStats();
+  roomStats: RoomBehavior = { rangedAttacks: 0, meleeAttacks: 0, clumpSeconds: 0, splitSeconds: 0, tetherUses: 0 };
+  boons = new Set<string>();
+  time = 0;
+  sovereignSplit = false;
+
+  constructor() {
+    this.players = {
+      vex: createPlayer("vex", { x: 520, y: 380, hp: 100, maxHp: 100 }),
+      bram: createPlayer("bram", { x: 700, y: 400, hp: 130, maxHp: 130 }),
+    };
+    this.revive = createReviveState({ soulEmbers: 3, bleedDuration: 8 });
+    this.syncRevivePlayers();
+  }
+
+  private syncRevivePlayers(): void {
+    this.revive.players.vex = this.players.vex;
+    this.revive.players.bram = this.players.bram;
+  }
+
+  startRoom(floor: number, room: number, boss: boolean, bias: EnemyKind[]): void {
+    this.floor = floor;
+    this.room = room;
+    this.boss = boss;
+    this.cleared = false;
+    this.enemies = [];
+    this.projectiles = [];
+    this.hazards = [];
+    this.particles = [];
+    this.floaters = [];
+    this.anchor = null;
+    this.beamTimer = 0;
+    this.sovereignSplit = false;
+    this.roomStats = { rangedAttacks: 0, meleeAttacks: 0, clumpSeconds: 0, splitSeconds: 0, tetherUses: 0 };
+    this.players.vex.x = 500;
+    this.players.vex.y = 390;
+    this.players.bram.x = 720;
+    this.players.bram.y = 410;
+    for (const p of [this.players.vex, this.players.bram]) {
+      if (p.state !== "alive") {
+        p.state = "alive";
+        p.hp = Math.round(p.maxHp * 0.5);
+      }
+      p.vx = 0;
+      p.vy = 0;
+    }
+    this.layoutPillars(floor);
+    this.spawnEncounter(floor, room, boss, bias);
+  }
+
+  private layoutPillars(floor: number): void {
+    const sets: Pillar[][] = [
+      [
+        { x: 340, y: 240, r: 28, h: 70 },
+        { x: 940, y: 250, r: 28, h: 70 },
+        { x: 360, y: 520, r: 26, h: 64 },
+        { x: 920, y: 510, r: 26, h: 64 },
+      ],
+      [
+        { x: 420, y: 220, r: 24, h: 78 },
+        { x: 860, y: 220, r: 24, h: 78 },
+        { x: 640, y: 360, r: 30, h: 86 },
+        { x: 300, y: 470, r: 22, h: 60 },
+        { x: 980, y: 470, r: 22, h: 60 },
+      ],
+      [
+        { x: 300, y: 300, r: 26, h: 80 },
+        { x: 980, y: 300, r: 26, h: 80 },
+        { x: 640, y: 200, r: 22, h: 70 },
+        { x: 500, y: 520, r: 24, h: 66 },
+        { x: 800, y: 520, r: 24, h: 66 },
+      ],
+    ];
+    this.pillars = sets[(floor - 1) % sets.length]!.map((p) => ({ ...p }));
+  }
+
+  private spawnEncounter(floor: number, room: number, boss: boolean, bias: EnemyKind[]): void {
+    if (boss) {
+      if (floor === 1) this.spawn("ashWretch", 640, 220, 220, 26);
+      else if (floor === 2) this.spawn("kilnSpitter", 640, 210, 260, 24);
+      else this.spawn("sovereign", 640, 230, 520, 34);
+      const extras = floor === 3 ? 2 : 3;
+      for (let i = 0; i < extras; i++) this.spawn(bias[i % bias.length] ?? "ashWretch", 280 + i * 280, 500, 36 + floor * 6);
+      return;
+    }
+    const count = 4 + room + floor;
+    for (let i = 0; i < count; i++) {
+      const kind = i % 3 === 0 ? (bias[0] ?? "ashWretch") : i % 3 === 1 ? "ashWretch" : (bias[1] ?? "kilnSpitter");
+      const x = 220 + ((i * 173) % 840);
+      const y = 180 + ((i * 97) % 380);
+      this.spawn(kind, x, y, 28 + floor * 8 + room * 3);
+    }
+  }
+
+  spawn(kind: EnemyKind, x: number, y: number, hp: number, radius?: number): Enemy {
+    const e = createEnemy({ id: this.nextId++, x, y, hp, kind, radius: radius ?? (kind === "sovereign" ? 34 : 16) });
+    if (kind === "shieldedRusher") e.shielded = true;
+    if (kind === "sovereign") e.phase = 1;
+    this.enemies.push(e);
+    return e;
+  }
+
+  applyBoon(id: string): void {
+    this.boons.add(id);
+    if (id === "vex-heart") {
+      this.players.vex.maxHp += 18;
+      this.players.vex.hp += 18;
+    }
+    if (id === "bram-heart") {
+      this.players.bram.maxHp += 22;
+      this.players.bram.hp += 22;
+    }
+    if (id === "shared-flask") {
+      this.flask.maxCharges += 1;
+      this.flask.charges += 1;
+    }
+  }
+
+  refillFlaskPartial(): void {
+    this.flask.charges = Math.min(this.flask.maxCharges, this.flask.charges + 1);
+  }
+
+  step(dt: number, intents: Record<CharId, Intent>): void {
+    this.events = [];
+    if (this.hitstop > 0) {
+      this.hitstop -= dt;
+      this.decayFx(dt * 0.25);
+      return;
+    }
+    this.time += dt;
+    this.trackBehavior(dt);
+    this.updatePlayer("vex", intents.vex, dt);
+    this.updatePlayer("bram", intents.bram, dt);
+    this.separatePlayers();
+    this.updateEnemies(dt);
+    this.updateProjectiles(dt);
+    this.updateHazards(dt);
+    tickMarks(this.enemies, dt);
+    for (const e of this.enemies) {
+      if (e.stunned > 0) e.stunned -= dt;
+    }
+    if (this.anchor) {
+      this.anchor.life -= dt;
+      if (this.anchor.life <= 0) this.anchor = null;
+    }
+    if (this.beamTimer > 0) this.beamTimer -= dt;
+    this.syncRevivePlayers();
+    const rev = tickRevive(this.revive, dt);
+    if (rev.revived) {
+      this.burst(this.players[rev.revived].x, this.players[rev.revived].y, "#ffe7a3", 18);
+      this.float(this.players[rev.revived].x, this.players[rev.revived].y - 24, "REVIVED", "#ffe7a3");
+    }
+    if (rev.permadeath) this.lastKiller = this.lastKiller || "bleed";
+    this.enemies = this.enemies.filter((e) => e.hp > 0);
+    if (this.enemies.length === 0 && !this.cleared) {
+      this.cleared = true;
+      this.stats = recordRoomBehavior(this.stats, this.roomStats);
+    }
+    this.decayFx(dt);
+    this.shake = Math.max(0, this.shake - dt * 18);
+  }
+
+  outcome(): "ongoing" | "permadeath" | "cleared" {
+    if (this.revive.outcome === "permadeath") return "permadeath";
+    if (this.cleared) return "cleared";
+    return "ongoing";
+  }
+
+  private trackBehavior(dt: number): void {
+    const d = dist(this.players.vex, this.players.bram);
+    if (d < 90) this.roomStats.clumpSeconds += dt;
+    else this.roomStats.splitSeconds += dt;
+  }
+
+  private updatePlayer(id: CharId, intent: Intent, dt: number): void {
+    const p = this.players[id];
+    p.attackCd = Math.max(0, p.attackCd - dt);
+    p.dashCd = Math.max(0, p.dashCd - dt);
+    p.abilityCd = Math.max(0, p.abilityCd - dt);
+    p.iframe = Math.max(0, p.iframe - dt);
+    p.hurtFlash = Math.max(0, p.hurtFlash - dt);
+    p.parryWindow = Math.max(0, p.parryWindow - dt);
+    if (p.state !== "alive") {
+      p.vx = 0;
+      p.vy = 0;
+      return;
+    }
+
+    const aim = norm(intent.ax, intent.ay);
+    if (aim.x || aim.y) p.facing = Math.atan2(aim.y, aim.x);
+
+    if (p.dashTimer > 0) {
+      p.dashTimer -= dt;
+    } else {
+      const speed = (id === "vex" ? 228 : 168) * (this.boons.has(id === "vex" ? "vex-swift" : "bram-swift") ? 1.12 : 1);
+      const mv = norm(intent.mx, intent.my);
+      p.vx = mv.x * speed;
+      p.vy = mv.y * speed;
+    }
+
+    p.x = clamp(p.x + p.vx * dt, ARENA.minX, ARENA.maxX);
+    p.y = clamp(p.y + p.vy * dt, ARENA.minY, ARENA.maxY);
+    this.resolvePillars(p);
+
+    if (id === "bram") p.shieldUp = intent.shield && p.dashTimer <= 0;
+
+    if (intent.dash && p.dashCd <= 0 && p.dashTimer <= 0) {
+      const dir = intent.mx || intent.my ? norm(intent.mx, intent.my) : { x: Math.cos(p.facing), y: Math.sin(p.facing) };
+      const dashSpeed = id === "vex" ? 620 : 340;
+      p.vx = dir.x * dashSpeed;
+      p.vy = dir.y * dashSpeed;
+      p.dashTimer = id === "vex" ? 0.13 : 0.16;
+      p.dashCd = id === "vex" ? (this.boons.has("vex-dash") ? 0.48 : 0.68) : 0.82;
+      p.iframe = id === "vex" ? 0.18 : 0.12;
+      if (id === "bram") p.parryWindow = 0.18;
+      this.events.push({ type: "dash" });
+      this.burst(p.x, p.y, id === "vex" ? "#6cf0ff" : "#f0b35a", 8);
+    }
+
+    if (intent.attack && p.attackCd <= 0) this.basicAttack(id);
+    if (intent.ability && p.abilityCd <= 0) this.ability(id);
+    if (id === "bram" && intent.pulse && p.abilityCd <= 0) this.linkPulse();
+    if (intent.flask) {
+      const drank = drinkFlask(this.flask, p);
+      if (drank.ok) {
+        this.events.push({ type: "flask" });
+        this.float(p.x, p.y - 20, `+${drank.healed}`, "#9dffb0");
+      }
+    }
+  }
+
+  private basicAttack(id: CharId): void {
+    const p = this.players[id];
+    if (id === "vex") {
+      p.combo = (p.combo + 1) % 3;
+      p.attackCd = this.boons.has("vex-rapid") ? 0.16 : 0.2;
+      this.roomStats.meleeAttacks += 1;
+      const range = 54;
+      const arc = 0.95;
+      let hit = false;
+      for (const e of this.enemies) {
+        const d = dist(p, e);
+        const ang = Math.atan2(e.y - p.y, e.x - p.x);
+        let diff = Math.abs(ang - p.facing);
+        if (diff > Math.PI) diff = Math.PI * 2 - diff;
+        if (d < range + e.radius && diff < arc) {
+          this.damageEnemy(e, this.boons.has("vex-edge") ? 13 : 10, p);
+          applyMark(e, this.boons.has("vex-mark") ? 5.5 : 3.8);
+          this.events.push({ type: "mark" });
+          hit = true;
+        }
+      }
+      if (p.combo === 0) {
+        this.roomStats.rangedAttacks += 1;
+        for (let i = -1; i <= 1; i++) {
+          const a = p.facing + i * 0.22;
+          this.projectiles.push({
+            x: p.x,
+            y: p.y,
+            vx: Math.cos(a) * 420,
+            vy: Math.sin(a) * 420,
+            r: 5,
+            damage: 8,
+            life: 0.55,
+            from: "vex",
+            hostile: false,
+          });
+        }
+      }
+      this.burst(p.x + Math.cos(p.facing) * 28, p.y + Math.sin(p.facing) * 28, "#6cf0ff", hit ? 10 : 5);
+    } else {
+      p.attackCd = 0.42;
+      this.roomStats.meleeAttacks += 1;
+      for (const e of this.enemies) {
+        if (dist(p, e) < 50 + e.radius) this.damageEnemy(e, 16, p);
+      }
+      this.burst(p.x + Math.cos(p.facing) * 24, p.y + Math.sin(p.facing) * 24, "#f0b35a", 8);
+    }
+    this.events.push({ type: "hit" });
+  }
+
+  private ability(id: CharId): void {
+    const p = this.players[id];
+    if (id === "vex") {
+      p.abilityCd = this.boons.has("vex-anchor") ? 3.2 : 4.4;
+      const reach = 150;
+      this.anchor = {
+        x: clamp(p.x + Math.cos(p.facing) * reach, ARENA.minX, ARENA.maxX),
+        y: clamp(p.y + Math.sin(p.facing) * reach, ARENA.minY, ARENA.maxY),
+        life: 6.5,
+      };
+      this.burst(this.anchor.x, this.anchor.y, "#6cf0ff", 14);
+      this.float(this.anchor.x, this.anchor.y - 18, "ANCHOR", "#6cf0ff");
+    } else {
+      this.shatter(p);
+    }
+  }
+
+  private shatter(p: Player): void {
+    p.abilityCd = this.boons.has("bram-slam") ? 2.6 : 3.4;
+    const radius = this.boons.has("bram-slam") ? 92 : 74;
+    const result = shatterSlam(p, radius, this.enemies, {
+      baseDamage: 14,
+      markedBurst: this.boons.has("bram-burst") ? 48 : 34,
+      stunSeconds: 1.25,
+    });
+    if (this.anchor && dist(p, this.anchor) < 160) {
+      shatterSlam(this.anchor, radius * 0.85, this.enemies, {
+        baseDamage: 10,
+        markedBurst: 22,
+        stunSeconds: 0.8,
+      });
+      this.burst(this.anchor.x, this.anchor.y, "#ffe7a3", 16);
+    }
+    if (result.detonatedIds.length) {
+      this.events.push({ type: "shatter" });
+      this.hitstop = 0.08;
+      this.shake = 10;
+      for (const id of result.detonatedIds) {
+        const e = this.enemies.find((x) => x.id === id);
+        if (e) {
+          this.burst(e.x, e.y, "#ffb15a", 20);
+          this.float(e.x, e.y - 18, "SHATTER", "#ffb15a");
+        }
+      }
+    } else {
+      this.events.push({ type: "hit" });
+      this.shake = 5;
+    }
+    this.burst(p.x, p.y, "#f0b35a", 16);
+  }
+
+  private linkPulse(): void {
+    const vex = this.players.vex;
+    const bram = this.players.bram;
+    if (vex.state !== "alive" || bram.state !== "alive") return;
+    bram.abilityCd = 3.8;
+    this.roomStats.tetherUses += 1;
+    const width = this.boons.has("bram-beam") ? 16 : 11;
+    const dmg = this.boons.has("bram-beam") ? 26 : 20;
+    const segments: [Vec2, Vec2][] = this.anchor
+      ? [
+          [vex, this.anchor],
+          [this.anchor, bram],
+        ]
+      : [[vex, bram]];
+    const hit = new Set<number>();
+    for (const [a, b] of segments) {
+      const res = applyTetherBeam(a, b, this.enemies, dmg, width);
+      for (const id of res.hitIds) hit.add(id);
+      this.beamA = a;
+      this.beamB = b;
+    }
+    if (this.anchor) {
+      this.beamA = vex;
+      this.beamB = bram;
+    } else {
+      this.beamA = { x: vex.x, y: vex.y };
+      this.beamB = { x: bram.x, y: bram.y };
+    }
+    this.beamTimer = 0.22;
+    this.events.push({ type: "beam" });
+    this.hitstop = 0.05;
+    this.shake = 7;
+    for (const id of hit) {
+      const e = this.enemies.find((x) => x.id === id);
+      if (e) this.float(e.x, e.y - 16, "TETHER", "#d7b8ff");
+    }
+  }
+
+  private damageEnemy(e: Enemy, amount: number, from: Player): void {
+    let dmg = amount;
+    if (e.shielded) {
+      const ang = Math.atan2(from.y - e.y, from.x - e.x);
+      let diff = Math.abs(ang - e.facing);
+      if (diff > Math.PI) diff = Math.PI * 2 - diff;
+      if (diff < 0.9) dmg *= 0.25;
+    }
+    e.hp -= dmg;
+    this.float(e.x, e.y - 12, `${Math.round(dmg)}`, "#fff4d8");
+    this.burst(e.x, e.y, "#ffd7a1", 5);
+    if (e.kind === "sovereign") this.updateSovereignPhase(e);
+  }
+
+  private updateSovereignPhase(e: Enemy): void {
+    const ratio = e.hp / e.maxHp;
+    if (ratio < 0.66 && e.phase === 1) {
+      e.phase = 2;
+      this.sovereignSplit = true;
+      this.spawn("sovereign", e.x - 90, e.y + 30, Math.max(80, e.hp * 0.45), 26).phase = 2;
+      e.hp = Math.max(80, e.hp * 0.55);
+      this.float(e.x, e.y - 30, "THE CROWN SPLITS", "#f0b35a");
+    } else if (ratio < 0.33 && e.phase === 2) {
+      e.phase = 3;
+    }
+  }
+
+  private updateEnemies(dt: number): void {
+    const living = (["vex", "bram"] as CharId[]).map((id) => this.players[id]).filter((p) => p.state === "alive");
+    if (!living.length) return;
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      e.attackCd -= dt;
+      if (e.stunned > 0) continue;
+      const target = living.slice().sort((a, b) => dist(e, a) - dist(e, b))[0]!;
+      e.facing = Math.atan2(target.y - e.y, target.x - e.x);
+      const d = dist(e, target);
+
+      if (e.telegraph > 0) {
+        e.telegraph -= dt;
+        if (e.telegraph <= 0) this.resolveEnemyAttack(e, target);
+        continue;
+      }
+
+      if (e.kind === "ashWretch" || e.kind === "shieldedRusher") {
+        const spd = e.kind === "shieldedRusher" ? 128 : 96;
+        const n = norm(target.x - e.x, target.y - e.y);
+        e.x += n.x * spd * dt;
+        e.y += n.y * spd * dt;
+        if (d < 34 && e.attackCd <= 0) {
+          e.telegraph = 0.38;
+          e.attackCd = 1.15;
+        }
+      } else if (e.kind === "kilnSpitter") {
+        if (d < 210) {
+          const n = norm(e.x - target.x, e.y - target.y);
+          e.x += n.x * 70 * dt;
+          e.y += n.y * 70 * dt;
+        } else if (d > 280) {
+          const n = norm(target.x - e.x, target.y - e.y);
+          e.x += n.x * 70 * dt;
+          e.y += n.y * 70 * dt;
+        }
+        if (e.attackCd <= 0) {
+          e.telegraph = 0.45;
+          e.attackCd = 1.6;
+        }
+      } else if (e.kind === "mortarSplitter") {
+        const n = norm(target.x - e.x, target.y - e.y);
+        e.x += n.x * 60 * dt;
+        e.y += n.y * 60 * dt;
+        if (e.attackCd <= 0) {
+          e.telegraph = 0.7;
+          e.attackCd = 2.3;
+        }
+      } else if (e.kind === "riftStalker") {
+        const mid = {
+          x: (this.players.vex.x + this.players.bram.x) / 2,
+          y: (this.players.vex.y + this.players.bram.y) / 2,
+        };
+        const n = norm(mid.x - e.x, mid.y - e.y);
+        e.x += n.x * 150 * dt;
+        e.y += n.y * 150 * dt;
+        if (e.attackCd <= 0 && dist(e, mid) < 70) {
+          e.telegraph = 0.28;
+          e.attackCd = 1.4;
+        }
+      } else if (e.kind === "sovereign") {
+        const n = norm(target.x - e.x, target.y - e.y);
+        e.x += n.x * (e.phase === 3 ? 80 : 50) * dt;
+        e.y += n.y * (e.phase === 3 ? 80 : 50) * dt;
+        if (e.attackCd <= 0) {
+          e.telegraph = e.phase === 2 ? 0.55 : 0.7;
+          e.attackCd = e.phase === 3 ? 1.15 : 1.7;
+        }
+      }
+
+      e.x = clamp(e.x, ARENA.minX, ARENA.maxX);
+      e.y = clamp(e.y, ARENA.minY, ARENA.maxY);
+      this.resolvePillars(e);
+
+      if (d < e.radius + target.radius + 2 && e.kind !== "kilnSpitter") {
+        this.hurtPlayer(target, 8 + this.floor * 1.5, e.kind);
+      }
+    }
+  }
+
+  private resolveEnemyAttack(e: Enemy, target: Player): void {
+    if (e.kind === "kilnSpitter" || (e.kind === "sovereign" && e.phase !== 2)) {
+      const n = norm(target.x - e.x, target.y - e.y);
+      this.projectiles.push({
+        x: e.x,
+        y: e.y,
+        vx: n.x * 260,
+        vy: n.y * 260,
+        r: 7,
+        damage: 11 + this.floor,
+        life: 2.2,
+        from: "enemy",
+        hostile: true,
+      });
+      if (e.kind === "sovereign") {
+        for (const spread of [-0.35, 0.35]) {
+          const a = Math.atan2(n.y, n.x) + spread;
+          this.projectiles.push({
+            x: e.x,
+            y: e.y,
+            vx: Math.cos(a) * 240,
+            vy: Math.sin(a) * 240,
+            r: 7,
+            damage: 10 + this.floor,
+            life: 2.2,
+            from: "enemy",
+            hostile: true,
+          });
+        }
+      }
+    } else if (e.kind === "mortarSplitter" || (e.kind === "sovereign" && e.phase === 2)) {
+      const cx = (this.players.vex.x + this.players.bram.x) / 2;
+      const cy = (this.players.vex.y + this.players.bram.y) / 2;
+      this.hazards.push({ x: cx, y: cy, r: 58, telegraph: 0.85, active: 0, damage: 16 + this.floor * 2 });
+    } else if (e.kind === "riftStalker") {
+      this.beamTimer = 0;
+      this.anchor = null;
+      for (const p of [this.players.vex, this.players.bram]) {
+        if (p.state === "alive" && dist(e, p) < 80) this.hurtPlayer(p, 12, e.kind);
+      }
+      this.burst(e.x, e.y, "#c9a0ff", 12);
+    } else {
+      if (dist(e, target) < 46) this.hurtPlayer(target, 12 + this.floor, e.kind);
+    }
+  }
+
+  private updateProjectiles(dt: number): void {
+    for (const pr of this.projectiles) {
+      pr.x += pr.vx * dt;
+      pr.y += pr.vy * dt;
+      pr.life -= dt;
+      if (pr.hostile) {
+        for (const id of ["vex", "bram"] as CharId[]) {
+          const p = this.players[id];
+          if (p.state !== "alive") continue;
+          if (dist(pr, p) < pr.r + p.radius) {
+            if (id === "bram" && p.shieldUp) {
+              const ang = Math.atan2(pr.y - p.y, pr.x - p.x);
+              let diff = Math.abs(ang - p.facing);
+              if (diff > Math.PI) diff = Math.PI * 2 - diff;
+              if (diff < 1.15) {
+                if (p.parryWindow > 0 || this.boons.has("bram-parry")) {
+                  pr.hostile = false;
+                  pr.from = "parry";
+                  pr.vx *= -1.15;
+                  pr.vy *= -1.15;
+                  pr.damage = 18;
+                  this.events.push({ type: "parry" });
+                  this.float(p.x, p.y - 22, "PARRY", "#ffe7a3");
+                } else {
+                  pr.life = 0;
+                  this.burst(pr.x, pr.y, "#f0b35a", 6);
+                }
+                continue;
+              }
+            }
+            this.hurtPlayer(p, pr.damage, "kilnSpitter");
+            pr.life = 0;
+          }
+        }
+      } else {
+        for (const e of this.enemies) {
+          if (dist(pr, e) < pr.r + e.radius) {
+            this.damageEnemy(e, pr.damage, this.players.vex);
+            if (pr.from === "vex") applyMark(e, 3.2);
+            pr.life = 0;
+          }
+        }
+      }
+    }
+    this.projectiles = this.projectiles.filter(
+      (p) => p.life > 0 && p.x > 20 && p.x < 1260 && p.y > 40 && p.y < 700,
+    );
+  }
+
+  private updateHazards(dt: number): void {
+    for (const h of this.hazards) {
+      if (h.telegraph > 0) {
+        h.telegraph -= dt;
+        if (h.telegraph <= 0) {
+          h.active = 0.28;
+          this.events.push({ type: "boom" });
+          this.shake = 8;
+          for (const p of [this.players.vex, this.players.bram]) {
+            if (p.state === "alive" && dist(p, h) < h.r + p.radius) this.hurtPlayer(p, h.damage, "mortarSplitter");
+          }
+        }
+      } else if (h.active > 0) h.active -= dt;
+    }
+    this.hazards = this.hazards.filter((h) => h.telegraph > 0 || h.active > 0);
+  }
+
+  hurtPlayer(p: Player, amount: number, killer: EnemyKind | "hazard" | "bleed"): void {
+    if (p.state !== "alive" || p.iframe > 0) return;
+    p.hp -= amount;
+    p.hurtFlash = 0.18;
+    p.iframe = 0.35;
+    this.events.push({ type: "hurt" });
+    this.shake = Math.max(this.shake, 6);
+    this.lastKiller = killer;
+    if (p.hp <= 0) {
+      p.hp = 0;
+      this.syncRevivePlayers();
+      downPlayer(this.revive, p.id);
+      this.events.push({ type: "down" });
+      this.float(p.x, p.y - 24, "SOUL BLEED", "#ff6b8a");
+    }
+  }
+
+  private resolvePillars(body: { x: number; y: number; radius?: number; r?: number }): void {
+    const radius = body.radius ?? body.r ?? 16;
+    for (const pil of this.pillars) {
+      const dx = body.x - pil.x;
+      const dy = body.y - pil.y;
+      const d = Math.hypot(dx, dy);
+      const min = radius + pil.r;
+      if (d > 0 && d < min) {
+        body.x = pil.x + (dx / d) * min;
+        body.y = pil.y + (dy / d) * min;
+      }
+    }
+  }
+
+  private separatePlayers(): void {
+    const a = this.players.vex;
+    const b = this.players.bram;
+    if (a.state !== "alive" || b.state !== "alive") return;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const d = Math.hypot(dx, dy);
+    const min = a.radius + b.radius - 4;
+    if (d > 0 && d < min) {
+      const push = (min - d) / 2;
+      a.x -= (dx / d) * push;
+      a.y -= (dy / d) * push;
+      b.x += (dx / d) * push;
+      b.y += (dy / d) * push;
+    }
+  }
+
+  burst(x: number, y: number, color: string, n: number): void {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = 40 + Math.random() * 140;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s,
+        life: 0.28 + Math.random() * 0.3,
+        max: 0.5,
+        color,
+        size: 2 + Math.random() * 3,
+      });
+    }
+  }
+
+  float(x: number, y: number, text: string, color: string): void {
+    this.floaters.push({ x, y, text, life: 0.7, color });
+  }
+
+  private decayFx(dt: number): void {
+    for (const p of this.particles) {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+    }
+    this.particles = this.particles.filter((p) => p.life > 0);
+    for (const f of this.floaters) {
+      f.y -= 22 * dt;
+      f.life -= dt;
+    }
+    this.floaters = this.floaters.filter((f) => f.life > 0);
+  }
+}
+
+export const ARENA_BOUNDS = ARENA;
