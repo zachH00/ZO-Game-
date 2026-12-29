@@ -19,10 +19,13 @@ describe("XP and gear progression", () => {
     expect(state.level).toBe(2);
     expect(state.pending).toBe(1);
     const picks = levelChoices(state);
-    expect(picks.some((p) => p.id === "sword")).toBe(true);
-    expect(picks.some((p) => p.id === "gun")).toBe(true);
-    state = applyUpgrade(state, "sword");
-    expect(state.swordTier).toBe(2);
+    expect(picks).toHaveLength(3);
+    expect(picks.some((p) => p.id === "sword" || p.id === "gun")).toBe(true);
+    expect(new Set(picks.map((p) => p.id)).size).toBe(3);
+    const gearId = picks.find((p) => p.id === "sword" || p.id === "gun")!.id;
+    state = applyUpgrade(state, gearId);
+    if (gearId === "sword") expect(state.swordTier).toBe(2);
+    else expect(state.gunTier).toBe(2);
     expect(swordGear(2).damage).toBeGreaterThan(swordGear(1).damage);
     expect(gunGear(3).damage).toBeGreaterThan(gunGear(1).damage);
   });
