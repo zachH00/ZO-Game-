@@ -3,6 +3,8 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { FXAAPass } from "three/examples/jsm/postprocessing/FXAAPass.js";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import type { CombatWorld } from "../sim/world";
 import { CombatFx } from "./fx";
 import { createFoe, updateFoe, type FoeRig } from "./foes";
@@ -10,19 +12,71 @@ import { createBram, createVex, idleHero, updateHero, type HeroRig } from "./her
 import { SANCTUARY_SPOTS } from "../sim/sanctuary";
 import type { WeaponId } from "../sim/weapons";
 import { BIOMES, Worldscape, biomeForFloor, combatPillars, sanctuaryPillars } from "./worldscape";
+import { disposeTree } from "./kit";
+import { settingsFor, type QualitySettings, type QualityTier } from "./quality";
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
+
+const GradeShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    lift: { value: new THREE.Vector3(0.02, 0.015, 0.03) },
+    gain: { value: new THREE.Vector3(1.04, 1.0, 0.96) },
+    sat: { value: 1.08 },
+    contrast: { value: 1.06 },
+    vignette: { value: 0.28 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform vec3 lift;
+    uniform vec3 gain;
+    uniform float sat;
+    uniform float contrast;
+    uniform float vignette;
+    varying vec2 vUv;
+    void main() {
+      vec4 src = texture2D(tDiffuse, vUv);
+      vec3 c = src.rgb;
+      c = (c - 0.5) * contrast + 0.5;
+      float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(luma), c, sat);
+      c = c * gain + lift;
+      vec2 vc = vUv * 2.0 - 1.0;
+      float vig = smoothstep(1.35, 0.35, dot(vc, vc));
+      c *= mix(1.0, vig, vignette);
+      gl_FragColor = vec4(c, src.a);
+    }
+  `,
+};
+
+const GRADE: Record<keyof typeof BIOMES, { lift: [number, number, number]; gain: [number, number, number]; sat: number; contrast: number; exposure: number; bloom: number; rim: number }> = {
+  sanctuary: { lift: [0.018, 0.012, 0.02], gain: [1.06, 1.0, 0.94], sat: 1.1, contrast: 1.07, exposure: 1.06, bloom: 0.1, rim: 1.55 },
+  kiln: { lift: [0.03, 0.012, 0.008], gain: [1.1, 0.98, 0.9], sat: 1.12, contrast: 1.08, exposure: 1.08, bloom: 0.12, rim: 1.48 },
+  ossuary: { lift: [0.01, 0.02, 0.03], gain: [0.94, 1.04, 1.1], sat: 1.06, contrast: 1.05, exposure: 1.04, bloom: 0.11, rim: 1.7 },
+  vault: { lift: [0.016, 0.01, 0.028], gain: [1.02, 0.96, 1.08], sat: 1.08, contrast: 1.07, exposure: 1.02, bloom: 0.1, rim: 1.6 },
+  spire: { lift: [0.02, 0.016, 0.03], gain: [1.05, 1.0, 1.08], sat: 1.1, contrast: 1.08, exposure: 1.05, bloom: 0.13, rim: 1.72 },
+};
 
 export class Renderer {
   scale = 1;
   offsetX = 0;
   offsetY = 0;
+  particleDensity = 1;
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private composer: EffectComposer;
   private bloom: UnrealBloomPass;
+  private fxaa: FXAAPass;
+  private grade: ShaderPass;
   private sun: THREE.DirectionalLight;
   private rim: THREE.DirectionalLight;
   private hemi: THREE.HemisphereLight;
@@ -45,16 +99,24 @@ export class Renderer {
   private aimMark: THREE.Mesh;
   private camTarget = new THREE.Vector3(640, 0, 380);
   private camPos = new THREE.Vector3(640, 520, 980);
+  private camPosTarget = new THREE.Vector3();
+  private camLookTarget = new THREE.Vector3();
+  private projectScratch = new THREE.Vector3();
+  private lightWorld = new THREE.Vector3();
   private last = performance.now();
   private sceneKey = "";
   private useBloom = true;
   private deltaHint = 1 / 60;
+  private canvas: HTMLCanvasElement;
+  private quality: QualitySettings = settingsFor("high");
+  private pointLights: THREE.PointLight[] = [];
 
   constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
+    this.canvas = canvas;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance", stencil: false });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setClearColor(0x07050b, 1);
@@ -63,22 +125,24 @@ export class Renderer {
     this.scene.fog = new THREE.FogExp2(0x120c10, 0.0012);
     this.scene.add(this.worldscape.root, this.worldscape.lights, this.actors, this.fx.root);
 
-    this.hemi = new THREE.HemisphereLight(0xffe8d0, 0x5a4038, 1.32);
-    this.sun = new THREE.DirectionalLight(0xffc08a, 1.72);
+    this.hemi = new THREE.HemisphereLight(0xffe8d0, 0x5a4038, 1.28);
+    this.sun = new THREE.DirectionalLight(0xffc08a, 1.78);
     this.sun.position.set(420, 720, 180);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
-    this.sun.shadow.camera.near = 40;
-    this.sun.shadow.camera.far = 1800;
-    this.sun.shadow.camera.left = -700;
-    this.sun.shadow.camera.right = 700;
-    this.sun.shadow.camera.top = 700;
-    this.sun.shadow.camera.bottom = -700;
-    this.sun.shadow.bias = -0.0008;
-    this.sun.shadow.intensity = 0.62;
-    this.rim = new THREE.DirectionalLight(0x9ec8ff, 1.45);
+    this.sun.shadow.camera.near = 80;
+    this.sun.shadow.camera.far = 1400;
+    this.sun.shadow.camera.left = -520;
+    this.sun.shadow.camera.right = 520;
+    this.sun.shadow.camera.top = 420;
+    this.sun.shadow.camera.bottom = -420;
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.normalBias = 0.035;
+    this.sun.shadow.intensity = 0.58;
+    this.sun.shadow.radius = 2.4;
+    this.rim = new THREE.DirectionalLight(0x9ec8ff, 1.55);
     this.rim.position.set(-280, 260, 520);
-    this.fill = new THREE.PointLight(0x9af7ff, 14, 280, 2);
+    this.fill = new THREE.PointLight(0x9af7ff, 10, 240, 2);
     this.scene.add(this.hemi, this.sun, this.sun.target, this.rim, this.rim.target, this.fill);
     this.aimMark = new THREE.Mesh(
       new THREE.RingGeometry(7, 11, 24),
@@ -96,21 +160,53 @@ export class Renderer {
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), 0.08, 0.22, 0.96);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), 0.1, 0.28, 0.88);
     this.composer.addPass(this.bloom);
+    this.grade = new ShaderPass(GradeShader);
+    this.composer.addPass(this.grade);
     this.composer.addPass(new OutputPass());
+    this.fxaa = new FXAAPass();
+    this.composer.addPass(this.fxaa);
 
     this.rebuild("sanctuary", sanctuaryPillars(), true);
+    this.applyQuality(settingsFor("high"));
+  }
+
+  applyQuality(settings: QualitySettings): void {
+    this.quality = settings;
+    this.particleDensity = settings.particleDensity;
+    this.useBloom = settings.bloom;
+    this.bloom.enabled = settings.bloom;
+    this.fxaa.enabled = settings.smaa;
+    this.renderer.shadowMap.enabled = settings.shadows;
+    this.sun.castShadow = settings.shadows;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    if (this.sun.shadow.mapSize.x !== settings.shadowMapSize) {
+      this.sun.shadow.mapSize.set(settings.shadowMapSize, settings.shadowMapSize);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+    this.tuneShadows();
+    this.resize(this.canvas);
+    this.budgetLights(this.camTarget.x, this.camTarget.z);
+  }
+
+  getQuality(): QualitySettings {
+    return this.quality;
   }
 
   resize(canvas: HTMLCanvasElement): void {
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.6);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.quality.pixelRatioCap);
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
+    this.composer.setPixelRatio(dpr);
     this.composer.setSize(w, h);
-    this.bloom.setSize(Math.floor(w * 0.5), Math.floor(h * 0.5));
+    const bloomW = Math.max(1, Math.floor(w * this.quality.bloomScale));
+    const bloomH = Math.max(1, Math.floor(h * this.quality.bloomScale));
+    this.bloom.setSize(bloomW, bloomH);
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
     canvas.style.width = `${w}px`;
@@ -160,6 +256,7 @@ export class Renderer {
     this.aimMark.visible = false;
     this.frameCamera(640, 400, 220, 0, dt, true);
     this.worldscape.tick(performance.now() / 1000);
+    this.budgetLights(640, 400);
     this.present();
   }
 
@@ -188,7 +285,22 @@ export class Renderer {
     this.frameCamera(lookX, lookZ, world.boss ? Math.max(sep, 420) : sep, camShake, dt, false, world.boss, world.shakeX, world.shakeY);
     this.fill.position.set(world.players.vex.x, 40, world.players.vex.y);
     this.worldscape.tick(world.time);
+    this.budgetLights(lookX, lookZ);
     this.present();
+  }
+
+  perfInfo(): { calls: number; triangles: number; geometries: number; textures: number; programs: number; lights: number; pixelRatio: number; tier: QualityTier } {
+    const info = this.renderer.info;
+    return {
+      calls: info.render.calls,
+      triangles: info.render.triangles,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      programs: info.programs?.length ?? 0,
+      lights: this.pointLights.filter((l) => l.visible).length,
+      pixelRatio: this.renderer.getPixelRatio(),
+      tier: this.quality.tier,
+    };
   }
 
   private delta(): number {
@@ -203,23 +315,91 @@ export class Renderer {
     if (this.sceneKey === key) return;
     this.sceneKey = key;
     this.worldscape.rebuild(biome, pillars, sanctuary);
+    this.afterSceneBuild();
   }
 
   private rebuild(biome: keyof typeof BIOMES, pillars: { x: number; y: number; r: number; h: number }[], sanctuary: boolean): void {
     this.worldscape.rebuild(biome, pillars, sanctuary);
     this.sceneKey = sanctuary ? "sanctuary" : biome;
+    this.afterSceneBuild();
+  }
+
+  private afterSceneBuild(): void {
+    this.collectLights();
+    this.tuneShadows();
+    this.budgetLights(this.camTarget.x, this.camTarget.z);
+    this.renderer.compile(this.scene, this.camera);
+  }
+
+  private collectLights(): void {
+    this.pointLights = [];
+    this.scene.traverse((obj) => {
+      if ((obj as THREE.PointLight).isPointLight) this.pointLights.push(obj as THREE.PointLight);
+    });
+  }
+
+  private tuneShadows(): void {
+    this.scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (mesh.userData.wantShadow === undefined) mesh.userData.wantShadow = mesh.castShadow;
+      mesh.receiveShadow = this.quality.shadows;
+      if (!this.quality.shadows) {
+        mesh.castShadow = false;
+        return;
+      }
+      mesh.getWorldScale(this.lightWorld);
+      const mag = Math.max(this.lightWorld.x, this.lightWorld.y, this.lightWorld.z);
+      const small = this.quality.pruneSmallShadows && mag < 7;
+      mesh.castShadow = !!mesh.userData.wantShadow && !small;
+    });
+    this.sun.castShadow = this.quality.shadows;
+  }
+
+  private budgetLights(x: number, z: number): void {
+    if (!this.pointLights.length) this.collectLights();
+    const ranked = this.pointLights
+      .filter((light) => light !== this.fill)
+      .map((light) => {
+        light.getWorldPosition(this.lightWorld);
+        const dx = this.lightWorld.x - x;
+        const dz = this.lightWorld.z - z;
+        return { light, d: dx * dx + dz * dz };
+      })
+      .sort((a, b) => a.d - b.d);
+    const keep = this.quality.maxPointLights;
+    for (let i = 0; i < ranked.length; i++) ranked[i]!.light.visible = i < keep;
+    this.fill.visible = true;
   }
 
   private applyLook(biome: keyof typeof BIOMES): void {
     const look = BIOMES[biome];
-    this.scene.fog = new THREE.FogExp2(look.fog, look.fogDensity);
+    const grade = GRADE[biome];
+    this.scene.fog = new THREE.FogExp2(look.fog, look.fogDensity * 0.92);
     this.scene.background = new THREE.Color(look.fog);
     this.hemi.color.set(look.sun);
     this.hemi.groundColor.set(look.fill);
-    this.hemi.intensity = biome === "ossuary" ? 1.36 : 1.32;
+    this.hemi.intensity = biome === "ossuary" ? 1.22 : 1.18;
     this.sun.color.set(look.sunColor);
+    this.sun.intensity = biome === "ossuary" ? 1.62 : 1.78;
     this.rim.color.set(biome === "kiln" ? 0xffc8a0 : biome === "ossuary" ? 0xb8f0ff : biome === "spire" ? 0xf0c56a : 0xd8c8ff);
+    this.rim.intensity = grade.rim;
+    this.fill.intensity = 9;
     this.renderer.setClearColor(look.fog, 1);
+    this.renderer.toneMappingExposure = grade.exposure;
+    this.bloom.strength = this.quality.bloom ? grade.bloom : 0;
+    this.bloom.radius = 0.32;
+    this.bloom.threshold = 0.86;
+    const lift = this.grade.uniforms.lift;
+    const gain = this.grade.uniforms.gain;
+    const sat = this.grade.uniforms.sat;
+    const contrast = this.grade.uniforms.contrast;
+    const vignette = this.grade.uniforms.vignette;
+    if (lift) lift.value.set(...grade.lift);
+    if (gain) gain.value.set(...grade.gain);
+    if (sat) sat.value = grade.sat;
+    if (contrast) contrast.value = grade.contrast;
+    if (vignette) vignette.value = this.quality.tier === "low" ? 0.16 : 0.26;
   }
 
   private frameCamera(x: number, z: number, sep: number, shake: number, dt: number, sanctuary: boolean, boss = false, dirX = 0, dirY = 0): void {
@@ -227,22 +407,23 @@ export class Renderer {
     const height = sanctuary ? 196 : boss ? dist * 0.5 : dist * 0.54;
     const back = sanctuary ? 560 : dist * 0.74;
     const sway = sanctuary ? Math.sin(performance.now() / 2400) * 18 : 0;
-    const targetPos = new THREE.Vector3(x + sway, height, z + back);
-    const targetLook = new THREE.Vector3(x, sanctuary ? 42 : 18, z - 10);
-    const k = 1 - Math.exp(-dt * 4.2);
-    this.camPos.lerp(targetPos, k);
-    this.camTarget.lerp(targetLook, k);
-    const weight = shake * 0.42;
-    const wobble = Math.sin(performance.now() * 0.048) * weight * 0.22;
-    const jx = dirX * 0.62 + wobble;
-    const jz = dirY * 0.62 - wobble * 0.65;
+    this.camPosTarget.set(x + sway, height, z + back);
+    this.camLookTarget.set(x, sanctuary ? 42 : 18, z - 10);
+    const follow = sanctuary ? 3.4 : boss ? 3.8 : 4.6;
+    const k = 1 - Math.exp(-dt * follow);
+    this.camPos.lerp(this.camPosTarget, k);
+    this.camTarget.lerp(this.camLookTarget, k);
+    const weight = shake * 0.38;
+    const wobble = Math.sin(performance.now() * 0.048) * weight * 0.18;
+    const jx = dirX * 0.55 + wobble;
+    const jz = dirY * 0.55 - wobble * 0.6;
     this.camera.position.set(this.camPos.x + jx, this.camPos.y, this.camPos.z + jz);
     this.camera.lookAt(this.camTarget);
     this.sun.position.set(x - 220, 640, z - 280);
     this.sun.target.position.set(x, 0, z);
     this.sun.target.updateMatrixWorld();
-    this.rim.position.set(x + 260, 220, z + 480);
-    this.rim.target.position.set(x, 18, z);
+    this.rim.position.set(x + 280, 240, z + 500);
+    this.rim.target.position.set(x, 22, z);
     this.rim.target.updateMatrixWorld();
   }
 
@@ -251,6 +432,7 @@ export class Renderer {
     for (const [id, rig] of this.foes) {
       if (!live.has(id)) {
         this.actors.remove(rig.root);
+        disposeTree(rig.root);
         this.foes.delete(id);
       }
     }
@@ -260,28 +442,32 @@ export class Renderer {
         rig = createFoe(e.kind);
         this.foes.set(e.id, rig);
         this.actors.add(rig.root);
+        this.tuneShadows();
       }
       updateFoe(rig, e, world.time, world.sovereignSplit, this.deltaHint);
     }
   }
 
   private hideFoes(): void {
-    for (const rig of this.foes.values()) this.actors.remove(rig.root);
+    for (const rig of this.foes.values()) {
+      this.actors.remove(rig.root);
+      disposeTree(rig.root);
+    }
     this.foes.clear();
   }
 
   projectToScreen(x: number, y: number, width: number, height: number): { x: number; y: number; onScreen: boolean } {
-    const v = new THREE.Vector3(x, 22, y);
-    v.project(this.camera);
+    this.projectScratch.set(x, 22, y);
+    this.projectScratch.project(this.camera);
     return {
-      x: (v.x * 0.5 + 0.5) * width,
-      y: (-v.y * 0.5 + 0.5) * height,
-      onScreen: v.z < 1 && v.x > -1.15 && v.x < 1.15 && v.y > -1.15 && v.y < 1.15,
+      x: (this.projectScratch.x * 0.5 + 0.5) * width,
+      y: (-this.projectScratch.y * 0.5 + 0.5) * height,
+      onScreen: this.projectScratch.z < 1 && this.projectScratch.x > -1.15 && this.projectScratch.x < 1.15 && this.projectScratch.y > -1.15 && this.projectScratch.y < 1.15,
     };
   }
 
   private present(): void {
-    if (this.useBloom) this.composer.render();
+    if (this.useBloom || this.fxaa.enabled) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
   }
 }
