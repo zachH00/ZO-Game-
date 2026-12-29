@@ -14,6 +14,7 @@ import type { WeaponId } from "../sim/weapons";
 import { BIOMES, Worldscape, biomeForFloor, combatPillars, sanctuaryPillars } from "./worldscape";
 import { disposeTree } from "./kit";
 import { settingsFor, type QualitySettings, type QualityTier } from "./quality";
+import { batchStaticMeshes, markDynamic, sceneCacheKey, shareMaterials } from "./batch";
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
@@ -58,11 +59,11 @@ const GradeShader = {
 };
 
 const GRADE: Record<keyof typeof BIOMES, { lift: [number, number, number]; gain: [number, number, number]; sat: number; contrast: number; exposure: number; bloom: number; rim: number }> = {
-  sanctuary: { lift: [0.018, 0.012, 0.02], gain: [1.06, 1.0, 0.94], sat: 1.1, contrast: 1.07, exposure: 1.06, bloom: 0.1, rim: 1.55 },
-  kiln: { lift: [0.03, 0.012, 0.008], gain: [1.1, 0.98, 0.9], sat: 1.12, contrast: 1.08, exposure: 1.08, bloom: 0.12, rim: 1.48 },
-  ossuary: { lift: [0.01, 0.02, 0.03], gain: [0.94, 1.04, 1.1], sat: 1.06, contrast: 1.05, exposure: 1.04, bloom: 0.11, rim: 1.7 },
-  vault: { lift: [0.016, 0.01, 0.028], gain: [1.02, 0.96, 1.08], sat: 1.08, contrast: 1.07, exposure: 1.02, bloom: 0.1, rim: 1.6 },
-  spire: { lift: [0.02, 0.016, 0.03], gain: [1.05, 1.0, 1.08], sat: 1.1, contrast: 1.08, exposure: 1.05, bloom: 0.13, rim: 1.72 },
+  sanctuary: { lift: [0.018, 0.012, 0.02], gain: [1.06, 1.0, 0.94], sat: 1.1, contrast: 1.07, exposure: 1.04, bloom: 0.055, rim: 1.55 },
+  kiln: { lift: [0.03, 0.012, 0.008], gain: [1.08, 0.98, 0.9], sat: 1.1, contrast: 1.07, exposure: 1.05, bloom: 0.06, rim: 1.48 },
+  ossuary: { lift: [0.01, 0.02, 0.03], gain: [0.94, 1.04, 1.1], sat: 1.06, contrast: 1.05, exposure: 1.03, bloom: 0.055, rim: 1.7 },
+  vault: { lift: [0.016, 0.01, 0.028], gain: [1.02, 0.96, 1.08], sat: 1.08, contrast: 1.07, exposure: 1.02, bloom: 0.05, rim: 1.6 },
+  spire: { lift: [0.02, 0.016, 0.03], gain: [1.05, 1.0, 1.08], sat: 1.1, contrast: 1.08, exposure: 1.03, bloom: 0.065, rim: 1.72 },
 };
 
 export class Renderer {
@@ -82,6 +83,7 @@ export class Renderer {
   private hemi: THREE.HemisphereLight;
   private fill: THREE.PointLight;
   private worldscape = new Worldscape();
+  private scapeCache = new Map<string, Worldscape>();
   private fx = new CombatFx();
   private vex: HeroRig;
   private bram: HeroRig;
@@ -156,7 +158,12 @@ export class Renderer {
     this.bram = createBram();
     this.hubVex = createVex();
     this.hubBram = createBram();
+    this.batchHero(this.vex);
+    this.batchHero(this.bram);
+    this.batchHero(this.hubVex);
+    this.batchHero(this.hubBram);
     this.actors.add(this.vex.root, this.bram.root, this.hubVex.root, this.hubBram.root);
+    this.renderer.info.autoReset = false;
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -289,8 +296,9 @@ export class Renderer {
     this.present();
   }
 
-  perfInfo(): { calls: number; triangles: number; geometries: number; textures: number; programs: number; lights: number; pixelRatio: number; tier: QualityTier } {
+  perfInfo(): { calls: number; triangles: number; geometries: number; textures: number; programs: number; lights: number; pixelRatio: number; tier: QualityTier; meshes: number; instanced: number } {
     const info = this.renderer.info;
+    const counts = this.countMeshes();
     return {
       calls: info.render.calls,
       triangles: info.render.triangles,
@@ -300,6 +308,8 @@ export class Renderer {
       lights: this.pointLights.filter((l) => l.visible).length,
       pixelRatio: this.renderer.getPixelRatio(),
       tier: this.quality.tier,
+      meshes: counts.meshes,
+      instanced: counts.instanced,
     };
   }
 
@@ -314,13 +324,28 @@ export class Renderer {
   private ensureScene(key: string, pillars: { x: number; y: number; r: number; h: number }[], sanctuary: boolean, biome: keyof typeof BIOMES): void {
     if (this.sceneKey === key) return;
     this.sceneKey = key;
-    this.worldscape.rebuild(biome, pillars, sanctuary);
-    this.afterSceneBuild();
+    this.activateScape(biome, pillars, sanctuary);
   }
 
   private rebuild(biome: keyof typeof BIOMES, pillars: { x: number; y: number; r: number; h: number }[], sanctuary: boolean): void {
-    this.worldscape.rebuild(biome, pillars, sanctuary);
     this.sceneKey = sanctuary ? "sanctuary" : biome;
+    this.activateScape(biome, pillars, sanctuary);
+  }
+
+  private activateScape(biome: keyof typeof BIOMES, pillars: { x: number; y: number; r: number; h: number }[], sanctuary: boolean): void {
+    const cacheKey = sceneCacheKey(biome, sanctuary, pillars);
+    let next = this.scapeCache.get(cacheKey);
+    if (!next) {
+      next = this.scapeCache.size === 0 ? this.worldscape : new Worldscape();
+      next.rebuild(biome, pillars, sanctuary);
+      this.batchWorld(next);
+      this.scapeCache.set(cacheKey, next);
+    }
+    if (next !== this.worldscape) {
+      this.scene.remove(this.worldscape.root, this.worldscape.lights);
+      this.worldscape = next;
+      this.scene.add(next.root, next.lights);
+    }
     this.afterSceneBuild();
   }
 
@@ -329,6 +354,41 @@ export class Renderer {
     this.tuneShadows();
     this.budgetLights(this.camTarget.x, this.camTarget.z);
     this.renderer.compile(this.scene, this.camera);
+  }
+
+  private batchWorld(scape: Worldscape): void {
+    const dynamic: THREE.Object3D[] = [...scape.vortex];
+    if (scape.motes) dynamic.push(scape.motes);
+    for (const shaft of scape.shafts) dynamic.push(shaft);
+    shareMaterials(scape.root);
+    batchStaticMeshes(scape.root, dynamic);
+  }
+
+  private batchHero(rig: HeroRig): void {
+    const skip: THREE.Object3D[] = [rig.cloak, ...rig.scarf, rig.slash, rig.weaponL, rig.weaponR];
+    if (rig.slashB) skip.push(rig.slashB);
+    if (rig.shield) skip.push(rig.shield);
+    for (const part of skip) markDynamic(part);
+    shareMaterials(rig.root);
+    batchStaticMeshes(rig.body, skip);
+    batchStaticMeshes(rig.armL);
+    batchStaticMeshes(rig.armR);
+    batchStaticMeshes(rig.legL);
+    batchStaticMeshes(rig.legR);
+    for (const parts of Object.values(rig.kits)) {
+      for (const part of parts ?? []) batchStaticMeshes(part);
+    }
+  }
+
+  private batchFoe(rig: FoeRig): void {
+    markDynamic(rig.core);
+    markDynamic(rig.mark);
+    markDynamic(rig.telegraph);
+    markDynamic(rig.telegraphCone);
+    markDynamic(rig.hp);
+    for (const extra of rig.extras) markDynamic(extra);
+    shareMaterials(rig.root);
+    batchStaticMeshes(rig.root);
   }
 
   private collectLights(): void {
@@ -354,6 +414,10 @@ export class Renderer {
       mesh.castShadow = !!mesh.userData.wantShadow && !small;
     });
     this.sun.castShadow = this.quality.shadows;
+    this.actors.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) mesh.castShadow = false;
+    });
   }
 
   private budgetLights(x: number, z: number): void {
@@ -388,8 +452,8 @@ export class Renderer {
     this.renderer.setClearColor(look.fog, 1);
     this.renderer.toneMappingExposure = grade.exposure;
     this.bloom.strength = this.quality.bloom ? grade.bloom : 0;
-    this.bloom.radius = 0.32;
-    this.bloom.threshold = 0.86;
+    this.bloom.radius = 0.22;
+    this.bloom.threshold = 0.94;
     const lift = this.grade.uniforms.lift;
     const gain = this.grade.uniforms.gain;
     const sat = this.grade.uniforms.sat;
@@ -440,6 +504,7 @@ export class Renderer {
       let rig = this.foes.get(e.id);
       if (!rig) {
         rig = createFoe(e.kind);
+        this.batchFoe(rig);
         this.foes.set(e.id, rig);
         this.actors.add(rig.root);
         this.tuneShadows();
@@ -467,7 +532,18 @@ export class Renderer {
   }
 
   private present(): void {
+    this.renderer.info.reset();
     if (this.useBloom || this.fxaa.enabled) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
+  }
+
+  countMeshes(): { meshes: number; instanced: number } {
+    let meshes = 0;
+    let instanced = 0;
+    this.scene.traverse((obj) => {
+      if ((obj as THREE.InstancedMesh).isInstancedMesh) instanced += 1;
+      else if ((obj as THREE.Mesh).isMesh) meshes += 1;
+    });
+    return { meshes, instanced };
   }
 }
