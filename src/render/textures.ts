@@ -129,119 +129,86 @@ export function stoneTiles(opts: {
   const emit = canvas(size);
   const rand = mulberry32(opts.seed ?? 17);
   const [br, bg, bb] = hexToRgb(opts.base);
-  const [gr, gg, gb] = hexToRgb(opts.grout);
   const seamGlow = opts.vein ?? opts.gold ?? opts.rune;
   const [vr, vg, vb] = hexToRgb(seamGlow);
 
-  const cols = 10;
-  const rows = 8;
-  const sites: { x: number; y: number; tone: number; warm: number }[] = [];
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      const jx = (rand() - 0.5) * (size / cols) * 0.78;
-      const jy = (rand() - 0.5) * (size / rows) * 0.78;
-      sites.push({
-        x: ((col + 0.5) * size) / cols + jx,
-        y: ((row + 0.5) * size) / rows + jy,
-        tone: (rand() - 0.5) * 42,
-        warm: rand(),
-      });
-      if (rand() > 0.62) {
-        sites.push({
-          x: ((col + 0.15 + rand() * 0.7) * size) / cols,
-          y: ((row + 0.15 + rand() * 0.7) * size) / rows,
-          tone: (rand() - 0.5) * 48,
-          warm: rand(),
-        });
-      }
-    }
-  }
+  const cols = 4;
+  const rows = 4;
+  const tileW = size / cols;
+  const tileH = size / rows;
+  const groutW = 4.4;
 
-  const img = g.createImageData(size, size);
-  const glowImg = emit.g.createImageData(size, size);
-  const wrap = (v: number) => (v + size) % size;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      let best = 1e9;
-      let second = 1e9;
-      let id = 0;
-      for (let i = 0; i < sites.length; i++) {
-        const s = sites[i]!;
-        let dx = Math.abs(x - s.x);
-        let dy = Math.abs(y - s.y);
-        if (dx > size * 0.5) dx = size - dx;
-        if (dy > size * 0.5) dy = size - dy;
-        const d = dx * dx + dy * dy;
-        if (d < best) {
-          second = best;
-          best = d;
-          id = i;
-        } else if (d < second) second = d;
+  g.fillStyle = opts.grout;
+  g.fillRect(0, 0, size, size);
+  emit.g.fillStyle = "#000";
+  emit.g.fillRect(0, 0, size, size);
+
+  for (let row = 0; row < rows; row++) {
+    const shift = row % 2 === 0 ? 0 : tileW * 0.5;
+    for (let col = -1; col <= cols; col++) {
+      const tone = (rand() - 0.5) * 42;
+      const warm = rand();
+      const inset = groutW + rand() * 1.4;
+      const x = col * tileW + shift + inset;
+      const y = row * tileH + inset;
+      const w = tileW - inset * 2;
+      const h = tileH - inset * 2;
+      const lift = warm > 0.78 ? 10 : 0;
+      const r = Math.max(0, Math.min(255, br + tone + lift));
+      const gc = Math.max(0, Math.min(255, bg + tone * 0.88 + lift * 0.6));
+      const b = Math.max(0, Math.min(255, bb + tone * 0.72));
+      g.fillStyle = `rgb(${r | 0},${gc | 0},${b | 0})`;
+      g.fillRect(x, y, w, h);
+
+      const hi = g.createLinearGradient(x, y, x, y + h);
+      hi.addColorStop(0, "rgba(255,255,255,0.10)");
+      hi.addColorStop(0.45, "rgba(255,255,255,0)");
+      hi.addColorStop(1, "rgba(0,0,0,0.16)");
+      g.fillStyle = hi;
+      g.fillRect(x, y, w, h);
+      g.fillStyle = "rgba(255,255,255,0.07)";
+      g.fillRect(x, y, 3.2, h);
+      g.fillStyle = "rgba(0,0,0,0.10)";
+      g.fillRect(x + w - 3.2, y, 3.2, h);
+
+      if (warm > 0.88) {
+        g.strokeStyle = opts.accent;
+        g.globalAlpha = 0.28;
+        g.lineWidth = 1.4;
+        g.strokeRect(x + 5, y + 5, w - 10, h - 10);
+        g.globalAlpha = 1;
       }
-      const site = sites[id]!;
-      const edge = Math.sqrt(second) - Math.sqrt(best);
-      const i = (y * size + x) * 4;
-      const seam = edge < 1.55;
-      const bevel = Math.min(1, edge / 7);
-      const lift = (1 - bevel) * 18;
-      const n = ((x * 13 + y * 7 + id * 17) % 11) - 5;
-      let r: number;
-      let gc: number;
-      let b: number;
-      if (seam) {
-        const glowSeam = site.warm > 0.74;
-        r = glowSeam ? vr : gr;
-        gc = glowSeam ? vg : gg;
-        b = glowSeam ? vb : gb;
-        glowImg.data[i] = glowSeam ? vr : 0;
-        glowImg.data[i + 1] = glowSeam ? vg : 0;
-        glowImg.data[i + 2] = glowSeam ? vb : 0;
-      } else {
-        r = br + site.tone + lift + n;
-        gc = bg + site.tone * 0.86 + lift * 0.8 + n;
-        b = bb + site.tone * 0.7 + lift * 0.55 + n;
-        if (site.warm > 0.82) {
-          r += 10;
-          gc += 4;
-        }
-        glowImg.data[i] = 0;
-        glowImg.data[i + 1] = 0;
-        glowImg.data[i + 2] = 0;
+      if (rand() > 0.86) {
+        emit.g.fillStyle = `rgba(${vr},${vg},${vb},0.55)`;
+        emit.g.fillRect(x + w * 0.42, y + 2, w * 0.16, 2.2);
       }
-      img.data[i] = Math.max(0, Math.min(255, r));
-      img.data[i + 1] = Math.max(0, Math.min(255, gc));
-      img.data[i + 2] = Math.max(0, Math.min(255, b));
-      img.data[i + 3] = 255;
-      glowImg.data[i + 3] = 255;
     }
   }
-  g.putImageData(img, 0, 0);
-  emit.g.putImageData(glowImg, 0, 0);
 
   g.strokeStyle = opts.crack;
-  g.lineWidth = 1.15;
-  for (let i = 0; i < 28; i++) {
-    g.globalAlpha = 0.22 + rand() * 0.28;
+  g.lineWidth = 1;
+  for (let i = 0; i < 10; i++) {
+    g.globalAlpha = 0.12 + rand() * 0.12;
     g.beginPath();
-    let cx = rand() * size;
-    let cy = rand() * size;
+    const cx = rand() * size;
+    const cy = rand() * size;
     g.moveTo(cx, cy);
-    for (let s = 0; s < 4; s++) {
-      cx = wrap(cx + (rand() - 0.5) * 28);
-      cy = wrap(cy + (rand() - 0.5) * 22);
-      g.lineTo(cx, cy);
-    }
+    g.lineTo(cx + (rand() - 0.5) * 22, cy + (rand() - 0.5) * 16);
     g.stroke();
   }
   g.globalAlpha = 1;
 
-  const ao = g.createRadialGradient(size / 2, size / 2, size * 0.3, size / 2, size / 2, size * 0.74);
-  ao.addColorStop(0, "rgba(0,0,0,0)");
-  ao.addColorStop(1, "rgba(0,0,0,0.34)");
-  g.fillStyle = ao;
-  g.fillRect(0, 0, size, size);
-  noise(g, size, 0.05, opts.base);
-  return mapsFrom(c, 1, 1, false, true, emit.c);
+  const img = g.getImageData(0, 0, size, size);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const n = (rand() - 0.5) * 10;
+    d[i] = Math.max(0, Math.min(255, d[i]! + n));
+    d[i + 1] = Math.max(0, Math.min(255, d[i + 1]! + n * 0.9));
+    d[i + 2] = Math.max(0, Math.min(255, d[i + 2]! + n * 0.7));
+  }
+  g.putImageData(img, 0, 0);
+  noise(g, size, 0.03, opts.base);
+  return mapsFrom(c, 3.4, 2.8, false, false, emit.c);
 }
 
 export function aoOverlay(
@@ -323,27 +290,41 @@ export function medallionTexture(accent: string, gold: string): THREE.CanvasText
   const size = 512;
   const { c, g } = canvas(size);
   g.clearRect(0, 0, size, size);
+  const wash = g.createRadialGradient(256, 256, 40, 256, 256, 230);
+  wash.addColorStop(0, "rgba(255,255,255,0.08)");
+  wash.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = wash;
+  g.beginPath();
+  g.arc(256, 256, 230, 0, Math.PI * 2);
+  g.fill();
   g.strokeStyle = gold;
-  g.lineWidth = 10;
+  g.lineWidth = 7;
   g.beginPath();
-  g.arc(256, 256, 210, 0, Math.PI * 2);
+  g.arc(256, 256, 208, 0, Math.PI * 2);
   g.stroke();
-  g.lineWidth = 4;
+  g.lineWidth = 2.4;
   g.beginPath();
-  g.arc(256, 256, 168, 0, Math.PI * 2);
+  g.arc(256, 256, 176, 0, Math.PI * 2);
   g.stroke();
   g.strokeStyle = accent;
-  g.lineWidth = 6;
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
+  g.lineWidth = 3.2;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
     g.beginPath();
-    g.moveTo(256 + Math.cos(a) * 70, 256 + Math.sin(a) * 70);
-    g.lineTo(256 + Math.cos(a) * 150, 256 + Math.sin(a) * 150);
+    g.moveTo(256 + Math.cos(a) * 86, 256 + Math.sin(a) * 86);
+    g.lineTo(256 + Math.cos(a) * 158, 256 + Math.sin(a) * 158);
     g.stroke();
   }
+  g.lineWidth = 2;
   g.beginPath();
-  g.arc(256, 256, 48, 0, Math.PI * 2);
+  g.arc(256, 256, 52, 0, Math.PI * 2);
   g.stroke();
+  g.fillStyle = gold;
+  g.globalAlpha = 0.55;
+  g.beginPath();
+  g.arc(256, 256, 10, 0, Math.PI * 2);
+  g.fill();
+  g.globalAlpha = 1;
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.needsUpdate = true;
@@ -353,20 +334,23 @@ export function medallionTexture(accent: string, gold: string): THREE.CanvasText
 export function wallStone(base: string, accent: string, crack: string): SurfaceMaps {
   const size = 256;
   const { c, g } = canvas(size);
-  g.fillStyle = base;
+  g.fillStyle = crack;
   g.fillRect(0, 0, size, size);
-  g.strokeStyle = crack;
+  const [br, bgc, bb] = hexToRgb(base);
   for (let y = 0; y < size; y += 32) {
-    g.strokeRect(0, y, size, 32);
     const offset = (y / 32) % 2 === 0 ? 0 : 24;
-    for (let x = offset; x < size; x += 48) g.strokeRect(x, y, 48, 32);
+    for (let x = offset - 48; x < size; x += 48) {
+      const tone = ((x * 13 + y * 7) % 17) - 8;
+      g.fillStyle = `rgb(${Math.max(0, br + tone)},${Math.max(0, bgc + tone)},${Math.max(0, bb + tone)})`;
+      g.fillRect(x + 2, y + 2, 44, 28);
+    }
   }
   g.fillStyle = accent;
-  g.globalAlpha = 0.12;
-  g.fillRect(0, 0, size, 10);
+  g.globalAlpha = 0.16;
+  g.fillRect(0, 0, size, 8);
   g.globalAlpha = 1;
-  noise(g, size, 0.16, base);
-  return mapsFrom(c, 6, 2);
+  noise(g, size, 0.08, base);
+  return mapsFrom(c, 5, 2);
 }
 
 export function abyssTexture(kind: "lava" | "crystal" | "void" | "sanctuary"): THREE.CanvasTexture {
@@ -409,10 +393,11 @@ export function abyssTexture(kind: "lava" | "crystal" | "void" | "sanctuary"): T
     g.fillStyle = "rgba(232,194,122,0.18)";
     for (let i = 0; i < 50; i++) g.fillRect(Math.random() * size, Math.random() * size, 2, 2);
   } else {
-    g.fillStyle = "#120c10";
+    g.fillStyle = "#1a100c";
     g.fillRect(0, 0, size, size);
-    const grd = g.createRadialGradient(256, 300, 20, 256, 300, 240);
-    grd.addColorStop(0, "rgba(255,122,60,0.28)");
+    const grd = g.createRadialGradient(256, 280, 16, 256, 280, 250);
+    grd.addColorStop(0, "rgba(255,168,92,0.42)");
+    grd.addColorStop(0.45, "rgba(120,48,24,0.28)");
     grd.addColorStop(1, "rgba(0,0,0,0)");
     g.fillStyle = grd;
     g.fillRect(0, 0, size, size);
