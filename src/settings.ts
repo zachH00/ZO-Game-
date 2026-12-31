@@ -1,3 +1,4 @@
+import { GOD_MODE } from "./data/tunables";
 import type { StorageLike } from "./meta";
 
 export const SETTINGS_KEY = "vex-bram-settings";
@@ -13,7 +14,14 @@ export interface GameSettings {
   holdGuard: boolean;
   deadzone: number;
   haptics: boolean;
+  godMode: boolean;
+  godFails: number;
   keys: Record<string, string>;
+}
+
+export function godResist(enabled: boolean, fails: number): number {
+  if (!enabled) return 0;
+  return Math.min(GOD_MODE.max, GOD_MODE.start + Math.max(0, fails) * GOD_MODE.perFail);
 }
 
 export function defaultSettings(): GameSettings {
@@ -28,6 +36,8 @@ export function defaultSettings(): GameSettings {
     holdGuard: true,
     deadzone: 0.18,
     haptics: true,
+    godMode: false,
+    godFails: 0,
     keys: {
       attack: "KeyJ",
       dash: "KeyK",
@@ -57,6 +67,8 @@ export function loadSettings(storage: StorageLike | null | undefined): GameSetti
       sfx: clamp01(typeof parsed.sfx === "number" ? parsed.sfx : base.sfx),
       ui: clamp01(typeof parsed.ui === "number" ? parsed.ui : base.ui),
       deadzone: Math.max(0.05, Math.min(0.45, typeof parsed.deadzone === "number" ? parsed.deadzone : base.deadzone)),
+      godMode: parsed.godMode === true,
+      godFails: Math.max(0, Math.floor(typeof parsed.godFails === "number" ? parsed.godFails : 0)),
       keys: { ...base.keys, ...(parsed.keys ?? {}) },
     };
   } catch {

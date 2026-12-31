@@ -80,6 +80,19 @@ button:focus-visible,
   pointer-events: none;
 }
 
+.door-choice {
+  position: absolute;
+  left: 50%;
+  bottom: 92px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 18px;
+  pointer-events: auto;
+}
+.door-pick {
+  min-width: 72px;
+  font-size: 28px;
+}
 .setting-row {
   display: grid;
   grid-template-columns: 110px 1fr 48px;

@@ -64,7 +64,7 @@ describe("live combat guidance", () => {
     expect(guideTarget(world)).toBeNull();
 
     world.startRoom(1, 2, false, ["ashWretch"]);
-    expect(liveObjective(world)).toBe("Aim beam at crystal");
+    expect(liveObjective(world)).toBe("Cross both lanes together");
     expect(guideTarget(world)?.kind).toBe("puzzle");
 
     world.puzzle!.solved = true;

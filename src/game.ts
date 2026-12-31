@@ -9,7 +9,9 @@ import { GuestPressLog, HostPressBuffer } from "./net/pressQueue";
 import { loadSettings, saveSettings, type GameSettings } from "./settings";
 import { inviteUrl, joinCodeFromSearch } from "./net/invite";
 import { predictStep, reconcile, type PendingInput } from "./net/predict";
+import { createVoiceHook } from "./audio/voice";
 import { freshBanter, pickBanter, type BanterState } from "./sim/banter";
+import { godResist } from "./settings";
 import { Telemetry } from "./telemetry";
 import { aspectsFor, type AspectId } from "./sim/aspects";
 import { BOND_NODES, PERK_PAIRS, TRIALS, buyBond, choosePerk, favorDraft, forgeMods, freshMeta, grantPayout, loadMeta, saveMeta, toggleTrial, trialHeat, type MetaState } from "./meta";
@@ -122,6 +124,8 @@ export class Game {
   private aspects: Record<CharId, AspectId | null> = { vex: null, bram: null };
   private banter: BanterState = freshBanter();
   private banterText = "";
+  private voice = createVoiceHook();
+  private onboardDone = typeof localStorage !== "undefined" && localStorage.getItem("vex-bram-onboard") === "1";
   private pendingInputs: PendingInput[] = [];
   private telemetry = new Telemetry();
   private remapWait: string | null = null;
@@ -624,8 +628,9 @@ export class Game {
     this.renderMenus();
   }
 
-  private sayBanter(extra: { sanctuary?: boolean; revive?: boolean; duo?: boolean; bossIntro?: string } = {}): void {
+  private sayBanter(extra: { sanctuary?: boolean; revive?: boolean; duo?: boolean; bossIntro?: string; combat?: boolean } = {}): void {
     if (!FEATURES.banter) return;
+    const low = this.world.players.vex.hp < this.world.players.vex.maxHp * 0.35 || this.world.players.bram.hp < this.world.players.bram.maxHp * 0.35;
     const line = pickBanter(this.banter, {
       now: performance.now() / 1000,
       sanctuary: extra.sanctuary ?? this.scene === "sanctuary",
@@ -636,9 +641,14 @@ export class Game {
       duo: extra.duo,
       bossIntro: extra.bossIntro,
       floor: this.floor,
+      combat: extra.combat ?? this.scene === "combat",
+      lowHp: low,
+      hazard: this.world.hazards.some((h) => h.telegraph > 0),
+      firstRun: this.deaths + this.wins === 0,
     });
     if (!line) return;
     this.banterText = `${line.speaker === "vex" ? "Vex" : "Bram"}: ${line.text}`;
+    if (FEATURES.voiceHook) this.voice.play(line);
   }
 
   private beginRun(): void {
@@ -650,13 +660,23 @@ export class Game {
     this.world.flask.charges = this.world.flask.maxCharges;
     this.world.revive.soulEmbers = 3;
     this.world.stats = createDuoStats();
+    if (FEATURES.godMode) this.world.setGodResist(godResist(this.settings.godMode, this.settings.godFails));
+    if (FEATURES.onboard && !this.onboardDone) {
+      this.world.startOnboarding();
+      this.scene = "combat";
+      this.roomSettled = false;
+      this.renderMenus();
+      return;
+    }
     this.startRoom();
   }
 
   private startRoom(): void {
     const boss = this.room > this.roomsPerFloor;
     const bias = this.adapt?.spawnBias ?? ["ashWretch", "kilnSpitter"];
+    this.world.roomSeed = this.floor * 31 + this.room * 7 + this.deaths;
     this.world.startRoom(this.floor, this.room, boss, bias);
+    if (FEATURES.godMode) this.world.setGodResist(godResist(this.settings.godMode, this.settings.godFails));
     this.puzzleChimed = false;
     this.buildOpen = false;
     if (boss) this.sayBanter({ sanctuary: false, bossIntro: this.floor >= 4 ? "solis" : this.floor === 3 ? "sovereign" : this.floor === 2 ? "ossuaryHeart" : "kilnHeart" });
@@ -839,6 +859,10 @@ export class Game {
     if (outcome === "permadeath") {
       this.deaths += 1;
       this.lastKiller = this.world.lastKiller;
+      if (this.settings.godMode) {
+        this.settings.godFails += 1;
+        saveSettings(this.settings, localStorage);
+      }
       this.meta = grantPayout(this.meta, "death");
       saveMeta(this.meta, localStorage);
       this.scene = "story";
@@ -857,7 +881,13 @@ export class Game {
         return;
       }
       this.portalWait += dt;
-      if (this.world.nearExit() || this.portalWait >= 7) this.advanceAfterClear();
+      if (this.world.onboard?.done) {
+        this.onboardDone = true;
+        localStorage.setItem("vex-bram-onboard", "1");
+        this.startRoom();
+        return;
+      }
+      if (this.world.chosenDoor !== null || this.world.nearExit() || this.portalWait >= 7) this.advanceAfterClear();
     }
   }
 
@@ -873,7 +903,9 @@ export class Game {
         this.renderMenus();
       }
     } else {
-      this.room += 1;
+      const door = this.world.chosenDoor !== null ? this.world.doors[this.world.chosenDoor] : null;
+      this.room = door?.room && door.room > this.room ? door.room : this.room + 1;
+      if (this.room > this.roomsPerFloor) this.room = this.roomsPerFloor + 1;
       this.startRoom();
     }
   }
@@ -1037,6 +1069,8 @@ export class Game {
       puzzleLine && puzzleLine !== objective ? puzzleLine : "",
       this.world.puzzle?.rewarded ? 1 : 0,
       this.world.enemies.filter((e) => e.hp > 0).length,
+      this.world.doors.map((door) => door.icon).join(""),
+      this.world.chosenDoor ?? -1,
       Math.ceil(this.world.players.vex.hp),
       Math.ceil(this.world.players.bram.hp),
       this.world.ping ? 1 : 0,
@@ -1069,6 +1103,13 @@ export class Game {
         </div>
       </div>
       <div class="objective-pill" id="objectiveHud">${objective}</div>
+      ${
+        this.world.cleared && this.world.doors.length
+          ? `<div class="door-choice">${this.world.doors
+              .map((door, index) => `<button class="choice door-pick" data-door="${index}">${door.icon}</button>`)
+              .join("")}</div>`
+          : ""
+      }
       ${puzzleLine && puzzleLine !== objective ? `<div class="puzzle-banner ${this.world.puzzle?.rewarded ? "open" : ""}">${puzzleLine}</div>` : ""}
       ${
         twins.length
@@ -1108,6 +1149,12 @@ export class Game {
       ${this.mode === "online" && !this.net.connected ? `<div class="link-lost">Link lost · AI partner</div>` : ""}
       ${this.banterText ? `<div class="banter-line">${this.banterText}</div>` : ""}
     `;
+      this.hud.querySelectorAll("[data-door]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const index = Number((el as HTMLElement).dataset.door);
+          this.world.chooseDoor(index);
+        });
+      });
     }
     const setText = (id: string, text: string) => {
       const el = this.hud.querySelector(`#${id}`);
@@ -1454,6 +1501,7 @@ export class Game {
       <button class="choice ${this.settings.colorblind ? "selected" : ""}" data-toggle="colorblind">Colorblind telegraphs</button>
       <button class="choice ${this.settings.holdGuard ? "selected" : ""}" data-toggle="holdGuard">Hold guard</button>
       <button class="choice ${this.settings.haptics ? "selected" : ""}" data-toggle="haptics">Haptics</button>
+      <button class="choice ${this.settings.godMode ? "selected" : ""}" data-toggle="godMode">God Mode ${Math.round(godResist(true, this.settings.godFails) * 100)}%</button>
       <h3>Keys</h3>
       ${Object.entries(this.settings.keys)
         .map(([action, code]) => `<button class="choice" data-remap="${action}">${action}: ${this.remapWait === action ? "press a key" : code}</button>`)

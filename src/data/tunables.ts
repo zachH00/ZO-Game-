@@ -24,6 +24,10 @@ export const FEATURES = {
   prediction: true,
   unreliableSnap: true,
   telemetry: true,
+  doors: true,
+  onboard: true,
+  godMode: true,
+  voiceHook: true,
 } as const;
 
 export const NET = {
@@ -109,4 +113,31 @@ export const HAPTICS = {
   hurtMs: 80,
   parryMs: 50,
   phaseMs: 140,
+};
+
+export const MORTAR = {
+  groundTelegraph: 0.72,
+  splitterTelegraph: 0.82,
+  splitterCooldown: 3.4,
+  splitterDamage: 9,
+  cinderCooldown: 3.1,
+  cinderDamage: 9,
+  landTelegraph: 0.58,
+};
+
+export const GOD_MODE = {
+  start: 0.2,
+  perFail: 0.02,
+  max: 0.8,
+};
+
+export const ONBOARD = {
+  maxSeconds: 30,
+  movePad: { x: 860, y: 360 },
+  dashRing: { x: 640, y: 240 },
+};
+
+export const RUN = {
+  targetWinSeconds: 24 * 60,
+  doorWait: 1.4,
 };

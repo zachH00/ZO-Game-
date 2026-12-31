@@ -1,11 +1,11 @@
 import type { Intent } from "../input/input";
 import { attackCue, phaseCue, telegraphCue, weaponCue } from "../audio/catalog";
 import { impactJuice, type ImpactKind } from "../juice";
-import { BOSS, CHARGE, DAMAGE_NUMBERS, ENCOUNTER, FEATURES, INPUT_BUFFER, PING } from "../data/tunables";
+import { BOSS, CHARGE, DAMAGE_NUMBERS, ENCOUNTER, FEATURES, INPUT_BUFFER, MORTAR, ONBOARD, PING } from "../data/tunables";
 import { neutralForge, type ForgeMods } from "../meta";
 import { applyMark, clamp, createEnemy, createPlayer, dist, norm, shatterSlam, tickMarks } from "./combat";
 import { ELITE_LABEL, planEncounter, spawnPoint, type EliteMod } from "./encounters";
-import { floorRule, pickTemplate } from "./rooms";
+import { doorChoices, floorRule, pickTemplate, type DoorChoice } from "./rooms";
 import { reserveSlots, separateEnemies, steerToSlot } from "./spacing";
 import { AttackTokens } from "./tokens";
 import type { AspectId } from "./aspects";
@@ -178,6 +178,17 @@ export class CombatWorld {
   sideReward: { x: number; y: number; taken: boolean } | null = null;
   floorRuleName = "magma";
   ruleClock = 0;
+  godResist = 0;
+  doors: { x: number; y: number; r: number; icon: string; reward: DoorChoice["reward"]; room: number; kind: DoorChoice["kind"] }[] = [];
+  chosenDoor: number | null = null;
+  onboard: {
+    need: "move" | "attack" | "dash" | "revive";
+    done: boolean;
+    moved: boolean;
+    attacked: boolean;
+    dashed: boolean;
+    revived: boolean;
+  } | null = null;
   private tokens = new AttackTokens();
   weapons: Record<CharId, WeaponId> = { vex: "twinblades", bram: "aegis" };
   evolved: Record<CharId, string | null> = { vex: null, bram: null };
@@ -189,6 +200,7 @@ export class CombatWorld {
   private comboLock = 0;
   private winding = new Set<number>();
   private phaseSeen = new Map<number, number>();
+  private fxSeed = 1;
 
   constructor() {
     this.players = {
@@ -204,11 +216,37 @@ export class CombatWorld {
     this.revive.players.bram = this.players.bram;
   }
 
+  setGodResist(value: number): void {
+    this.godResist = Math.max(0, Math.min(0.8, value));
+  }
+
+  startOnboarding(): void {
+    this.startRoom(1, 1, false, ["ashWretch"]);
+    this.enemies = [];
+    this.pendingWave = [];
+    this.puzzle = null;
+    this.cleared = false;
+    this.doors = [];
+    this.chosenDoor = null;
+    this.pillars = [];
+    this.floaters = [];
+    this.players.vex.x = 420;
+    this.players.vex.y = 360;
+    this.players.bram.x = 500;
+    this.players.bram.y = 400;
+    this.onboard = { need: "move", done: false, moved: false, attacked: false, dashed: false, revived: false };
+    this.zones.push({ x: ONBOARD.movePad.x, y: ONBOARD.movePad.y, r: 36, life: 40, kind: "pillar" });
+  }
+
   startRoom(floor: number, room: number, boss: boolean, bias: EnemyKind[]): void {
     this.floor = floor;
     this.room = room;
     this.boss = boss;
     this.cleared = false;
+    this.doors = [];
+    this.chosenDoor = null;
+    this.onboard = null;
+    this.revive.outcome = "ongoing";
     this.enemies = [];
     this.projectiles = [];
     this.hazards = [];
@@ -269,6 +307,7 @@ export class CombatWorld {
 
   private beginPuzzle(floor: number): void {
     this.puzzle = createPuzzle(puzzleKindForFloor(floor));
+    this.puzzle.tutorial = floor <= 3;
     this.pillars = [];
     this.players.vex.x = 520;
     this.players.vex.y = 430;
@@ -326,9 +365,9 @@ export class CombatWorld {
       return;
     }
     if (floor === 2 && room === 3) {
-      this.spawn("cinderWarden", 640, 230, 260, 32);
-      this.spawn("cinderMortar", 300, 480, 70, 18);
-      this.spawn("ironPhalanx", 980, 470, 90, 20);
+      this.spawn("cinderWarden", 640, 230, 210, 32);
+      this.spawn("cinderMortar", 300, 480, 56, 18);
+      this.spawn("ironPhalanx", 980, 470, 72, 20);
       return;
     }
     const roster: EnemyKind[] =
@@ -347,7 +386,7 @@ export class CombatWorld {
       for (let i = 0; i < count; i++) {
         const kind = plan.kinds[i] ?? roster[i % roster.length]!;
         const spot = spawnPoint(plan.shape, i, count);
-        const hp = (28 + floor * 8 + room * 3) * scale.hp;
+        const hp = (30 + floor * 8 + room * 3) * scale.hp;
         const elite = i === plan.eliteIndex ? plan.elite : null;
         if (i >= live) {
           this.pendingWave.push({ kind, x: spot.x, y: spot.y, hp, elite });
@@ -360,6 +399,10 @@ export class CombatWorld {
         }
       }
       this.firstWaveCount = this.enemies.length;
+      if (room >= 3 && this.pendingWave.length === 0) {
+        this.pendingWave.push({ kind: roster[0] ?? "ashWretch", x: 240, y: 200, hp: 28 + floor * 6, elite: null });
+        this.pendingWave.push({ kind: roster[1] ?? "kilnSpitter", x: 1040, y: 200, hp: 28 + floor * 6, elite: null });
+      }
       return;
     }
     for (let i = 0; i < count; i++) {
@@ -507,6 +550,7 @@ export class CombatWorld {
 
   refillFlaskPartial(): void {
     this.flask.charges = Math.min(this.flask.maxCharges, this.flask.charges + 1);
+    this.mendPair(28);
   }
 
   step(dt: number, intents: Record<CharId, Intent>): void {
@@ -575,12 +619,15 @@ export class CombatWorld {
     this.harvestKills();
     this.enemies = this.enemies.filter((e) => e.hp > 0);
     this.tickXp(dt);
+    if (this.onboard) this.tickOnboard(intents);
     if (this.puzzle) {
       if (this.puzzle.solved && !this.cleared) this.rewardPuzzle();
-    } else if (this.enemies.length === 0 && !this.cleared) {
+    } else if (this.enemies.length === 0 && this.pendingWave.length === 0 && !this.cleared && !this.onboard) {
       this.cleared = true;
       this.stats = recordRoomBehavior(this.stats, this.roomStats);
     }
+    if (this.cleared) this.ensureDoors();
+    this.tickDoors();
     this.decayFx(dt);
     this.easeShake(dt);
   }
@@ -593,10 +640,85 @@ export class CombatWorld {
 
   nearExit(): boolean {
     if (!this.cleared) return false;
+    if (this.chosenDoor !== null) return true;
     return (["vex", "bram"] as const).some((id) => {
       const p = this.players[id];
       return p.state === "alive" && Math.hypot(p.x - EXIT_PORTAL.x, p.y - EXIT_PORTAL.y) <= EXIT_PORTAL.r;
     });
+  }
+
+  chooseDoor(index: number): void {
+    if (!this.cleared || index < 0 || index >= this.doors.length) return;
+    this.chosenDoor = index;
+  }
+
+  private ensureDoors(): void {
+    if (!FEATURES.doors || this.doors.length || this.onboard) return;
+    const choices = doorChoices(this.roomSeed, this.floor, this.room);
+    this.doors = choices.map((choice, index) => ({
+      x: index === 0 ? 280 : 1000,
+      y: 560,
+      r: 46,
+      icon: choice.icon,
+      reward: choice.reward,
+      room: choice.room,
+      kind: choice.kind,
+    }));
+  }
+
+  private tickDoors(): void {
+    if (!this.cleared || this.chosenDoor !== null) return;
+    for (let i = 0; i < this.doors.length; i++) {
+      const door = this.doors[i]!;
+      const hit = (["vex", "bram"] as const).some((id) => {
+        const p = this.players[id];
+        return p.state === "alive" && Math.hypot(p.x - door.x, p.y - door.y) <= door.r;
+      });
+      if (hit) this.chosenDoor = i;
+    }
+  }
+
+  private tickOnboard(intents: Record<CharId, Intent>): void {
+    const state = this.onboard;
+    if (!state || state.done) return;
+    const vex = this.players.vex;
+    const bram = this.players.bram;
+    if (state.need === "move") {
+      if (Math.hypot(vex.x - ONBOARD.movePad.x, vex.y - ONBOARD.movePad.y) < 48 || Math.hypot(bram.x - ONBOARD.movePad.x, bram.y - ONBOARD.movePad.y) < 48) {
+        state.moved = true;
+        state.need = "attack";
+        this.spawn("ashWretch", 700, 360, 18, 16);
+      }
+      return;
+    }
+    if (state.need === "attack") {
+      if (intents.vex.attack || intents.bram.attack || this.enemies.every((e) => e.hp <= 0)) {
+        if (this.enemies.some((e) => e.hp <= 0) || this.enemies.length === 0) {
+          state.attacked = true;
+          state.need = "dash";
+          this.enemies = [];
+          this.zones.push({ x: ONBOARD.dashRing.x, y: ONBOARD.dashRing.y, r: 40, life: 20, kind: "dome" });
+        }
+      }
+      return;
+    }
+    if (state.need === "dash") {
+      if (vex.dashTimer > 0 || bram.dashTimer > 0 || intents.vex.dash || intents.bram.dash) {
+        state.dashed = true;
+        state.need = "revive";
+        vex.state = "soulBleed";
+        vex.hp = 0;
+        vex.bleedTimer = 10;
+        this.syncRevivePlayers();
+        downPlayer(this.revive, "vex");
+      }
+      return;
+    }
+    if (state.need === "revive" && vex.state === "alive") {
+      state.revived = true;
+      state.done = true;
+      this.cleared = true;
+    }
   }
 
   private trackBehavior(dt: number): void {
@@ -1202,8 +1324,8 @@ export class CombatWorld {
         e.x += n.x * 60 * dt;
         e.y += n.y * 60 * dt;
         if (e.attackCd <= 0) {
-          e.telegraph = 0.7;
-          e.attackCd = 2.3;
+          e.telegraph = MORTAR.splitterTelegraph;
+          e.attackCd = MORTAR.splitterCooldown;
         }
       } else if (e.kind === "riftStalker") {
         const mid = {
@@ -1289,8 +1411,8 @@ export class CombatWorld {
           e.y += n.y * 28 * dt;
         }
         if (e.attackCd <= 0) {
-          e.telegraph = 0.62;
-          e.attackCd = 2.2;
+          e.telegraph = Math.max(0.55, MORTAR.groundTelegraph);
+          e.attackCd = MORTAR.cinderCooldown;
         }
       } else if (e.kind === "chainBinder") {
         const n = norm(target.x - e.x, target.y - e.y);
@@ -1324,9 +1446,11 @@ export class CombatWorld {
 
       if (e.telegraph > 0 && FEATURES.attackTokens && !this.bossKind(e.kind)) {
         const behind = Math.abs(Math.atan2(e.y - target.y, e.x - target.x) - target.facing) > 1.8;
-        if (!this.tokens.claim(this.floor, target.id, e, behind)) {
+        const mortarBusy = (e.kind === "mortarSplitter" || e.kind === "cinderMortar")
+          && this.enemies.some((other) => other.id !== e.id && (other.kind === "mortarSplitter" || other.kind === "cinderMortar") && other.telegraph > 0);
+        if (mortarBusy || !this.tokens.claim(this.floor, target.id, e, behind)) {
           e.telegraph = 0;
-          e.attackCd = 0.18;
+          e.attackCd = 0.22;
         }
       }
       if (FEATURES.enemySpacing && !this.bossKind(e.kind) && e.kind !== "ashWretch" && e.kind !== "shieldedRusher" && e.attackCd > 0) {
@@ -1346,7 +1470,7 @@ export class CombatWorld {
       this.notePhase(e);
 
       if (d < e.radius + target.radius + 2 && e.kind !== "kilnSpitter" && e.kind !== "ossuaryHeart" && e.kind !== "hexWeaver" && e.kind !== "cinderMortar" && e.kind !== "chainBinder") {
-        this.hurtPlayer(target, (e.kind === "kilnHeart" ? 14 : 8) + this.floor * 1.5, e.kind);
+        this.hurtPlayer(target, ((e.kind === "kilnHeart" ? 12 : 6) + this.floor) * difficultyMul(this.floor, this.room, this.progress.level).damage, e.kind);
         if (e.elite === "vampiric") e.hp = Math.min(e.maxHp, e.hp + 6);
       }
     }
@@ -1463,7 +1587,7 @@ export class CombatWorld {
         vx: n.x * 260,
         vy: n.y * 260,
         r: 7,
-        damage: 11 + this.floor,
+        damage: 7 + this.floor,
         life: 2.2,
         from: "enemy",
         hostile: true,
@@ -1487,7 +1611,14 @@ export class CombatWorld {
     } else if (e.kind === "mortarSplitter" || (e.kind === "sovereign" && e.phase === 2)) {
       const cx = (this.players.vex.x + this.players.bram.x) / 2;
       const cy = (this.players.vex.y + this.players.bram.y) / 2;
-      this.hazards.push({ x: cx, y: cy, r: 58, telegraph: 0.85, active: 0, damage: 16 + this.floor * 2 });
+      this.hazards.push({
+        x: cx,
+        y: cy,
+        r: 58,
+        telegraph: Math.max(MORTAR.groundTelegraph, 0.85),
+        active: 0,
+        damage: (MORTAR.splitterDamage + this.floor) * difficultyMul(this.floor, this.room, this.progress.level).damage,
+      });
     } else if (e.kind === "riftStalker") {
       this.beamTimer = 0;
       this.anchor = null;
@@ -1513,7 +1644,7 @@ export class CombatWorld {
         vx: n.x * 210,
         vy: n.y * 210,
         r: 9,
-        damage: 14 + this.floor,
+        damage: (MORTAR.cinderDamage + this.floor) * difficultyMul(this.floor, this.room, this.progress.level).damage,
         life: 1.05,
         from: "enemy",
         hostile: true,
@@ -1523,9 +1654,9 @@ export class CombatWorld {
         x: clamp(target.x, ARENA.minX, ARENA.maxX),
         y: clamp(target.y, ARENA.minY, ARENA.maxY),
         r: 48,
-        telegraph: 1.0,
+        telegraph: Math.max(1.0, MORTAR.groundTelegraph),
         active: 0,
-        damage: 12 + this.floor,
+        damage: (MORTAR.cinderDamage + this.floor) * difficultyMul(this.floor, this.room, this.progress.level).damage,
       });
     } else if (e.kind === "chainBinder") {
       this.chainBind = { enemyId: e.id, hero: target.id, life: 3.6 };
@@ -1711,7 +1842,7 @@ export class CombatWorld {
     }
     for (const p of this.projectiles) {
       if (p.kind === "mortar" && p.life <= 0 && p.hostile) {
-        this.hazards.push({ x: p.x, y: p.y, r: 46, telegraph: 0.12, active: 0, damage: p.damage });
+        this.hazards.push({ x: p.x, y: p.y, r: 46, telegraph: MORTAR.landTelegraph, active: 0, damage: p.damage });
       }
     }
     this.projectiles = this.projectiles.filter(
@@ -1729,7 +1860,7 @@ export class CombatWorld {
           this.trauma = Math.max(this.trauma, 0.66);
           this.shake = 8;
           for (const p of [this.players.vex, this.players.bram]) {
-            if (p.state === "alive" && dist(p, h) < h.r + p.radius) this.hurtPlayer(p, h.damage, "mortarSplitter");
+            if (p.state === "alive" && dist(p, h) < h.r + p.radius) this.hurtPlayer(p, h.damage, "hazard");
           }
         }
       } else if (h.active > 0) h.active -= dt;
@@ -1743,7 +1874,7 @@ export class CombatWorld {
       amount *= 0.45;
       this.frostNova(p);
     }
-    const taken = amount * this.forge.damageTaken;
+    const taken = amount * this.forge.damageTaken * (1 - this.godResist);
     p.hp -= taken;
     if (this.showDamageNumbers) this.float(p.x, p.y - 16, `${Math.round(taken)}`, "#ff6b6b");
     p.hurtFlash = 0.18;
@@ -2143,26 +2274,28 @@ export class CombatWorld {
         }
       }
     } else if (puzzle.kind === "dualLane") {
-      const left = vex.state === "alive" && vex.x < 420;
-      const right = bram.state === "alive" && bram.x > 860;
+      const leftGate = puzzle.tutorial ? 500 : 420;
+      const rightGate = puzzle.tutorial ? 780 : 860;
+      const left = vex.state === "alive" && vex.x < leftGate;
+      const right = bram.state === "alive" && bram.x > rightGate;
       if (left && right) puzzle.hold += dt;
       else puzzle.hold = 0;
-      if (puzzle.hold >= 0.4) {
+      if (puzzle.hold >= (puzzle.tutorial ? 0.25 : 0.4)) {
         puzzle.solved = true;
-        this.float(640, 360, "LANES CROSSED", "#ffe7a3");
+        this.float(640, 360, "◆◆", "#ffe7a3");
       }
     } else if (puzzle.kind === "gapChain") {
-      const hold = bram.state === "alive" && bram.shieldUp && nearPoint(bram, { x: 640, y: 360 }, 70);
-      const cross = vex.state === "alive" && vex.x > 900;
+      const hold = bram.state === "alive" && bram.shieldUp && nearPoint(bram, { x: 640, y: 360 }, puzzle.tutorial ? 96 : 70);
+      const cross = vex.state === "alive" && vex.x > (puzzle.tutorial ? 820 : 900);
       if (hold && cross) {
         puzzle.solved = true;
-        this.float(640, 360, "GAP HELD", "#ffe7a3");
+        this.float(640, 360, "◆◆", "#ffe7a3");
       }
     } else if (puzzle.kind === "abilityGate") {
       if (vex.attackCd > 0.1) puzzle.step = Math.max(puzzle.step, 1);
       if (puzzle.step >= 1 && this.beamTimer > 0) {
         puzzle.solved = true;
-        this.float(640, 360, "GATE OPEN", "#ffe7a3");
+        this.float(640, 360, "◆◆", "#ffe7a3");
       }
     } else if (puzzle.kind === "chainLink") {
       if (puzzle.step === 0 && nearPoint(vex, { x: 320, y: 360 }, 40)) puzzle.step = 1;
@@ -2294,7 +2427,7 @@ export class CombatWorld {
       if (e.hp > 0 || this.xpDropped.has(e.id)) continue;
       this.xpDropped.add(e.id);
       const value = xpForKill(e.kind, this.bossKind(e.kind));
-      this.xpOrbs.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 40, vy: (Math.random() - 0.5) * 40, value, life: 8 });
+      this.xpOrbs.push({ x: e.x, y: e.y, vx: (this.fxRand() - 0.5) * 40, vy: (this.fxRand() - 0.5) * 40, value, life: 8 });
       this.burst(e.x, e.y, "#7dffb0", 10);
       if (e.elite === "splitting") {
         this.spawn(e.kind, e.x - 18, e.y, Math.max(12, e.maxHp * 0.35), Math.max(10, e.radius * 0.7));
@@ -2497,12 +2630,12 @@ export class CombatWorld {
     if (!FEATURES.rooms || this.puzzle) return;
     this.ruleClock -= dt;
     if (this.ruleClock > 0) return;
-    this.ruleClock = 2.4;
+    this.ruleClock = 5.2;
     const rule = this.floorRuleName;
     if (rule === "magma") {
-      this.hazards.push({ x: 180, y: 160 + ((this.time * 40) % 360), r: 28, telegraph: 0.55, active: 0, damage: 8 + this.floor });
+      this.hazards.push({ x: 180, y: 160 + ((this.time * 40) % 360), r: 28, telegraph: 0.85, active: 0, damage: 3 + this.floor });
     } else if (rule === "collapse") {
-      this.hazards.push({ x: 400 + ((Math.floor(this.time) * 80) % 480), y: 360, r: 48, telegraph: 0.7, active: 0, damage: 10 + this.floor });
+      this.hazards.push({ x: 400 + ((Math.floor(this.time) * 80) % 480), y: 360, r: 48, telegraph: 0.9, active: 0, damage: 4 + this.floor });
     } else if (rule === "plates") {
       const both = nearPoint(this.players.vex, { x: 360, y: 500 }, 40) && nearPoint(this.players.bram, { x: 920, y: 500 }, 40);
       if (!both) this.hazards.push({ x: 640, y: 300, r: 40, telegraph: 0.55, active: 0, damage: 7 + this.floor });
@@ -2526,19 +2659,24 @@ export class CombatWorld {
     }
   }
 
+  private fxRand(): number {
+    this.fxSeed = (this.fxSeed * 1664525 + 1013904223) >>> 0;
+    return this.fxSeed / 0xffffffff;
+  }
+
   burst(x: number, y: number, color: string, n: number): void {
     for (let i = 0; i < n; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const s = 40 + Math.random() * 140;
+      const a = this.fxRand() * Math.PI * 2;
+      const s = 40 + this.fxRand() * 140;
       this.particles.push({
         x,
         y,
         vx: Math.cos(a) * s,
         vy: Math.sin(a) * s,
-        life: 0.28 + Math.random() * 0.3,
+        life: 0.28 + this.fxRand() * 0.3,
         max: 0.5,
         color,
-        size: 2 + Math.random() * 3,
+        size: 2 + this.fxRand() * 3,
       });
     }
   }
