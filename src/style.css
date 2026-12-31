@@ -90,8 +90,19 @@ button:focus-visible,
   pointer-events: auto;
 }
 .door-pick {
-  min-width: 72px;
-  font-size: 28px;
+  min-width: 92px;
+  min-height: 92px;
+  font-size: 32px;
+  font-family: Palatino, Georgia, serif;
+  border: 2px solid #e8c27a;
+  background:
+    radial-gradient(circle at 50% 30%, rgba(255, 220, 150, 0.18), transparent 55%),
+    linear-gradient(180deg, rgba(36, 20, 28, 0.96), rgba(10, 7, 14, 0.96));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 220, 160, 0.16),
+    inset 0 0 0 6px rgba(12, 8, 14, 0.72),
+    0 0 18px rgba(232, 194, 122, 0.18);
+  clip-path: polygon(12% 0, 88% 0, 100% 12%, 100% 88%, 88% 100%, 12% 100%, 0 88%, 0 12%);
 }
 .setting-row {
   display: grid;
@@ -218,16 +229,42 @@ button.ghost:hover,
   position: relative;
   text-align: left;
   min-height: 188px;
-  padding: 16px 14px 14px;
-  border: 2px solid rgba(232, 194, 122, 0.38);
+  padding: 18px 16px 16px;
+  border: 2px solid rgba(232, 194, 122, 0.55);
   background:
-    linear-gradient(180deg, rgba(28, 16, 32, 0.96), rgba(10, 7, 14, 0.96)),
-    radial-gradient(ellipse at 50% 0%, rgba(232, 194, 122, 0.12), transparent 60%);
+    linear-gradient(180deg, rgba(32, 18, 28, 0.97), rgba(10, 7, 14, 0.97)),
+    radial-gradient(ellipse at 50% 0%, rgba(232, 194, 122, 0.16), transparent 62%);
   color: inherit;
   cursor: pointer;
   box-shadow:
-    inset 0 0 0 1px rgba(255, 220, 160, 0.08),
-    inset 0 0 0 6px rgba(12, 8, 14, 0.7);
+    inset 0 0 0 1px rgba(255, 220, 160, 0.14),
+    inset 0 0 0 7px rgba(12, 8, 14, 0.78),
+    0 12px 28px rgba(0, 0, 0, 0.38);
+}
+
+.card::before,
+.card::after {
+  content: "";
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(232, 194, 122, 0.9);
+  pointer-events: none;
+  box-shadow: 0 0 8px rgba(232, 194, 122, 0.25);
+}
+
+.card::before {
+  top: 6px;
+  left: 6px;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+.card::after {
+  right: 6px;
+  bottom: 6px;
+  border-left: 0;
+  border-top: 0;
 }
 
 .card.rare {
@@ -312,12 +349,41 @@ button.ghost:hover,
   display: flex;
   gap: 10px;
   align-items: center;
-  background: linear-gradient(180deg, rgba(18, 10, 22, 0.9), rgba(8, 6, 12, 0.88));
+  background: linear-gradient(180deg, rgba(18, 10, 22, 0.92), rgba(8, 6, 12, 0.9));
   border: 2px solid #c9a15a;
   box-shadow:
     0 10px 28px rgba(0, 0, 0, 0.4),
-    inset 0 0 0 1px rgba(255, 220, 160, 0.1),
-    inset 0 0 0 5px rgba(12, 8, 14, 0.85);
+    inset 0 0 0 1px rgba(255, 220, 160, 0.14),
+    inset 0 0 0 6px rgba(12, 8, 14, 0.88);
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
+}
+
+.portrait::before,
+.portrait::after {
+  content: "";
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(232, 194, 122, 0.75);
+  pointer-events: none;
+}
+
+.portrait {
+  position: relative;
+}
+
+.portrait::before {
+  top: 5px;
+  left: 5px;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+.portrait::after {
+  right: 5px;
+  bottom: 5px;
+  border-left: 0;
+  border-top: 0;
 }
 
 .badge {
@@ -925,16 +991,21 @@ button.jumbo.online {
   top: 108px;
   left: 50%;
   transform: translateX(-50%);
-  padding: 7px 16px;
-  border-radius: 999px;
-  background: rgba(8, 6, 12, 0.88);
+  padding: 8px 22px;
+  border-radius: 4px;
+  background:
+    linear-gradient(180deg, rgba(28, 16, 22, 0.94), rgba(8, 6, 12, 0.92));
   border: 2px solid #e8c27a;
   color: #ffe7a3;
   font-weight: 800;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
   font-size: 15px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  font-family: Palatino, Georgia, serif;
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.4),
+    inset 0 0 0 1px rgba(255, 220, 160, 0.16);
   white-space: nowrap;
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 10px 100%, 0 50%);
 }
 
 .keycaps {

@@ -39,7 +39,7 @@ export const BIOMES: Record<BiomeId, BiomeLook> = {
     id: "kiln",
     fog: 0x0c0606,
     fogDensity: 0.00074,
-    ambient: 0x180a08,
+    ambient: 0x120806,
     sun: 0xffb070,
     sunColor: 0xff9a58,
     fill: 0x7a3020,
@@ -235,6 +235,7 @@ export class Worldscape {
     this.addPerimeter(cx, cz, w, d, minX, maxX, minZ, maxZ, wallMat, iron, accentMat, look.accent, sanctuary);
     this.addPillars(pillars, biome, wallMat, accentMat, look.accent);
     this.addRimProps(biome, look.accent, wallMat, iron);
+    this.addBiomeDressing(biome, look.accent, wallMat, iron);
     this.addVista(biome, look.accent, wallMat, iron, minZ);
     this.minZ = minZ;
     if (biome === "spire") this.addSpireObelisks();
@@ -863,6 +864,138 @@ export class Worldscape {
     if (shafts.instanceColor) shafts.instanceColor.needsUpdate = true;
     tips.instanceMatrix.needsUpdate = true;
     this.root.add(shafts, tips);
+  }
+
+  private addBiomeDressing(biome: BiomeId, accent: string, wallMat: THREE.Material, iron: THREE.Material): void {
+    if (biome === "sanctuary") return;
+    if (biome === "kiln") {
+      const arches = new THREE.InstancedMesh(GEO.torus, wallMat, 5);
+      const stubs = new THREE.InstancedMesh(GEO.cyl, wallMat, 8);
+      const chains = new THREE.InstancedMesh(GEO.torus, iron, 16);
+      const bowls = new THREE.InstancedMesh(GEO.cyl, iron, 5);
+      const flames = new THREE.InstancedMesh(GEO.sphere, glow(accent, 2.8), 5);
+      for (let i = 0; i < 5; i++) {
+        dummy.position.set(160 + i * 240, 62, 112);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(52, 52, 14);
+        dummy.updateMatrix();
+        arches.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(170 + i * 230, 16, 118);
+        dummy.scale.set(10, 8, 10);
+        dummy.updateMatrix();
+        bowls.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(170 + i * 230, 26, 118);
+        dummy.scale.set(5.2, 7.2, 5.2);
+        dummy.updateMatrix();
+        flames.setMatrixAt(i, dummy.matrix);
+      }
+      for (let i = 0; i < 8; i++) {
+        dummy.position.set(120 + i * 145, 8 + (i % 3) * 5, i % 2 ? 108 : 608);
+        dummy.rotation.set((i % 3) * 0.22, i * 0.4, (i % 2 ? 1 : -1) * 0.28);
+        dummy.scale.set(9, 16 + (i % 3) * 10, 9);
+        dummy.updateMatrix();
+        stubs.setMatrixAt(i, dummy.matrix);
+      }
+      for (let i = 0; i < 16; i++) {
+        dummy.position.set(140 + i * 68, 72 - (i % 4) * 5, 110);
+        dummy.rotation.set(Math.PI / 2, 0, i * 0.35);
+        dummy.scale.set(7.2, 7.2, 7.2);
+        dummy.updateMatrix();
+        chains.setMatrixAt(i, dummy.matrix);
+      }
+      for (const mesh of [arches, stubs, chains, bowls, flames]) {
+        mesh.castShadow = mesh !== flames && mesh !== chains;
+        mesh.receiveShadow = true;
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.frustumCulled = false;
+        this.root.add(mesh);
+      }
+      return;
+    }
+    if (biome === "ossuary") {
+      const bone = std({ color: "#d8c8a8", roughness: 0.55, emissive: "#8aa8b0", emissiveIntensity: 0.16 });
+      const ribs = new THREE.InstancedMesh(GEO.capsule, bone, 18);
+      const skulls = new THREE.InstancedMesh(GEO.sphere, std({ color: "#f0e6d0", roughness: 0.42, emissive: "#c8e8f0", emissiveIntensity: 0.22 }), 8);
+      for (let i = 0; i < 18; i++) {
+        const side = i < 9 ? 112 : 608;
+        dummy.position.set(110 + (i % 9) * 125, 28, side);
+        dummy.rotation.set(0.15, 0, i % 2 ? 0.62 : -0.62);
+        dummy.scale.set(4.6, 30, 4.6);
+        dummy.updateMatrix();
+        ribs.setMatrixAt(i, dummy.matrix);
+      }
+      for (let i = 0; i < 8; i++) {
+        dummy.position.set(150 + i * 140, 40, i % 2 ? 116 : 604);
+        dummy.rotation.set(0.1, 0, 0);
+        dummy.scale.set(9.2, 8.0, 8.2);
+        dummy.updateMatrix();
+        skulls.setMatrixAt(i, dummy.matrix);
+      }
+      ribs.castShadow = true;
+      skulls.castShadow = false;
+      ribs.instanceMatrix.needsUpdate = true;
+      skulls.instanceMatrix.needsUpdate = true;
+      this.root.add(ribs, skulls);
+      return;
+    }
+    if (biome === "vault") {
+      const gold = std({ color: "#8a6a32", roughness: 0.38, metalness: 0.78, emissive: "#c9a15a", emissiveIntensity: 0.12 });
+      const doors = new THREE.InstancedMesh(GEO.box, std({ color: "#2a1810", roughness: 0.52, metalness: 0.28, emissive: "#4a3018", emissiveIntensity: 0.08 }), 2);
+      const frames = new THREE.InstancedMesh(GEO.box, gold, 2);
+      const studs = new THREE.InstancedMesh(GEO.sphere, gold, 8);
+      dummy.rotation.set(0, 0, 0);
+      dummy.position.set(500, 52, 118);
+      dummy.scale.set(48, 92, 8);
+      dummy.updateMatrix();
+      doors.setMatrixAt(0, dummy.matrix);
+      dummy.position.set(780, 52, 118);
+      dummy.updateMatrix();
+      doors.setMatrixAt(1, dummy.matrix);
+      dummy.position.set(500, 56, 114);
+      dummy.scale.set(58, 102, 5);
+      dummy.updateMatrix();
+      frames.setMatrixAt(0, dummy.matrix);
+      dummy.position.set(780, 56, 114);
+      dummy.updateMatrix();
+      frames.setMatrixAt(1, dummy.matrix);
+      for (let i = 0; i < 8; i++) {
+        dummy.position.set(500 + (i % 4) * 14 + (i >= 4 ? 240 : 0), 28 + Math.floor((i % 4) / 2) * 28, 132);
+        dummy.scale.set(2.2, 2.2, 2.2);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        studs.setMatrixAt(i, dummy.matrix);
+      }
+      for (const mesh of [doors, frames, studs]) {
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.castShadow = mesh === doors;
+        this.root.add(mesh);
+      }
+      return;
+    }
+    const banners = new THREE.InstancedMesh(
+      GEO.plane,
+      new THREE.MeshStandardMaterial({ color: "#8a3048", roughness: 0.78, side: THREE.DoubleSide, emissive: "#c45a48", emissiveIntensity: 0.28 }),
+      6,
+    );
+    const poles = new THREE.InstancedMesh(GEO.cyl, iron, 6);
+    for (let i = 0; i < 6; i++) {
+      const x = 160 + i * 190;
+      dummy.position.set(x, 52, 114);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1.8, 88, 1.8);
+      dummy.updateMatrix();
+      poles.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(x + 12, 64, 116);
+      dummy.rotation.set(0.12, 0.25, (i % 2 ? 1 : -1) * 0.28);
+      dummy.scale.set(28, 46, 1);
+      dummy.updateMatrix();
+      banners.setMatrixAt(i, dummy.matrix);
+    }
+    poles.instanceMatrix.needsUpdate = true;
+    banners.instanceMatrix.needsUpdate = true;
+    banners.userData.dynamic = true;
+    this.root.add(poles, banners);
+    this.vortex.push(banners);
   }
 
   private addRimProps(biome: BiomeId, accent: string, wallMat: THREE.Material, iron: THREE.Material): void {

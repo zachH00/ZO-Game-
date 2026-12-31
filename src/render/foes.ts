@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { GEO, glow, put, std } from "./kit";
+import { SCULPT } from "./sculpt";
+import { modelGeo } from "./models";
 import { facingYaw } from "./coords";
 import { dampAngle, expDamp, foePose } from "./motion";
 import type { Enemy } from "../sim/types";
@@ -113,11 +115,15 @@ function teeth(root: THREE.Object3D, mat: THREE.Material, y: number, z: number, 
 }
 
 function hide(color: string, rough = 0.62): THREE.MeshStandardMaterial {
-  return std({ color, roughness: rough, metalness: 0.12, emissive: color, emissiveIntensity: 0.1 });
+  return std({ color, roughness: rough, metalness: 0.12, emissive: color, emissiveIntensity: 0.28, vertexColors: true });
 }
 
 function plate(color: string): THREE.MeshStandardMaterial {
-  return std({ color, roughness: 0.28, metalness: 0.82, emissive: color, emissiveIntensity: 0.08 });
+  return std({ color, roughness: 0.28, metalness: 0.82, emissive: color, emissiveIntensity: 0.08, vertexColors: true });
+}
+
+function bodyGeo(file: string, fallback: THREE.BufferGeometry): THREE.BufferGeometry {
+  return modelGeo(file, "body") ?? fallback;
 }
 
 export function createFoe(kind: Enemy["kind"]): FoeRig {
@@ -131,57 +137,74 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     const cloth = hide("#5a4030", 0.7);
     const ember = glow("#ff9a4a", 2.15);
     const bone = hide("#f0dcc0", 0.42);
-    core = put(root, GEO.capsule, body, 0.8, 11.6, 3.2, 4.15, 10.2, 3.15);
-    core.rotation.x = 0.68;
-    put(root, GEO.sphere, cloth, 1.1, 16.2, 5.1, 4.2, 2.6, 2.8);
-    put(root, GEO.sphereHi, body, 1.8, 22.6, 5.8, 3.15, 2.85, 3.85);
+    const hunch = modelGeo("ashWretch.glb", "body");
+    core = hunch ? put(root, hunch, body, 0, 0, 0, 1, 1, 1) : put(root, SCULPT.foeHunch, body, 0.8, 4.4, 3.2, 1.05, 1.02, 0.92);
+    if (!hunch) core.rotation.x = 0.68;
+    if (!hunch) put(root, GEO.sphere, cloth, 1.1, 16.2, 5.1, 4.2, 2.6, 2.8);
+    if (!hunch) put(root, GEO.sphereHi, body, 1.8, 22.6, 5.8, 3.15, 2.85, 3.85);
     put(root, GEO.box, hide("#2a100c", 0.5), 1.9, 20.6, 8.8, 4.4, 1.55, 2.05);
     teeth(root, bone, 19.8, 9.4, 4);
-    const hornL = put(root, GEO.cone, bone, -4.6, 31.2, 1.1, 1.25, 16.8, 1.25);
-    hornL.rotation.z = 0.95;
-    hornL.rotation.x = -0.58;
-    const hornR = put(root, GEO.cone, bone, 6.2, 30.2, 0.8, 1.25, 15.6, 1.25);
-    hornR.rotation.z = -1.02;
-    hornR.rotation.x = -0.55;
-    eyes(root, "#ffd0a0", 24.1, 7.4, 1.55);
-    put(root, GEO.capsule, body, -7.2, 12.4, 3.1, 1.45, 8.2, 1.45).rotation.z = 0.82;
-    put(root, GEO.capsule, body, 7.6, 11.8, 3.2, 1.45, 8.4, 1.45).rotation.z = -0.78;
-    const dagger = put(root, GEO.cone, ember, 10.6, 7.8, 8.4, 0.85, 14.2, 0.85, false);
+    const hornGeoL = modelGeo("ashWretch.glb", "hornL");
+    const hornGeoR = modelGeo("ashWretch.glb", "hornR");
+    if (hornGeoL && hornGeoR) {
+      put(root, hornGeoL, bone, 0, 0, 0, 1, 1, 1);
+      put(root, hornGeoR, bone, 0, 0, 0, 1, 1, 1);
+    } else {
+      const hornL = put(root, GEO.cone, bone, -4.6, 31.2, 1.1, 1.25, 16.8, 1.25);
+      hornL.rotation.z = 0.95;
+      hornL.rotation.x = -0.58;
+      const hornR = put(root, GEO.cone, bone, 6.2, 30.2, 0.8, 1.25, 15.6, 1.25);
+      hornR.rotation.z = -1.02;
+      hornR.rotation.x = -0.55;
+    }
+    eyes(root, "#ffd0a0", hunch ? 20.4 : 24.1, hunch ? 4.6 : 7.4, 1.55);
+    if (!hunch) {
+      put(root, GEO.capsule, body, -7.2, 12.4, 3.1, 1.45, 8.2, 1.45).rotation.z = 0.82;
+      put(root, GEO.capsule, body, 7.6, 11.8, 3.2, 1.45, 8.4, 1.45).rotation.z = -0.78;
+      put(root, GEO.capsule, body, -2.6, 4.8, 1.2, 1.55, 6.2, 1.55);
+      put(root, GEO.capsule, body, 3.0, 4.8, 0.9, 1.55, 6.2, 1.55);
+      put(root, GEO.cone, cloth, 0.3, 13.4, -6.6, 1.55, 12.6, 1.55).rotation.x = 1.42;
+      put(root, GEO.cone, body, -1.8, 17.6, -4.1, 2.7, 7.4, 1.75).rotation.x = 0.92;
+    }
+    const dagger = put(root, GEO.cone, ember, 8.4, 8.2, 6.2, 0.7, 11.4, 0.7, false);
     dagger.rotation.x = Math.PI / 2;
     extras.push(dagger);
-    put(root, GEO.capsule, body, -2.6, 4.8, 1.2, 1.55, 6.2, 1.55);
-    put(root, GEO.capsule, body, 3.0, 4.8, 0.9, 1.55, 6.2, 1.55);
-    put(root, GEO.cone, cloth, 0.3, 13.4, -6.6, 1.55, 12.6, 1.55).rotation.x = 1.42;
-    put(root, GEO.cone, body, -1.8, 17.6, -4.1, 2.7, 7.4, 1.75).rotation.x = 0.92;
     barY = 42;
   } else if (kind === "kilnSpitter") {
     const body = hide("#4a3024", 0.5);
     const ember = glow("#ffb15a", 2.25);
-    core = put(root, GEO.cyl, body, 0, 11.4, 0.2, 7.8, 11.2, 6.8);
-    put(root, GEO.sphere, body, 0, 18.4, 1.2, 7.4, 4.6, 6.1);
-    put(root, GEO.sphereHi, body, 0.3, 25.8, 2.6, 4.6, 4.1, 4.9);
-    const hornL = put(root, GEO.cone, hide("#6a3018", 0.45), -4.4, 32.2, 0.1, 1.35, 10.6, 1.35);
-    hornL.rotation.z = 0.68;
-    hornL.rotation.x = -0.48;
-    const hornR = put(root, GEO.cone, hide("#6a3018", 0.45), 4.6, 31.8, 0.1, 1.35, 10.1, 1.35);
-    hornR.rotation.z = -0.72;
-    hornR.rotation.x = -0.48;
-    eyes(root, "#ffe8b0", 26.3, 6.6, 1.75);
-    put(root, GEO.box, hide("#3a180c", 0.5), 0.2, 23.6, 6.8, 4.2, 1.65, 2.3);
-    teeth(root, hide("#f0d8b0", 0.4), 22.6, 7.7, 4);
-    const snout = put(root, GEO.cyl, ember, 0.2, 24.6, 12.4, 1.95, 14.2, 1.95, false);
-    snout.rotation.x = Math.PI / 2;
+    const pot = modelGeo("kilnSpitter.glb", "body");
+    core = pot ? put(root, pot, body, 0, 0, 0, 1, 1, 1) : put(root, SCULPT.foePot, body, 0, 4.6, 0.2, 1.08, 1.05, 0.98);
+    if (!pot) put(root, GEO.sphere, body, 0, 18.4, 1.2, 7.4, 4.6, 6.1);
+    if (!pot) put(root, GEO.sphereHi, body, 0.3, 25.8, 2.6, 4.6, 4.1, 4.9);
+    if (!pot) {
+      const hornL = put(root, GEO.cone, hide("#6a3018", 0.45), -4.4, 32.2, 0.1, 1.35, 10.6, 1.35);
+      hornL.rotation.z = 0.68;
+      hornL.rotation.x = -0.48;
+      const hornR = put(root, GEO.cone, hide("#6a3018", 0.45), 4.6, 31.8, 0.1, 1.35, 10.1, 1.35);
+      hornR.rotation.z = -0.72;
+      hornR.rotation.x = -0.48;
+    }
+    eyes(root, "#ffe8b0", pot ? 21.2 : 26.3, pot ? 4.8 : 6.6, 1.75);
+    put(root, GEO.box, hide("#3a180c", 0.5), 0.2, pot ? 18.4 : 23.6, pot ? 5.2 : 6.8, 4.2, 1.65, 2.3);
+    teeth(root, hide("#f0d8b0", 0.4), pot ? 17.4 : 22.6, pot ? 6.2 : 7.7, 4);
+    const snoutGeo = modelGeo("kilnSpitter.glb", "snout");
+    const snout = snoutGeo ? put(root, snoutGeo, ember, 0, 0, 0, 1, 1, 1, false) : put(root, GEO.cyl, ember, 0.2, 24.6, 12.4, 1.95, 14.2, 1.95, false);
+    if (!snoutGeo) snout.rotation.x = Math.PI / 2;
     extras.push(snout);
-    put(root, GEO.sphere, ember, 0.2, 24.6, 19.6, 1.7, 1.7, 1.7, false);
-    put(root, GEO.capsule, body, -5.6, 7.2, 0.5, 2.05, 6.6, 2.05);
-    put(root, GEO.capsule, body, 5.7, 7.2, 0.5, 2.05, 6.6, 2.05);
-    put(root, GEO.cone, hide("#6a3018", 0.5), 0, 16.4, -5.4, 3.2, 7.4, 2.4).rotation.x = 1.1;
+    if (!snoutGeo) put(root, GEO.sphere, ember, 0.2, 24.6, 19.6, 1.7, 1.7, 1.7, false);
+    if (!pot) {
+      put(root, GEO.capsule, body, -5.6, 7.2, 0.5, 2.05, 6.6, 2.05);
+      put(root, GEO.capsule, body, 5.7, 7.2, 0.5, 2.05, 6.6, 2.05);
+      put(root, GEO.cone, hide("#6a3018", 0.5), 0, 16.4, -5.4, 3.2, 7.4, 2.4).rotation.x = 1.1;
+    }
     barY = 46;
   } else if (kind === "shieldedRusher") {
     const iron = plate("#9aa6b4");
     const rim = plate("#d5dee8");
-    core = put(root, GEO.capsule, iron, 0, 15.2, 0.4, 5.1, 11.6, 4.4);
-    put(root, GEO.sphere, iron, 0.2, 26.8, 0.8, 4.2, 4.3, 4.2);
+    const armor = modelGeo("armored.glb", "body");
+    core = armor ? put(root, armor, iron, 0, 0, 0, 1, 1, 1) : put(root, SCULPT.foeArmor, iron, 0, 5.2, 0.4, 1.02, 1.0, 0.92);
+    if (!armor) put(root, GEO.sphere, iron, 0.2, 26.8, 0.8, 4.2, 4.3, 4.2);
     put(root, GEO.box, plate("#2a3038"), 0.2, 26.6, 4.3, 4.4, 0.7, 0.7);
     put(root, GEO.cone, rim, -2.6, 30.6, -0.4, 0.85, 4.6, 0.85).rotation.z = 0.4;
     put(root, GEO.cone, rim, 2.8, 30.5, -0.4, 0.85, 4.4, 0.85).rotation.z = -0.42;
@@ -207,7 +230,7 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
   } else if (kind === "riftStalker") {
     const body = hide("#2c1850", 0.46);
     const rift = glow("#d0a8ff", 2.3);
-    core = put(root, GEO.capsule, body, 0, 20, 0, 3.2, 18.4, 2.8);
+    core = put(root, bodyGeo("wisp.glb", SCULPT.foeWisp), body, 0, modelGeo("wisp.glb", "body") ? 0 : 8.4, 0, modelGeo("wisp.glb", "body") ? 1 : 1.15, modelGeo("wisp.glb", "body") ? 1 : 1.12, modelGeo("wisp.glb", "body") ? 1 : 1.05);
     put(root, GEO.octa, rift, 0, 33.4, 0, 3.6, 6.8, 3.6, false);
     put(root, GEO.cone, rift, -2.4, 36.6, -0.4, 0.7, 5.2, 0.7, false).rotation.z = 0.45;
     put(root, GEO.cone, rift, 2.4, 36.6, -0.4, 0.7, 5.2, 0.7, false).rotation.z = -0.45;
@@ -224,8 +247,9 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     const iron = plate("#4e5866");
     const steel = plate("#d5dee8");
     const gold = plate("#d4ae62");
-    core = put(root, GEO.capsule, iron, 0, 20.4, 0, 5.2, 18.4, 4.6);
-    put(root, GEO.sphere, iron, 0, 34.6, 0, 4.3, 5.2, 4.3);
+    const phalanx = modelGeo("armored.glb", "body");
+    core = phalanx ? put(root, phalanx, iron, 0, 0, 0, 1.15, 1.2, 1.05) : put(root, SCULPT.foeArmor, iron, 0, 8.2, 0, 1.12, 1.18, 1.02);
+    if (!phalanx) put(root, GEO.sphere, iron, 0, 34.6, 0, 4.3, 5.2, 4.3);
     put(root, GEO.box, gold, 0, 39.4, 0, 8.4, 1.2, 8.4);
     put(root, GEO.cone, gold, 0, 43.2, 0, 1.4, 5.4, 1.4);
     put(root, GEO.box, plate("#1c2228"), 0, 34.5, 4.1, 4.6, 0.7, 0.55);
@@ -269,7 +293,7 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
   } else if (kind === "chainBinder") {
     const shade = hide("#241830", 0.52);
     const lantern = glow("#d0a8ff", 2.2);
-    core = put(root, GEO.capsule, shade, 0, 23, 0, 3.8, 22, 3.2);
+    core = put(root, bodyGeo("wisp.glb", SCULPT.foeWisp), shade, 0, modelGeo("wisp.glb", "body") ? 0 : 9.2, 0, modelGeo("wisp.glb", "body") ? 1.2 : 1.35, modelGeo("wisp.glb", "body") ? 1.15 : 1.28, modelGeo("wisp.glb", "body") ? 1.1 : 1.15);
     put(root, GEO.sphere, shade, 0, 37.4, 0, 3.5, 4.1, 3.5);
     put(root, GEO.cone, shade, 0, 42.4, -0.4, 2.4, 6.2, 2.4);
     eyes(root, "#f0d8ff", 37.6, 3.3, 1.25);
@@ -282,10 +306,11 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
   } else if (kind === "cinderWarden") {
     const slag = plate("#3a3028");
     const furnace = glow("#ff8a3c", 2);
-    core = put(root, GEO.capsule, slag, 0, 24, 0, 8.4, 22, 7.2);
+    const bulk = modelGeo("boss.glb", "body");
+    core = bulk ? put(root, bulk, slag, 0, 0, 0, 1, 1.15, 0.92) : put(root, SCULPT.bossBulk, slag, 0, 8.4, 0, 0.78, 1.15, 0.72);
     const heart = put(root, GEO.sphere, furnace, 0, 26.5, 7.2, 4.6, 4.6, 2.4, false);
     extras.push(heart);
-    put(root, GEO.sphere, slag, 0, 42.4, 0, 5.4, 5.2, 5.2);
+    if (!bulk) put(root, GEO.sphere, slag, 0, 42.4, 0, 5.4, 5.2, 5.2);
     eyes(root, "#ffd0a0", 42.6, 5.1, 2);
     const halberd = put(root, GEO.cyl, plate("#d4ae62"), 13, 24, 2, 0.9, 38, 0.9);
     extras.push(halberd);
@@ -296,8 +321,9 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
   } else if (kind === "solis") {
     const gold = plate("#f0c56a");
     const crimson = glow("#ffb060", 1.95);
-    core = put(root, GEO.capsule, gold, 0, 16.5, 0, 6.2, 14.2, 5.2);
-    put(root, GEO.sphereHi, gold, 0, 28.4, 0, 5.4, 5.6, 5.4);
+    const solisBody = modelGeo("armored.glb", "body");
+    core = solisBody ? put(root, solisBody, gold, 0, 0, 0, 1.2, 1.05, 1.08) : put(root, SCULPT.foeArmor, gold, 0, 6.4, 0, 1.22, 1.05, 1.08);
+    if (!solisBody) put(root, GEO.sphereHi, gold, 0, 28.4, 0, 5.4, 5.6, 5.4);
     put(root, GEO.torus, crimson, 0, 28.6, 0, 10.2, 10.2, 10.2, false);
     put(root, GEO.torus, glow("#ffe08a", 1.7), 0, 18, 0, 13.4, 13.4, 13.4, false);
     eyes(root, "#fff4d0", 28.7, 5, 1.8);
@@ -309,8 +335,9 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
   } else if (kind === "umbra") {
     const violet = hide("#1c1848", 0.38);
     const cyan = glow("#7ad7ff", 2.05);
-    core = put(root, GEO.capsule, violet, 0, 16.8, 0, 6.4, 16.2, 5.4);
-    put(root, GEO.sphere, violet, 0, 29.2, 0, 4.8, 5.4, 4.8);
+    const umbraBody = modelGeo("armored.glb", "body");
+    core = umbraBody ? put(root, umbraBody, violet, 0, 0, 0, 1.22, 1.12, 1.08) : put(root, SCULPT.foeArmor, violet, 0, 6.2, 0, 1.24, 1.12, 1.08);
+    if (!umbraBody) put(root, GEO.sphere, violet, 0, 29.2, 0, 4.8, 5.4, 4.8);
     put(root, GEO.cone, violet, 0, 35.2, -0.6, 3.6, 8.2, 3.6);
     eyes(root, "#d8f6ff", 29.4, 4.5, 1.65);
     const ward = put(root, GEO.sphere, cyan, 0, 16.2, 8.6, 8.6, 10.4, 1.5, false);
@@ -407,9 +434,10 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     const royal = hide("#2c1c48", 0.42);
     const gold = plate("#f0c56a");
     const voidG = glow("#b48cff", 1.95, 0.76);
-    core = put(root, GEO.capsule, royal, 0, 22, 0, 11.2, 18, 9.2);
+    const sov = modelGeo("boss.glb", "body");
+    core = sov ? put(root, sov, royal, 0, 0, 0, 1.05, 1.12, 0.95) : put(root, SCULPT.bossBulk, royal, 0, 7.6, 0, 0.92, 1.08, 0.82);
     put(root, GEO.sphere, gold, 0, 24.5, 7.2, 7.2, 5.6, 1.8);
-    put(root, GEO.sphereHi, royal, 0, 38.4, 0, 7.4, 7.6, 7.4);
+    if (!sov) put(root, GEO.sphereHi, royal, 0, 38.4, 0, 7.4, 7.6, 7.4);
     eyes(root, "#f0d090", 38.6, 6.8, 2.25);
     const crownL = put(root, GEO.cone, gold, -7.4, 48.2, 0, 3.1, 14.2, 3.1);
     const crownR = put(root, GEO.cone, gold, 7.4, 48.2, 0, 3.1, 14.2, 3.1);

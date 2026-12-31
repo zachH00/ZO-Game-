@@ -42,6 +42,7 @@ const GradeShader = {
     gradeAmt: { value: 1 },
     grain: { value: 0.035 },
     time: { value: 0 },
+    volume: { value: 0 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -61,6 +62,7 @@ const GradeShader = {
     uniform float gradeAmt;
     uniform float grain;
     uniform float time;
+    uniform float volume;
     varying vec2 vUv;
     float hash(vec2 p) {
       return fract(sin(dot(p, vec2(127.1, 311.7)) + time) * 43758.5453);
@@ -84,6 +86,18 @@ const GradeShader = {
       float edge = smoothstep(0.06, 0.22, abs(l0 - lx) + abs(l0 - ly));
       c *= 1.0 - edge * 0.64;
       c += (hash(vUv * vec2(1280.0, 720.0)) - 0.5) * grain;
+      if (volume > 0.5) {
+        float fog = 0.0;
+        for (int i = 0; i < 8; i++) {
+          float t = float(i) / 8.0;
+          vec2 p = vUv + vec2(sin(time * 0.17 + t * 5.0) * 0.012, t * 0.035);
+          fog += hash(p * 14.0 + vec2(t, time * 0.05)) * (1.0 - t);
+        }
+        fog *= smoothstep(0.02, 0.88, 1.0 - vUv.y) * 0.28;
+        float shaft = pow(max(0.0, 1.0 - abs(vUv.x - 0.5) * 1.6), 2.4) * smoothstep(0.15, 0.85, vUv.y);
+        c = mix(c, c * 0.9 + vec3(0.18, 0.13, 0.09), fog);
+        c += vec3(0.16, 0.12, 0.07) * shaft * 0.08;
+      }
       gl_FragColor = vec4(c, src.a);
     }
   `,
@@ -741,6 +755,8 @@ export class Renderer {
     const time = this.grade.uniforms.time;
     if (grain) grain.value = this.quality.tier === "low" ? 0.012 : 0.032;
     if (time) time.value = performance.now() / 1000;
+    const volume = this.grade.uniforms.volume;
+    if (volume) volume.value = this.quality.tier === "high" ? 1 : 0;
     const lift = this.grade.uniforms.lift;
     const gain = this.grade.uniforms.gain;
     const sat = this.grade.uniforms.sat;
