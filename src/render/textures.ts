@@ -349,6 +349,27 @@ export function wallStone(base: string, accent: string, crack: string): SurfaceM
   g.globalAlpha = 0.16;
   g.fillRect(0, 0, size, 8);
   g.globalAlpha = 1;
+  g.lineCap = "round";
+  for (let i = 0; i < 90; i++) {
+    const x = (i * 37) % size;
+    const y = (i * 53) % size;
+    g.strokeStyle = i % 3 === 0 ? accent : i % 2 === 0 ? crack : base;
+    g.globalAlpha = 0.1 + (i % 5) * 0.025;
+    g.lineWidth = 2.4 + (i % 5);
+    g.beginPath();
+    g.moveTo(x, y);
+    g.quadraticCurveTo(x + 22, y + ((i % 7) - 3) * 5, x + 44, y + ((i % 5) - 2) * 4);
+    g.stroke();
+  }
+  g.strokeStyle = "rgba(255,236,210,0.18)";
+  g.lineWidth = 1.4;
+  for (let y = 0; y < size; y += 32) {
+    g.beginPath();
+    g.moveTo(0, y + 1);
+    g.lineTo(size, y + 1);
+    g.stroke();
+  }
+  g.globalAlpha = 1;
   noise(g, size, 0.08, base);
   return mapsFrom(c, 5, 2);
 }

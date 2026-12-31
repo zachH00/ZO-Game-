@@ -155,12 +155,60 @@ export function buildAtmosphere(
     root.add(debris);
   }
 
-  if (godRays && (biome === "kiln" || biome === "vault")) {
+  if (density >= 0.99) {
+    const fogMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uColor: { value: new THREE.Color(biome === "ossuary" ? "#9ad8e8" : biome === "spire" ? "#8aa0d8" : biome === "vault" ? "#d8c090" : "#ffb070") },
+        uOpacity: { value: biome === "kiln" ? 0.34 : 0.26 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        void main() {
+          vec2 uv = vUv * 3.0 + vec2(uTime * 0.03, uTime * 0.015);
+          float n = hash(floor(uv * 8.0)) * 0.55 + hash(floor(uv * 17.0)) * 0.45;
+          float edge = smoothstep(0.0, 0.18, vUv.x) * smoothstep(1.0, 0.82, vUv.x) * smoothstep(0.0, 0.18, vUv.y) * smoothstep(1.0, 0.82, vUv.y);
+          gl_FragColor = vec4(uColor, n * edge * uOpacity);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    fogMat.userData.keepGlow = true;
+    const fog = new THREE.InstancedMesh(new THREE.PlaneGeometry(420, 220), fogMat, 3);
+    fog.frustumCulled = false;
+    fog.renderOrder = 1;
+    fog.userData.noInk = true;
+    for (let i = 0; i < 3; i++) {
+      dummy.position.set(280 + i * 340, 4 + i * 3.5, 360);
+      dummy.rotation.set(-Math.PI / 2, 0, i * 0.2);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      fog.setMatrixAt(i, dummy.matrix);
+    }
+    fog.instanceMatrix.needsUpdate = true;
+    root.add(fog);
+    shafts.push(fog);
+  }
+
+  if (godRays && biome !== "sanctuary") {
     const rayMat = new THREE.ShaderMaterial({
       uniforms: {
-        uColor: { value: new THREE.Color(biome === "vault" ? "#ffe6b0" : "#ffc878") },
+        uColor: { value: new THREE.Color(biome === "vault" ? "#ffe6b0" : biome === "ossuary" ? "#c8f4ff" : biome === "spire" ? "#d0dcff" : "#ffc878") },
         uTime: { value: 0 },
-        uOpacity: { value: biome === "vault" ? 0.88 : 0.92 },
+        uOpacity: { value: biome === "kiln" ? 0.22 : biome === "vault" ? 0.2 : 0.18 },
       },
       vertexShader: `
         varying vec2 vUv;

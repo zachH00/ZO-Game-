@@ -5,6 +5,8 @@ import type { Player } from "../sim/types";
 import type { WeaponId } from "../sim/weapons";
 import { dampAngle, expDamp, heroPose, swingDuration } from "./motion";
 import { refreshWeaponInk } from "./ink";
+import { SCULPT, clothSheet, mergeStaticMeshes } from "./sculpt";
+import { modelGeo } from "./models";
 
 export interface HeroRig {
   root: THREE.Group;
@@ -58,19 +60,21 @@ function freshSmooth(): HeroSmooth {
 }
 
 function cloth(color: string, emit = 0.12): THREE.MeshStandardMaterial {
-  return std({ color, roughness: 0.78, metalness: 0.04, emissive: color, emissiveIntensity: emit });
+  return std({ color, roughness: 0.78, metalness: 0.04, emissive: color, emissiveIntensity: emit, vertexColors: true });
 }
 
 function metal(color: string, rough = 0.3): THREE.MeshStandardMaterial {
-  return std({ color, roughness: rough, metalness: 0.78, emissive: color, emissiveIntensity: 0.08 });
+  return std({ color, roughness: rough, metalness: 0.78, emissive: color, emissiveIntensity: 0.08, vertexColors: true });
 }
 
 function skinMat(color: string): THREE.MeshStandardMaterial {
-  return std({ color, roughness: 0.58, metalness: 0.02 });
+  return std({ color, roughness: 0.58, metalness: 0.02, vertexColors: true });
 }
 
-function limb(parent: THREE.Object3D, mat: THREE.Material, y: number, r: number, len: number): THREE.Mesh {
-  return put(parent, GEO.capsule, mat, 0, y, 0, r, len, r);
+function limb(parent: THREE.Object3D, mat: THREE.Material, file: string, part: "arm" | "leg", y: number, r: number, len: number): THREE.Mesh {
+  const meshGeo = modelGeo(file, part);
+  if (meshGeo) return put(parent, meshGeo, mat, 0, 0, 0, 1, 1, 1);
+  return put(parent, SCULPT.limb, mat, 0, y - len * 0.42, 0, r * 1.05, (len * 1.55) / 6.7, r * 1.05);
 }
 
 function clothTails(
@@ -141,31 +145,43 @@ function humanHead(
   const brow = BROW_MAT;
   const white = EYE_WHITE;
   const lip = LIP_MAT;
-  put(body, GEO.cyl, skin, 0, 28.4, 0.15, 1.55, 2.8, 1.55);
-  put(body, GEO.sphereHi, skin, 0, 33.35, 0.35, 4.05, 4.85, 4.15);
-  put(body, GEO.sphere, skin, 0, 31.95, 4.15, 0.72, 0.95, 1.15);
-  put(body, GEO.sphere, white, -1.35, 33.7, 3.7, 0.78, 0.58, 0.3);
-  put(body, GEO.sphere, white, 1.35, 33.7, 3.7, 0.78, 0.58, 0.3);
-  put(body, GEO.sphere, eye, -1.35, 33.62, 3.95, 0.38, 0.4, 0.2);
-  put(body, GEO.sphere, eye, 1.35, 33.62, 3.95, 0.38, 0.4, 0.2);
-  const browL = put(body, GEO.box, brow, -1.35, 34.5, 3.8, 1.45, 0.26, 0.26);
-  const browR = put(body, GEO.box, brow, 1.35, 34.5, 3.8, 1.45, 0.26, 0.26);
+  const vexHead = modelGeo("vex.glb", "head");
+  const bramHelm = modelGeo("bram.glb", "helm");
+  if (helm && bramHelm) {
+    put(body, bramHelm, helm, 0, 0, 0, 1, 1, 1);
+  } else if (!helm && vexHead) {
+    put(body, vexHead, skin, 0, 0, 0, 1, 1, 1);
+  } else {
+    put(body, GEO.cyl, skin, 0, 28.4, 0.15, 1.55, 2.8, 1.55);
+    put(body, SCULPT.vexHead, skin, 0, 29.4, 0.28, 1.08, 1.12, 1.08);
+    put(body, GEO.sphere, skin, 0, 31.95, 4.15, 0.72, 0.95, 1.15);
+  }
+  put(body, GEO.sphere, white, -1.15, 32.4, 2.55, 0.62, 0.48, 0.24);
+  put(body, GEO.sphere, white, 1.15, 32.4, 2.55, 0.62, 0.48, 0.24);
+  put(body, GEO.sphere, eye, -1.15, 32.35, 2.75, 0.3, 0.32, 0.16);
+  put(body, GEO.sphere, eye, 1.15, 32.35, 2.75, 0.3, 0.32, 0.16);
+  const browL = put(body, GEO.box, brow, -1.15, 33.15, 2.6, 1.2, 0.2, 0.2);
+  const browR = put(body, GEO.box, brow, 1.15, 33.15, 2.6, 1.2, 0.2, 0.2);
   browL.rotation.z = 0.22;
   browR.rotation.z = -0.22;
-  put(body, GEO.box, lip, 0, 30.95, 3.95, 1.25, 0.22, 0.18);
+  put(body, GEO.box, lip, 0, 30.55, 2.7, 1.05, 0.16, 0.14);
   if (helm) {
-    put(body, GEO.box, helm, 0, 35.9, -0.15, 11.4, 5.6, 10.2);
-    put(body, GEO.box, helm, 0, 33.15, 4.15, 10.6, 1.55, 2.35);
-    put(body, GEO.box, BROW_MAT, 0, 33.55, 5.15, 7.6, 0.72, 0.36);
-    put(body, GEO.box, helm, -5.55, 33.4, 0.2, 1.45, 4.4, 5.1);
-    put(body, GEO.box, helm, 5.55, 33.4, 0.2, 1.45, 4.4, 5.1);
-    put(body, GEO.box, helm, 0, 38.55, -0.35, 9.4, 1.15, 8.4);
-    put(body, GEO.box, helm, 0, 34.2, -4.85, 8.6, 4.2, 1.35);
-    if (crest) {
-      put(body, GEO.box, crest, 0, 39.55, -0.1, 10.2, 0.48, 8.4);
-      put(body, GEO.box, crest, 0, 41.7, -0.15, 1.45, 5.4, 7.1);
-      put(body, GEO.cone, crest, 0, 45.1, -0.15, 0.92, 3.1, 0.92);
+    if (!bramHelm) {
+      put(body, SCULPT.bramHelm, helm, 0, 30.4, -0.1, 1.12, 1.08, 1.12);
+      put(body, GEO.box, helm, 0, 33.15, 4.35, 9.4, 1.35, 2.1);
+      put(body, GEO.box, BROW_MAT, 0, 33.55, 5.15, 7.6, 0.72, 0.36);
+      put(body, SCULPT.pauldron, helm, -5.35, 32.2, 0.15, 1.15, 1.35, 1.2);
+      put(body, SCULPT.pauldron, helm, 5.35, 32.2, 0.15, 1.15, 1.35, 1.2);
+      put(body, GEO.cyl, helm, 0, 38.35, -0.25, 4.4, 1.05, 4.1);
+      put(body, SCULPT.bramHelm, helm, 0, 31.1, -3.6, 0.92, 0.72, 0.55);
+      if (crest) {
+        put(body, GEO.box, crest, 0, 39.55, -0.1, 8.6, 0.42, 7.2);
+        put(body, GEO.box, crest, 0, 41.7, -0.15, 1.25, 5.4, 6.4);
+        put(body, GEO.cone, crest, 0, 45.1, -0.15, 0.92, 3.1, 0.92);
+      }
     }
+  } else if (modelGeo("vex.glb", "hair")) {
+    put(body, modelGeo("vex.glb", "hair")!, hair, 0, 0, 0, 1, 1, 1);
   } else {
     put(body, GEO.cone, hair, -0.35, 39.4, -0.55, 2.15, 10.4, 2.05).rotation.z = 0.22;
     put(body, GEO.cone, hair, -3.85, 34.6, -0.25, 1.15, 8.2, 1.15).rotation.z = 0.72;
@@ -186,26 +202,37 @@ function layeredTorso(
   wide: number,
   heavy: boolean,
 ): void {
-  put(body, GEO.capsule, clothMat, 0, heavy ? 15.6 : 17.4, 0, wide * (heavy ? 0.58 : 0.36), heavy ? 6.6 : 9.4, wide * (heavy ? 0.48 : 0.28));
-  put(body, GEO.capsule, clothMat, 0, heavy ? 22.2 : 23.4, 0.12, wide * (heavy ? 0.82 : 0.5), heavy ? 7.6 : 9.6, wide * (heavy ? 0.58 : 0.34));
-  put(body, GEO.box, plate, 0, heavy ? 22.1 : 23.1, 2.15, wide * (heavy ? 1.38 : 0.78), heavy ? 6.6 : 5.6, 1.15);
-  put(body, GEO.cyl, leather, 0, 13.4, 0.12, wide * (heavy ? 0.68 : 0.42), 2.25, wide * (heavy ? 0.5 : 0.3));
-  put(body, GEO.box, trim, 0, 13.55, wide * 0.34, wide * 0.46, 0.58, 0.44);
-  const left = put(body, GEO.box, pauldron, -wide * (heavy ? 1.12 : 0.98), 24.9, 0.1, heavy ? 5.15 : 2.15, heavy ? 1.55 : 0.62, heavy ? 5.35 : 3.55);
-  const right = put(body, GEO.box, pauldron, wide * (heavy ? 1.12 : 0.98), 24.9, 0.1, heavy ? 5.15 : 2.15, heavy ? 1.55 : 0.62, heavy ? 5.35 : 3.55);
-  left.rotation.z = heavy ? 0.12 : 0.72;
+  const sculpted = modelGeo(heavy ? "bram.glb" : "vex.glb", "torso");
+  if (sculpted) put(body, sculpted, clothMat, 0, 0, 0, 1, 1, 1);
+  else put(body, heavy ? SCULPT.bramTorso : SCULPT.vexTorso, clothMat, 0, heavy ? 8.2 : 9.0, 0.08, heavy ? 0.92 : 0.96, heavy ? 0.94 : 1.02, heavy ? 0.82 : 0.78);
+  if (!sculpted) put(body, heavy ? SCULPT.bramTorso : SCULPT.vexTorso, plate, 0, heavy ? 14.8 : 16.6, 1.55, heavy ? 0.72 : 0.62, heavy ? 0.42 : 0.38, 0.28);
+  put(body, GEO.cyl, leather, 0, 13.4, 0.12, wide * (heavy ? 0.62 : 0.38), 1.6, wide * (heavy ? 0.46 : 0.28));
+  put(body, GEO.box, trim, 0, 13.55, wide * 0.34, wide * 0.4, 0.42, 0.32);
+  const pad = modelGeo(heavy ? "bram.glb" : "vex.glb", "pauldron") ?? SCULPT.pauldron;
+  const padScale = modelGeo(heavy ? "bram.glb" : "vex.glb", "pauldron") ? 1 : heavy ? 1.55 : 0.85;
+  const left = put(body, pad, pauldron, -wide * (heavy ? 1.12 : 0.98), 23.6, 0.1, padScale, modelGeo(heavy ? "bram.glb" : "vex.glb", "pauldron") ? 1 : heavy ? 1.15 : 0.72, modelGeo(heavy ? "bram.glb" : "vex.glb", "pauldron") ? 1 : heavy ? 1.45 : 0.95);
+  const right = put(body, pad, pauldron, wide * (heavy ? 1.12 : 0.98), 23.6, 0.1, padScale, modelGeo(heavy ? "bram.glb" : "vex.glb", "pauldron") ? 1 : heavy ? 1.15 : 0.72, modelGeo(heavy ? "bram.glb" : "vex.glb", "pauldron") ? 1 : heavy ? 1.45 : 0.95);
+  left.rotation.z = heavy ? 0.18 : 0.72;
   left.rotation.x = -0.16;
-  right.rotation.z = heavy ? -0.12 : -0.72;
+  right.rotation.z = heavy ? -0.18 : -0.72;
   right.rotation.x = -0.16;
-  put(body, GEO.box, trim, -wide * (heavy ? 1.12 : 0.98), 25.35, 0.1, heavy ? 5.35 : 2.35, 0.28, heavy ? 5.5 : 3.7).rotation.z = heavy ? 0.12 : 0.72;
-  put(body, GEO.box, trim, wide * (heavy ? 1.12 : 0.98), 25.35, 0.1, heavy ? 5.35 : 2.35, 0.28, heavy ? 5.5 : 3.7).rotation.z = heavy ? -0.12 : -0.72;
-  put(body, GEO.box, trim, 0, 25.55, 1.55, wide * 0.52, 0.52, 0.66);
-  if (heavy) {
-    put(body, GEO.box, plate, 0, 18.1, 2.55, wide * 1.05, 2.7, 0.78);
-    put(body, GEO.box, plate, 0, 12.6, 0.2, wide * 1.18, 3.4, wide * 0.72);
+  if (!sculpted) {
+    put(body, GEO.torus, trim, -wide * (heavy ? 1.12 : 0.98), 24.7, 0.1, heavy ? 2.4 : 1.15, heavy ? 2.4 : 1.15, heavy ? 2.4 : 1.15).rotation.x = Math.PI / 2;
+    put(body, GEO.torus, trim, wide * (heavy ? 1.12 : 0.98), 24.7, 0.1, heavy ? 2.4 : 1.15, heavy ? 2.4 : 1.15, heavy ? 2.4 : 1.15).rotation.x = Math.PI / 2;
+  }
+  put(body, GEO.box, trim, 0, 25.55, 1.55, wide * 0.42, 0.32, 0.4);
+  if (!sculpted) {
+    if (heavy) {
+      put(body, SCULPT.bramTorso, plate, 0, 13.4, 2.15, 0.62, 0.28, 0.22);
+      put(body, SCULPT.bramTorso, plate, 0, 8.8, -1.85, 0.88, 0.55, 0.42);
+    } else {
+      put(body, GEO.cone, clothMat, 0, 27.1, 0.35, wide * 0.36, 4.1, wide * 0.28);
+      put(body, GEO.cone, clothMat, 0, 10.8, 0.12, wide * 0.52, 7.6, wide * 0.32);
+    }
+  } else if (heavy) {
+    put(body, GEO.box, plate, 0, 16.2, 3.4, 7.4, 5.2, 0.7);
   } else {
-    put(body, GEO.cone, clothMat, 0, 27.1, 0.35, wide * 0.36, 4.1, wide * 0.28);
-    put(body, GEO.cone, clothMat, 0, 10.8, 0.12, wide * 0.52, 7.6, wide * 0.32);
+    put(body, GEO.box, plate, 0, 18.4, 2.15, 3.6, 4.4, 0.45);
   }
 }
 
@@ -214,8 +241,8 @@ function makeSword(len: number, blade: THREE.Material, grip: THREE.Material, gua
   put(g, GEO.sphere, guard, 0, 0, 0.2, 0.62, 0.62, 0.62, false);
   put(g, GEO.cyl, grip, 0, 0, 2.1, 0.38, 3.6, 0.38, false);
   put(g, GEO.box, guard, 0, 0, 4.15, 4.4, 0.38, 0.72, false);
-  put(g, GEO.box, blade, 0, 0, 4.4 + len * 0.48, 0.62, 0.16, len, false);
-  const tip = put(g, GEO.cone, blade, 0, 0, 4.4 + len, 0.38, 3.1, 0.16, false);
+  put(g, GEO.box, blade, 0, 0, 4.4 + len * 0.48, 0.28, 0.08, len, false);
+  const tip = put(g, GEO.cone, blade, 0, 0, 4.4 + len, 0.2, 2.4, 0.08, false);
   tip.rotation.x = Math.PI / 2;
   return g;
 }
@@ -236,9 +263,9 @@ function makeArm(body: THREE.Group, x: number, clothMat: THREE.Material, plate: 
   const arm = new THREE.Group();
   arm.position.set(x, 23.6, 0.25);
   body.add(arm);
-  put(arm, GEO.cyl, plate, 0, 0.05, 0, thick * 0.72, thick * 0.7, thick * 0.72);
-  limb(arm, clothMat, -4.5, thick * 0.78, thick * 3.5);
-  put(arm, GEO.sphere, skin, 0, -8.85, 0.35, thick * 0.98, thick * 0.86, thick * 1.08);
+  put(arm, SCULPT.pauldron, plate, 0, -0.4, 0, thick * 0.55, thick * 0.42, thick * 0.55);
+  limb(arm, clothMat, thick > 2 ? "bram.glb" : "vex.glb", "arm", -4.5, thick * 0.78, thick * 3.5);
+  put(arm, GEO.sphereHi, skin, 0, -8.85, 0.35, thick * 0.72, thick * 0.64, thick * 0.78);
   const weapon = new THREE.Group();
   weapon.position.set(0, -9.5, 1.15);
   arm.add(weapon);
@@ -249,9 +276,12 @@ function makeLeg(body: THREE.Group, x: number, clothMat: THREE.Material, plate: 
   const leg = new THREE.Group();
   leg.position.set(x, 12.4, 0.2);
   body.add(leg);
-  limb(leg, clothMat, -4.7, thick, thick * 3.7);
-  if (greave) put(leg, GEO.capsule, plate, 0, -6.4, 0.35, thick * 1.05, thick * 1.8, thick * 1.05);
-  put(leg, GEO.sphere, boot, 0, -9.5, 1.15, thick * 1.15, thick * 0.85, thick * 1.7);
+  const file = thick > 2 ? "bram.glb" : "vex.glb";
+  limb(leg, clothMat, file, "leg", -4.7, thick, thick * 3.7);
+  if (greave && !modelGeo(file, "leg")) put(leg, SCULPT.limb, plate, 0, -7.2, 0.28, thick * 1.05, (thick * 2.4) / 6.7, thick * 1.05);
+  const bootGeo = modelGeo(file, "boot");
+  if (bootGeo) put(leg, bootGeo, boot, 0, -9.2, 0.15, 1, 1, 1);
+  else put(leg, SCULPT.boot, boot, 0, -10.2, 0.7, thick * 1.05, thick * 0.72, thick * 1.2);
   return leg;
 }
 
@@ -272,11 +302,15 @@ export function createVex(): HeroRig {
   layeredTorso(body, tunic, plate, trim, leather, metal("#2aa0b0", 0.32), 4.15, false);
   humanHead(body, skin, hair, eye);
 
-  put(body, GEO.cone, cloth("#146878", 0.16), 0, 27.6, 0.45, 2.85, 5.2, 2.35);
-  const cloak = put(body, GEO.cone, cloth("#146878", 0.18), 0.1, 13.4, -5.1, 3.15, 42.5, 0.95);
-  cloak.rotation.x = 0.28;
+  const cloak = new THREE.Mesh(clothSheet(3.2, 11.2, 5, 7, 0.16), cloth("#146878", 0.18));
+  cloak.position.set(0.05, 18.6, -2.6);
+  cloak.rotation.x = 0.22;
+  cloak.userData.noInk = true;
+  cloak.castShadow = true;
+  cloak.userData.dynamic = true;
+  body.add(cloak);
 
-  const scarfKit = clothTails(body, ["#d8f4f8", "#3cb4c4"], 6, { x: -2.2, y: 24.8, z: -5.05, w: 1.55, h: 11.2, step: 0.85 });
+  const scarfKit = clothTails(body, ["#d8f4f8", "#3cb4c4"], 5, { x: -1.6, y: 24.2, z: -3.6, w: 0.85, h: 8.4, step: 0.7 });
   const scarf = scarfKit.tails;
   root.userData.tailMesh = scarfKit.mesh;
 
@@ -290,7 +324,7 @@ export function createVex(): HeroRig {
   slashB.rotation.z = 0.7;
   slashB.visible = false;
   root.add(slash, slashB);
-  root.scale.set(2.92, 3.68, 2.92);
+  root.scale.set(3.15, 3.55, 3.15);
 
   const rig: HeroRig = {
     root,
@@ -317,6 +351,7 @@ export function createVex(): HeroRig {
   };
   dressVex(rig);
   applyWeapon(rig, "sword");
+  mergeStaticMeshes(body, [cloak, left.arm, right.arm, legL, legR, scarfKit.mesh]);
   return rig;
 }
 
@@ -393,9 +428,15 @@ export function createBram(): HeroRig {
   humanHead(body, skin, hair, eye, helm, trim);
   put(body, GEO.box, leather, 0, 16.8, 0.15, 12.4, 1.35, 8.6);
 
-  const cape = put(body, GEO.box, cloth("#c41e24", 0.16), 0, 13.8, -7.1, 26.4, 24.6, 1.85);
-  cape.rotation.x = 0.12;
-  const capeKit = clothTails(body, ["#e03030", "#9a181c"], 4, { x: -4.2, y: 15.6, z: -7.15, w: 3.05, h: 14.2, step: 2.7 });
+  const cape = new THREE.Mesh(clothSheet(8.4, 12.2, 6, 7, 0.2), cloth("#c41e24", 0.16));
+  cape.position.set(0, 16.2, -4.2);
+  cape.rotation.x = 0.16;
+  cape.userData.noInk = true;
+  cape.castShadow = true;
+  cape.userData.dynamic = true;
+  body.add(cape);
+  put(body, modelGeo("bram.glb", "torso") ?? SCULPT.bramTorso, plate, 0, modelGeo("bram.glb", "torso") ? 0 : 10.2, modelGeo("bram.glb", "torso") ? -0.15 : -4.4, modelGeo("bram.glb", "torso") ? 1.02 : 0.92, modelGeo("bram.glb", "torso") ? 0.92 : 0.78, modelGeo("bram.glb", "torso") ? 0.42 : 0.38);
+  const capeKit = clothTails(body, ["#e03030", "#9a181c"], 4, { x: -3.4, y: 14.8, z: -5.2, w: 2.1, h: 10.4, step: 2.2 });
   const capeTails = capeKit.tails;
   root.userData.tailMesh = capeKit.mesh;
 
@@ -410,7 +451,7 @@ export function createBram(): HeroRig {
   slash.position.set(4, 12, 10);
   slash.visible = false;
   root.add(slash);
-  root.scale.set(3.68, 2.74, 3.52);
+  root.scale.set(3.45, 3.35, 3.35);
 
   const rig: HeroRig = {
     root,
@@ -436,6 +477,7 @@ export function createBram(): HeroRig {
   };
   dressBram(rig);
   applyWeapon(rig, "rifle");
+  mergeStaticMeshes(body, [cape, left.arm, right.arm, legL, legR, capeKit.mesh]);
   return rig;
 }
 
@@ -572,9 +614,9 @@ export function updateHero(rig: HeroRig, p: Player, time: number, dt: number, we
   const dash = p.dashTimer > 0 ? Math.min(1, p.dashTimer / 0.14) : 0;
   const land = speed < 8 && rig.smooth.bob < -0.02 ? 0.08 : 0;
   const grow = (p.iframe > 0 ? 1.02 : 1) * (1 + squash * 0.05);
-  const sx = p.id === "bram" ? 3.68 : 2.92;
-  const sy = p.id === "bram" ? 2.74 : 3.68;
-  const sz = p.id === "bram" ? 3.52 : 2.92;
+  const sx = p.id === "bram" ? 3.45 : 3.15;
+  const sy = p.id === "bram" ? 3.35 : 3.55;
+  const sz = p.id === "bram" ? 3.35 : 3.15;
   rig.root.scale.set(
     sx * grow * (1 + dash * 0.1 + land),
     sy * grow * (1 - squash * 0.1 - dash * 0.08 - land * 0.7),

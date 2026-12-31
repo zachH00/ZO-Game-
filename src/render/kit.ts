@@ -78,6 +78,12 @@ export function put(
   sz = 1,
   cast = true,
 ): THREE.Mesh {
+  if (!geo.getAttribute("color")) {
+    const count = geo.getAttribute("position").count;
+    const colors = new Float32Array(count * 3);
+    colors.fill(1);
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  }
   const m = new THREE.Mesh(geo, mat);
   m.position.set(x, y, z);
   m.scale.set(sx, sy, sz);

@@ -84,7 +84,7 @@ export function heroPose(input: HeroPoseInput): HeroPose {
   const stride = input.moving || input.dashing ? Math.sin(input.time * rate * (input.dashing ? 1.35 : 1)) : 0;
   const idle = !input.moving && !input.dashing && !input.swinging;
   let lean = input.dashing ? (vex ? 0.5 : 0.2) : input.moving ? (vex ? 0.28 : 0.07) * Math.min(1, input.speed / 180) : vex ? 0.08 : 0.01;
-  if (idle) lean += vex ? Math.sin(input.time * 1.7) * 0.035 : Math.sin(input.time * 0.9) * 0.012;
+  if (idle) lean += vex ? Math.sin(input.time * 1.7) * 0.055 : Math.sin(input.time * 0.9) * 0.022;
   const footfall = input.moving || input.dashing ? Math.pow(Math.abs(stride), 1.55) : 0;
   const bob = input.moving || input.dashing ? footfall * (vex ? 1.85 : 0.72) : Math.sin(input.time * (vex ? 2.8 : 1.15)) * (vex ? 0.52 : 0.16);
   const shoulder = idle
@@ -97,7 +97,7 @@ export function heroPose(input: HeroPoseInput): HeroPose {
   const scarf = [0, 1, 2, 3, 4, 5].map((n) => {
     const flutter = Math.sin(input.time * (vex ? 4.6 : 1.7) + n * 0.72) * (vex ? 0.24 : 0.05);
     const drag = (input.moving ? 0.24 : 0.05) + (input.dashing ? 0.3 : 0);
-    return 0.32 + n * (vex ? 0.09 : 0.04) + flutter + drag * (vex ? 1 : 0.35);
+    return 0.38 + n * (vex ? 0.12 : 0.07) + flutter * 1.25 + drag * (vex ? 1.15 : 0.55);
   });
 
   let armLX = -stride * (vex ? 0.48 : 0.22);
