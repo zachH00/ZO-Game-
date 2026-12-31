@@ -21,6 +21,14 @@ export class Input {
   mouse = { x: 0, y: 0, down: false, right: false };
   just = new Set<string>();
   padsConnected = 0;
+  keysFor: Record<string, string> = {
+    attack: "KeyJ",
+    dash: "KeyK",
+    ability: "KeyL",
+    flask: "Space",
+    pulse: "KeyR",
+    ping: "KeyG",
+  };
 
   constructor(canvas: HTMLCanvasElement) {
     window.addEventListener("keydown", (e) => {
@@ -83,13 +91,13 @@ export class Input {
     const worldMouse = screenToWorld(this.mouse.x, this.mouse.y);
     intent.ax = worldMouse.x - aimFrom.x;
     intent.ay = worldMouse.y - aimFrom.y;
-    intent.attack = this.mouse.down || this.keys.has("KeyJ");
-    intent.dash = this.keys.has("KeyK") || this.keys.has("ShiftLeft") || this.mouse.right;
-    intent.ability = this.keys.has("KeyL") || this.keys.has("KeyQ");
-    intent.flask = this.keys.has("Space") || this.keys.has("KeyE");
+    intent.attack = this.mouse.down || this.keys.has(this.keysFor.attack ?? "KeyJ");
+    intent.dash = this.keys.has(this.keysFor.dash ?? "KeyK") || this.keys.has("ShiftLeft") || this.mouse.right;
+    intent.ability = this.keys.has(this.keysFor.ability ?? "KeyL") || this.keys.has("KeyQ");
+    intent.flask = this.keys.has(this.keysFor.flask ?? "Space") || this.keys.has("KeyE");
     intent.shield = intent.dash;
-    intent.pulse = this.keys.has("KeyR");
-    intent.ping = this.keys.has("KeyG");
+    intent.pulse = this.keys.has(this.keysFor.pulse ?? "KeyR");
+    intent.ping = this.keys.has(this.keysFor.ping ?? "KeyG");
 
     const pad = this.pollPads()[0];
     if (pad) {

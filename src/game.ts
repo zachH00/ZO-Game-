@@ -7,6 +7,10 @@ import { FEATURES, NET } from "./data/tunables";
 import { SnapshotBuffer } from "./net/interp";
 import { GuestPressLog, HostPressBuffer } from "./net/pressQueue";
 import { loadSettings, saveSettings, type GameSettings } from "./settings";
+import { inviteUrl, joinCodeFromSearch } from "./net/invite";
+import { predictStep, reconcile, type PendingInput } from "./net/predict";
+import { freshBanter, pickBanter, type BanterState } from "./sim/banter";
+import { Telemetry } from "./telemetry";
 import { aspectsFor, type AspectId } from "./sim/aspects";
 import { BOND_NODES, PERK_PAIRS, TRIALS, buyBond, choosePerk, favorDraft, forgeMods, freshMeta, grantPayout, loadMeta, saveMeta, toggleTrial, trialHeat, type MetaState } from "./meta";
 import { acceptDraftPick, applySnapshot, buildSnapshot, makeRoomCode, normalizeRoomCode, partnerDriver, type NetMessage } from "./net/protocol";
@@ -116,6 +120,11 @@ export class Game {
   private guestOffer: { owner: "vex" | "bram"; kind: "boon" | "level"; picks: { id: string; name: string; desc: string }[] } | null = null;
   private draftWait = 0;
   private aspects: Record<CharId, AspectId | null> = { vex: null, bram: null };
+  private banter: BanterState = freshBanter();
+  private banterText = "";
+  private pendingInputs: PendingInput[] = [];
+  private telemetry = new Telemetry();
+  private remapWait: string | null = null;
   private previewCode = "";
   private previewStatus = "";
   private sdpOffer = "";
@@ -162,9 +171,13 @@ export class Game {
     window.addEventListener("click", unlock);
     window.addEventListener("keydown", unlock);
     window.addEventListener("touchstart", unlock);
+    this.input.keysFor = { ...this.settings.keys };
+    this.telemetry.track("session_start", { mode: this.mode });
     this.renderMenus();
     requestAnimationFrame((t) => this.frame(t));
     (window as unknown as { __ZO_GAME__: Game }).__ZO_GAME__ = this;
+    const join = joinCodeFromSearch(location.search);
+    if (join && FEATURES.invite) void this.joinRoom(join);
   }
 
   getDebug() {
@@ -607,10 +620,29 @@ export class Game {
     this.room = 1;
     this.forgeOpen = false;
     this.gearOpen = false;
+    this.sayBanter({ sanctuary: true });
     this.renderMenus();
   }
 
+  private sayBanter(extra: { sanctuary?: boolean; revive?: boolean; duo?: boolean; bossIntro?: string } = {}): void {
+    if (!FEATURES.banter) return;
+    const line = pickBanter(this.banter, {
+      now: performance.now() / 1000,
+      sanctuary: extra.sanctuary ?? this.scene === "sanctuary",
+      deaths: this.deaths,
+      wins: this.wins,
+      diedTo: this.lastKiller ?? undefined,
+      revive: extra.revive,
+      duo: extra.duo,
+      bossIntro: extra.bossIntro,
+      floor: this.floor,
+    });
+    if (!line) return;
+    this.banterText = `${line.speaker === "vex" ? "Vex" : "Bram"}: ${line.text}`;
+  }
+
   private beginRun(): void {
+    this.banterText = "";
     this.floor = 1;
     this.room = 1;
     this.world = new CombatWorld();
@@ -627,6 +659,7 @@ export class Game {
     this.world.startRoom(this.floor, this.room, boss, bias);
     this.puzzleChimed = false;
     this.buildOpen = false;
+    if (boss) this.sayBanter({ sanctuary: false, bossIntro: this.floor >= 4 ? "solis" : this.floor === 3 ? "sovereign" : this.floor === 2 ? "ossuaryHeart" : "kilnHeart" });
     this.world.equipWeapon("vex", this.loadout.vex);
     this.world.equipWeapon("bram", this.loadout.bram);
     this.world.aspects = { ...this.aspects };
@@ -666,6 +699,16 @@ export class Game {
       }
     }
 
+    if (this.remapWait) {
+      const pressed = [...this.input.just][0];
+      if (pressed) {
+        this.settings.keys[this.remapWait] = pressed;
+        this.input.keysFor = { ...this.settings.keys };
+        saveSettings(this.settings, localStorage);
+        this.remapWait = null;
+        this.renderMenus();
+      }
+    }
     this.sfx.resumeIfNeeded();
     if (this.input.consume("KeyM")) {
       this.sfx.toggle();
@@ -713,6 +756,7 @@ export class Game {
       if (this.onlineRole === "guest") this.sendGuestInput();
       else this.stepCombat(dt);
     }
+    if (this.banterText && (this.input.consume("Enter") || this.input.consume("Space"))) this.banterText = "";
     if (this.onlineRole === "guest" && FEATURES.interpolation) {
       const sampled = this.snapBuf.sample(now);
       if (sampled) applySnapshot(this.world, sampled);
@@ -788,6 +832,7 @@ export class Game {
       if (this.settings.haptics && ev.type === "hurt") rumbleHurt(this.input.pollPads()[0] ?? null);
       if (this.settings.haptics && ev.type === "parry") rumbleParry(this.input.pollPads()[0] ?? null);
       if (this.settings.haptics && ev.type === "phase") rumblePhase(this.input.pollPads()[0] ?? null);
+      if (ev.type === "down") this.sayBanter({ revive: true, sanctuary: false });
     }
 
     const outcome = this.world.outcome();
@@ -948,9 +993,9 @@ export class Game {
   private paintHud(): void {
     this.syncChrome();
     if (this.scene !== "combat") {
-      if (this.hudKey !== "menu") {
-        this.hud.innerHTML = "";
-        this.hudKey = "menu";
+      if (this.hudKey !== `menu|${this.banterText}`) {
+        this.hud.innerHTML = this.banterText ? `<div class="banter-line">${this.banterText}</div>` : "";
+        this.hudKey = `menu|${this.banterText}`;
       }
       return;
     }
@@ -995,6 +1040,7 @@ export class Game {
       Math.ceil(this.world.players.vex.hp),
       Math.ceil(this.world.players.bram.hp),
       this.world.ping ? 1 : 0,
+      this.banterText,
     ].join("|");
     if (this.hudKey !== key) {
       this.hudKey = key;
@@ -1060,6 +1106,7 @@ export class Game {
           : ""
       }
       ${this.mode === "online" && !this.net.connected ? `<div class="link-lost">Link lost · AI partner</div>` : ""}
+      ${this.banterText ? `<div class="banter-line">${this.banterText}</div>` : ""}
     `;
     }
     const setText = (id: string, text: string) => {
@@ -1407,6 +1454,10 @@ export class Game {
       <button class="choice ${this.settings.colorblind ? "selected" : ""}" data-toggle="colorblind">Colorblind telegraphs</button>
       <button class="choice ${this.settings.holdGuard ? "selected" : ""}" data-toggle="holdGuard">Hold guard</button>
       <button class="choice ${this.settings.haptics ? "selected" : ""}" data-toggle="haptics">Haptics</button>
+      <h3>Keys</h3>
+      ${Object.entries(this.settings.keys)
+        .map(([action, code]) => `<button class="choice" data-remap="${action}">${action}: ${this.remapWait === action ? "press a key" : code}</button>`)
+        .join("")}
       <button class="ghost" id="closeSettings">Close</button>
     </div></div>`;
   }
@@ -1414,7 +1465,14 @@ export class Game {
   private bindSettings(): void {
     this.overlay.querySelector("#closeSettings")?.addEventListener("click", () => {
       this.settingsOpen = false;
+      this.remapWait = null;
       this.renderMenus();
+    });
+    this.overlay.querySelectorAll("[data-remap]").forEach((el) => {
+      el.addEventListener("click", () => {
+        this.remapWait = (el as HTMLElement).dataset.remap ?? null;
+        this.renderMenus();
+      });
     });
     this.overlay.querySelectorAll("[data-toggle]").forEach((el) => {
       el.addEventListener("click", () => {
@@ -1470,6 +1528,8 @@ export class Game {
                <div class="row">
                  <button class="primary" id="hostRoom">Host Room</button>
                  <button class="ghost" id="copyCode">Copy</button>
+                 <button class="ghost" id="copyInvite">Copy invite link</button>
+                 <button class="ghost" id="shareInvite">Share invite</button>
                </div>
                <form class="join-row" id="joinForm">
                  <input id="joinCode" maxlength="6" placeholder="6-character code" autocomplete="off" />
@@ -1543,6 +1603,17 @@ export class Game {
     this.overlay.querySelector("#copyCode")?.addEventListener("click", () => {
       const code = this.previewCode || this.net.code;
       if (code) void navigator.clipboard?.writeText(code).catch(() => undefined);
+    });
+    this.overlay.querySelector("#copyInvite")?.addEventListener("click", () => {
+      const code = this.previewCode || this.net.code;
+      if (code) void navigator.clipboard?.writeText(inviteUrl(code)).catch(() => undefined);
+    });
+    this.overlay.querySelector("#shareInvite")?.addEventListener("click", () => {
+      const code = this.previewCode || this.net.code;
+      if (!code) return;
+      const url = inviteUrl(code);
+      if (navigator.share) void navigator.share({ title: "Vex & Bram", url }).catch(() => undefined);
+      else void navigator.clipboard?.writeText(url).catch(() => undefined);
     });
     this.overlay.querySelector("#joinForm")?.addEventListener("submit", (ev) => {
       ev.preventDefault();
@@ -1636,6 +1707,10 @@ export class Game {
 
   private sendGuestInput(): void {
     const intent = this.bramIntent(this.input.p1(this.world.players.bram, (x, y) => ({ x, y })));
+    if (FEATURES.prediction) {
+      predictStep(this.world.players.bram, intent, 0.016);
+      this.pendingInputs.push({ seq: this.inputSeq + 1, intent: { ...intent }, dt: 0.016 });
+    }
     if (FEATURES.pressQueue) {
       const packed = this.guestPress.pack(intent);
       this.net.send({ t: "input", seq: (this.inputSeq += 1), intent: packed.intent, presses: packed.presses });
@@ -1652,7 +1727,11 @@ export class Game {
     intent.pulse = this.input.keys.has("KeyR");
     intent.attack = this.input.mouse.down || this.input.keys.has("KeyJ");
     intent.dash = this.input.keys.has("KeyK") || this.input.mouse.right;
-    intent.ping = this.input.keys.has("KeyG");
+    intent.ping = this.input.keys.has(this.input.keysFor.ping ?? "KeyG");
+    intent.attack = this.input.mouse.down || this.input.keys.has(this.input.keysFor.attack ?? "KeyJ");
+    intent.dash = this.input.keys.has(this.input.keysFor.dash ?? "KeyK") || this.input.mouse.right;
+    intent.ability = this.input.keys.has(this.input.keysFor.ability ?? "KeyL");
+    intent.pulse = this.input.keys.has(this.input.keysFor.pulse ?? "KeyR");
     return intent;
   }
 
@@ -1690,6 +1769,9 @@ export class Game {
     if (msg.t !== "snap" || this.onlineRole !== "guest") return;
     if (FEATURES.interpolation) this.snapBuf.push(msg.snap, performance.now());
     applySnapshot(this.world, msg.snap);
+    if (FEATURES.prediction) {
+      this.pendingInputs = reconcile(this.world.players.bram, msg.snap.players.bram, this.pendingInputs, msg.snap.guestSeq ?? 0);
+    }
     const phase = msg.snap.phase;
     if (phase !== this.scene && (phase === "combat" || phase === "draft" || phase === "level" || phase === "adapt" || phase === "victory" || phase === "story" || phase === "sanctuary")) {
       this.scene = phase as Scene;

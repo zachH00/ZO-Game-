@@ -14,6 +14,7 @@ export class NetSession {
   connected = false;
   private peer: Peer | null = null;
   private conn: DataConnection | null = null;
+  private snapConn: DataConnection | null = null;
   private pc: RTCPeerConnection | null = null;
   private channel: RTCDataChannel | null = null;
   private onData: (msg: NetMessage) => void = () => {};
@@ -34,7 +35,10 @@ export class NetSession {
       const peer = new Peer(peerIdFor(code), { config: ICE, debug: 0 });
       this.peer = peer;
       await this.waitOpen(peer);
-      peer.on("connection", (conn) => this.bindConn(conn));
+      peer.on("connection", (conn) => {
+        if (conn.label === "snap") this.bindSnap(conn);
+        else this.bindConn(conn);
+      });
       peer.on("error", (err) => this.fail(err.message || "Room signal failed"));
       peer.on("disconnected", () => {
         if (!this.connected) this.fail("Signaling broker disconnected");
@@ -59,6 +63,8 @@ export class NetSession {
       await this.waitOpen(peer);
       const conn = peer.connect(peerIdFor(code), { reliable: true });
       this.bindConn(conn);
+      const snap = peer.connect(peerIdFor(code), { reliable: false, label: "snap" });
+      this.bindSnap(snap);
       peer.on("error", (err) => this.fail(err.message || "Could not join"));
       return { ok: true, detail: this.detail };
     } catch (err) {
@@ -70,6 +76,10 @@ export class NetSession {
 
   send(msg: NetMessage): void {
     const raw = encodeNetMessage(msg);
+    if (msg.t === "snap" && this.snapConn?.open) {
+      this.snapConn.send(raw);
+      return;
+    }
     if (this.conn?.open) this.conn.send(raw);
     if (this.channel && this.channel.readyState === "open") this.channel.send(raw);
   }
@@ -78,6 +88,8 @@ export class NetSession {
     this.connected = false;
     this.conn?.close();
     this.conn = null;
+    this.snapConn?.close();
+    this.snapConn = null;
     this.channel?.close();
     this.channel = null;
     this.pc?.close();
@@ -135,6 +147,11 @@ export class NetSession {
     this.conn = null;
     this.peer?.destroy();
     this.peer = null;
+  }
+
+  private bindSnap(conn: DataConnection): void {
+    this.snapConn = conn;
+    conn.on("data", (data) => this.ingest(data));
   }
 
   private bindConn(conn: DataConnection): void {

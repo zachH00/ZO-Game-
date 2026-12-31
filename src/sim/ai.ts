@@ -129,6 +129,42 @@ function thinkPuzzle(world: CombatWorld, id: CharId): Intent | null {
     return intent;
   }
 
+  if (puzzle.kind === "dualLane") {
+    steer(intent, me, id === "vex" ? 300 : 980, 360, 16);
+    return intent;
+  }
+  if (puzzle.kind === "gapChain") {
+    if (id === "bram") {
+      steer(intent, me, 640, 360, 16);
+      intent.shield = true;
+    } else steer(intent, me, 980, 360, 16);
+    return intent;
+  }
+  if (puzzle.kind === "abilityGate") {
+    if (id === "vex") intent.attack = true;
+    else if (world.players.bram.pulseCd <= 0) intent.pulse = true;
+    return intent;
+  }
+  if (puzzle.kind === "chainLink") {
+    const spots = id === "vex" ? [{ x: 320, y: 360 }, { x: 960, y: 360 }] : [{ x: 640, y: 280 }];
+    const spot = spots[Math.min(spots.length - 1, puzzle.step)] ?? spots[0]!;
+    steer(intent, me, spot.x, spot.y, 14);
+    return intent;
+  }
+  if (puzzle.kind === "coopBoost") {
+    if (id === "bram") {
+      steer(intent, me, world.players.vex.x, world.players.vex.y, 20);
+      intent.shield = true;
+    } else steer(intent, me, me.x, 220, 12);
+    return intent;
+  }
+  if (puzzle.kind === "rotateArena") {
+    const safe = Math.floor(puzzle.spin) % 2 === 0;
+    const x = id === "vex" ? (safe ? 400 : 880) : safe ? 880 : 400;
+    steer(intent, me, x, 360, 16);
+    return intent;
+  }
+
   if (puzzle.kind === "conduit") {
     const relay = puzzle.relays.find((r) => !r.lit) ?? puzzle.relays[puzzle.relays.length - 1]!;
     const side = id === "vex" ? -78 : 78;

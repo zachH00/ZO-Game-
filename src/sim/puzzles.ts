@@ -1,6 +1,6 @@
 import type { Vec2 } from "./types";
 
-export type PuzzleKind = "prism" | "conduit" | "sigil";
+export type PuzzleKind = "prism" | "conduit" | "sigil" | "dualLane" | "gapChain" | "abilityGate" | "chainLink" | "coopBoost" | "rotateArena";
 
 export interface PuzzleRelay {
   x: number;
@@ -27,11 +27,16 @@ export interface PuzzleState {
   bramBarrier: boolean;
   hold: number;
   hazardClock: number;
+  step: number;
+  spin: number;
 }
 
 export function puzzleKindForFloor(floor: number): PuzzleKind {
-  const kinds: PuzzleKind[] = ["prism", "conduit", "sigil"];
-  return kinds[(Math.max(1, floor) - 1) % kinds.length]!;
+  if (floor <= 1) return "prism";
+  if (floor === 2) return "conduit";
+  if (floor === 3) return "sigil";
+  const extra: PuzzleKind[] = ["dualLane", "gapChain", "abilityGate", "chainLink", "coopBoost", "rotateArena"];
+  return extra[(floor - 4) % extra.length]!;
 }
 
 export function createPuzzle(kind: PuzzleKind): PuzzleState {
@@ -58,6 +63,8 @@ export function createPuzzle(kind: PuzzleKind): PuzzleState {
     bramBarrier: kind === "sigil",
     hold: 0,
     hazardClock: 1.4,
+    step: 0,
+    spin: 0,
   };
 }
 
@@ -70,5 +77,11 @@ export function puzzleObjective(puzzle: PuzzleState | null): string {
   if (puzzle.solved || puzzle.rewarded) return "Take the reward";
   if (puzzle.kind === "prism") return "Aim beam at crystal";
   if (puzzle.kind === "conduit") return "Link the glowing pylons";
-  return "Stand on both pads";
+  if (puzzle.kind === "sigil") return "Stand on both pads";
+  if (puzzle.kind === "dualLane") return "Cross both lanes together";
+  if (puzzle.kind === "gapChain") return "Hold the gap chain";
+  if (puzzle.kind === "abilityGate") return "Mark then pulse gate";
+  if (puzzle.kind === "chainLink") return "Touch the chain order";
+  if (puzzle.kind === "coopBoost") return "Boost partner to ledge";
+  return "Ride the safe wedge";
 }
