@@ -17,7 +17,23 @@ export interface FoeRig {
   lastFlash: boolean;
   hitFlash: number;
   flashMats: { mat: THREE.MeshStandardMaterial; emissive: THREE.Color; intensity: number }[];
+  flashBound: boolean;
   smooth: { bob: number; lean: number; shield: number; spin: number; hop: number; squat: number; lantern: number; yaw: number; yawReady: boolean };
+}
+
+function collectFlashMats(root: THREE.Object3D): { mat: THREE.MeshStandardMaterial; emissive: THREE.Color; intensity: number }[] {
+  const flashMats: { mat: THREE.MeshStandardMaterial; emissive: THREE.Color; intensity: number }[] = [];
+  const seen = new Set<THREE.Material>();
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    if (mat && mat.isMeshStandardMaterial && !seen.has(mat)) {
+      seen.add(mat);
+      flashMats.push({ mat, emissive: mat.emissive.clone(), intensity: mat.emissiveIntensity });
+    }
+  });
+  return flashMats;
 }
 
 export const HIT_FLASH = 0.08;
@@ -31,6 +47,10 @@ const CONE_MAT = new THREE.MeshBasicMaterial({ color: "#ff7a3c", transparent: tr
 CONE_MAT.userData.shared = true;
 const CONE_GEO = new THREE.CircleGeometry(1, 16, -0.55, 1.1);
 CONE_GEO.userData.shared = true;
+
+function bossBar(kind: Enemy["kind"]): boolean {
+  return kind === "kilnHeart" || kind === "ossuaryHeart" || kind === "sovereign" || kind === "cinderWarden" || kind === "solis" || kind === "umbra";
+}
 
 function markRing(): THREE.Mesh {
   const m = new THREE.Mesh(GEO.torus, glow("#6cf0ff", 2.2, 0.9));
@@ -58,24 +78,21 @@ function telegraphCone(): THREE.Mesh {
 
 function makeHpSprite(): { sprite: THREE.Sprite; canvas: HTMLCanvasElement } {
   const canvas = document.createElement("canvas");
-  canvas.width = 192;
-  canvas.height = 44;
+  canvas.width = 96;
+  canvas.height = 20;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthTest: false }));
-  sprite.scale.set(42, 10.2, 1);
+  sprite.scale.set(24, 4.6, 1);
   sprite.center.set(0.5, 0.5);
   return { sprite, canvas };
 }
 
 function paintHp(canvas: HTMLCanvasElement, ratio: number, flash: boolean, enemy?: { burn: number; frost: number; marked: boolean; vulnerable: number }): void {
   const g = canvas.getContext("2d")!;
-  g.clearRect(0, 0, 192, 44);
-  g.fillStyle = "rgba(10,6,12,0.86)";
-  g.fillRect(10, 2, 172, 13);
-  g.strokeStyle = flash ? "#fff4d0" : "rgba(232,194,122,0.7)";
-  g.lineWidth = 2;
-  g.strokeRect(11, 3, 170, 11);
-  g.fillStyle = flash ? "#ffe7a3" : "#ff6b4a";
-  g.fillRect(13, 5, Math.max(0, 166 * ratio), 7);
+  g.clearRect(0, 0, 96, 20);
+  g.fillStyle = "rgba(8,6,10,0.94)";
+  g.fillRect(3, 6, 90, 8);
+  g.fillStyle = flash ? "#f0d48a" : ratio < 0.35 ? "#e24a3a" : "#d9783a";
+  g.fillRect(4, 7, Math.max(0, 88 * ratio), 6);
   void enemy;
 }
 
@@ -375,8 +392,9 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
   const cone = telegraphCone();
   const { sprite, canvas } = makeHpSprite();
   sprite.position.y = barY;
-  const boss = kind === "kilnHeart" || kind === "ossuaryHeart" || kind === "sovereign" || kind === "cinderWarden" || kind === "solis" || kind === "umbra";
-  sprite.visible = !boss;
+  const boss = bossBar(kind);
+  sprite.visible = false;
+  sprite.position.y = Math.max(28, barY - 4);
   root.add(mark, telegraph, cone, sprite);
   const shadow = put(root, GEO.circle, SHADOW_MAT, 0, 0.35, 0, boss ? 20 : 15, boss ? 12 : 9, 1, false);
   shadow.rotation.x = -Math.PI / 2;
@@ -384,18 +402,6 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
   root.scale.setScalar(scale);
   root.userData.baseScale = scale;
   paintHp(canvas, 1, false);
-
-  const flashMats: { mat: THREE.MeshStandardMaterial; emissive: THREE.Color; intensity: number }[] = [];
-  const seen = new Set<THREE.Material>();
-  root.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh) return;
-    const mat = m.material as THREE.MeshStandardMaterial;
-    if (mat && mat.isMeshStandardMaterial && !seen.has(mat)) {
-      seen.add(mat);
-      flashMats.push({ mat, emissive: mat.emissive.clone(), intensity: mat.emissiveIntensity });
-    }
-  });
 
   return {
     root,
@@ -409,12 +415,17 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     lastHp: 1,
     lastFlash: false,
     hitFlash: 0,
-    flashMats,
+    flashMats: collectFlashMats(root),
+    flashBound: false,
     smooth: { bob: 0, lean: 0, shield: 9, spin: 0, hop: 0, squat: 0, lantern: 0, yaw: 0, yawReady: false },
   };
 }
 
 export function updateFoe(rig: FoeRig, e: Enemy, time: number, split: boolean, dt = 1 / 60): void {
+  if (!rig.flashBound) {
+    rig.flashMats = collectFlashMats(rig.root);
+    rig.flashBound = true;
+  }
   rig.root.position.set(e.x, 0, e.y);
   const yaw = facingYaw(e.facing);
   if (!rig.smooth.yawReady) {
@@ -465,7 +476,9 @@ export function updateFoe(rig: FoeRig, e: Enemy, time: number, split: boolean, d
 
   const flash = e.stunned > 0 || rig.hitFlash > 0;
   const statusKey = `${e.burn}|${e.frost}|${e.marked}|${e.vulnerable}`;
-  if (Math.abs(ratio - rig.lastHp) > 0.01 || flash !== rig.lastFlash || rig.root.userData.statusKey !== statusKey) {
+  const showHp = !bossBar(e.kind) && (ratio < 0.995 || flash);
+  rig.hp.visible = showHp;
+  if (showHp && (Math.abs(ratio - rig.lastHp) > 0.01 || flash !== rig.lastFlash || rig.root.userData.statusKey !== statusKey)) {
     paintHp(rig.hpCanvas, ratio, flash, e);
     rig.root.userData.statusKey = statusKey;
     const mat = rig.hp.material as THREE.SpriteMaterial;
@@ -543,7 +556,7 @@ export function updateFoe(rig: FoeRig, e: Enemy, time: number, split: boolean, d
   } else if (e.kind === "ashWretch" && rig.extras[0]) {
     rig.extras[0].rotation.x = Math.PI / 2 + (e.telegraph > 0 ? -0.7 : 0);
   } else if (e.kind === "kilnSpitter" && rig.extras[0]) {
-    rig.extras[0].scale.y = e.telegraph > 0 ? 12.4 : 10.2;
+    rig.extras[0].scale.y = e.telegraph > 0 ? 10.4 : 8.6;
   } else if (e.kind === "umbra" && rig.extras[0]) {
     rig.extras[0].scale.setScalar(e.telegraph > 0 ? 1.18 : 1);
   }

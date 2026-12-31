@@ -47,6 +47,12 @@ export interface HeroSmooth {
 
 const SHADOW_MAT = new THREE.MeshBasicMaterial({ color: "#000", transparent: true, opacity: 0.4 });
 SHADOW_MAT.userData.shared = true;
+const BROW_MAT = std({ color: "#2a1a14", roughness: 0.7 });
+const EYE_WHITE = std({ color: "#f7f1ea", roughness: 0.28 });
+const LIP_MAT = std({ color: "#8a4a42", roughness: 0.55 });
+BROW_MAT.userData.shared = true;
+EYE_WHITE.userData.shared = true;
+LIP_MAT.userData.shared = true;
 
 function freshSmooth(): HeroSmooth {
   return { lean: 0, bob: 0, shoulder: 0, armLX: 0, armLY: 0, armRX: 0, armRY: 0, slash: 0, brace: 0, scarf: [0, 0, 0, 0, 0, 0], yaw: 0, yawReady: false };
@@ -89,9 +95,9 @@ function humanHead(
   helm?: THREE.Material,
   crest?: THREE.Material,
 ): void {
-  const brow = std({ color: "#2a1a14", roughness: 0.7 });
-  const white = std({ color: "#f7f1ea", roughness: 0.28 });
-  const lip = std({ color: "#8a4a42", roughness: 0.55 });
+  const brow = BROW_MAT;
+  const white = EYE_WHITE;
+  const lip = LIP_MAT;
   put(body, GEO.cyl, skin, 0, 28.1, 0.2, 1.7, 2.6, 1.7);
   put(body, GEO.sphereHi, skin, 0, 33.15, 0.45, 4.35, 5.05, 4.35);
   put(body, GEO.sphere, skin, 0, 31.85, 4.35, 0.82, 1.05, 1.25);
