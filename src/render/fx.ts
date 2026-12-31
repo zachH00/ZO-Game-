@@ -129,7 +129,7 @@ export class CombatFx {
     this.root.add(this.particles);
 
     for (let i = 0; i < 2; i++) {
-      const ring = new THREE.Mesh(GEO.torus, glow("#ff5a78", 1.8, 0.85));
+      const ring = new THREE.Mesh(GEO.torus, glow("#ff5a78", 1.35, 0.62));
       ring.rotation.x = Math.PI / 2;
       ring.visible = false;
       this.bleed.push(ring);

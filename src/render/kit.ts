@@ -1,4 +1,17 @@
 import * as THREE from "three";
+import { detailMaps } from "./textures";
+
+let DETAIL: ReturnType<typeof detailMaps> | null = null;
+
+function details(): ReturnType<typeof detailMaps> | null {
+  if (typeof document === "undefined") return null;
+  if (!DETAIL) {
+    DETAIL = detailMaps();
+    DETAIL.normalMap.userData.shared = true;
+    DETAIL.roughnessMap.userData.shared = true;
+  }
+  return DETAIL;
+}
 
 export const GEO = {
   box: new THREE.BoxGeometry(1, 1, 1),
@@ -22,19 +35,35 @@ export const GEO = {
 for (const g of Object.values(GEO)) g.userData.shared = true;
 
 export function std(opts: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ roughness: 0.72, metalness: 0.12, ...opts });
+  const d = details();
+  return new THREE.MeshStandardMaterial({
+    roughness: 0.72,
+    metalness: 0.12,
+    envMapIntensity: 0.92,
+    normalMap: opts.normalMap ?? d?.normalMap,
+    roughnessMap: opts.roughnessMap ?? d?.roughnessMap,
+    normalScale: opts.normalScale ?? new THREE.Vector2(0.42, 0.42),
+    ...opts,
+  });
 }
 
 export function glow(color: string, intensity = 1.4, opacity = 1): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
+  const sheer = opacity < 0.95;
+  const emissiveIntensity = sheer
+    ? Math.min(2.35, Math.max(1.45, intensity * 1.05))
+    : Math.min(4, Math.max(2.5, intensity * 1.35));
+  const mat = new THREE.MeshStandardMaterial({
     color,
     emissive: color,
-    emissiveIntensity: intensity,
+    emissiveIntensity,
     roughness: 0.28,
     metalness: 0.2,
-    transparent: opacity < 1,
-    opacity,
+    envMapIntensity: 0.55,
+    transparent: sheer,
+    opacity: sheer ? Math.min(opacity, 0.78) : opacity,
   });
+  mat.userData.bloomSource = true;
+  return mat;
 }
 
 export function put(
@@ -70,9 +99,9 @@ export function disposeTree(root: THREE.Object3D, disposeShared = false): void {
       if (!m) continue;
       if (!disposeShared && m.userData.shared) continue;
       const stdMat = m as THREE.MeshStandardMaterial;
-      stdMat.map?.dispose();
-      stdMat.normalMap?.dispose();
-      stdMat.roughnessMap?.dispose();
+      if (stdMat.map && (disposeShared || !stdMat.map.userData.shared)) stdMat.map.dispose();
+      if (stdMat.normalMap && (disposeShared || !stdMat.normalMap.userData.shared)) stdMat.normalMap.dispose();
+      if (stdMat.roughnessMap && (disposeShared || !stdMat.roughnessMap.userData.shared)) stdMat.roughnessMap.dispose();
       m.dispose();
     }
   });

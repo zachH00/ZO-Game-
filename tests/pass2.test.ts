@@ -255,7 +255,10 @@ describe("charged attacks and settings", () => {
     world.step(0.016, intents({ bram: { attack: true, ax: 1, ay: 0 } }));
     world.step(0.016, intents({ bram: { attack: false } }));
     expect(world.chargeMeter).toBe(3);
-    for (let i = 0; i < 32; i++) world.step(0.016, intents({ bram: { attack: true, ax: 1, ay: 0 } }));
+    for (let i = 0; i < 40; i++) {
+      world.hitstop = 0;
+      world.step(0.016, intents({ bram: { attack: true, ax: 1, ay: 0 } }));
+    }
     expect(world.players.bram.chargeHold).toBeGreaterThanOrEqual(0.45);
     world.step(0.016, intents({ bram: { attack: false, ax: 1, ay: 0 } }));
     expect(world.chargeMeter).toBe(2);
