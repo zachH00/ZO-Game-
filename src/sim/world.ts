@@ -1142,13 +1142,13 @@ export class CombatWorld {
 
       if (e.kind === "ashWretch" || e.kind === "shieldedRusher") {
         const spd = ((e.kind === "shieldedRusher" ? 128 : 96) * (e.frost > 0 ? 0.62 : 1)) * (e.elite === "frenzied" ? 1.3 : 1);
-        if (FEATURES.enemySpacing && !(e.attackCd <= 0 && d > 32)) steerToSlot(e, target, spd, dt, false);
+        if (FEATURES.enemySpacing) steerToSlot(e, target, spd, dt, false);
         else {
           const n = norm(target.x - e.x, target.y - e.y);
           e.x += n.x * spd * dt;
           e.y += n.y * spd * dt;
         }
-        if (d < 34 && e.attackCd <= 0) {
+        if (d < (FEATURES.enemySpacing ? 82 : 34) && e.attackCd <= 0) {
           e.telegraph = e.elite === "frenzied" ? 0.28 : 0.38;
           e.attackCd = 1.15;
         }
@@ -1223,13 +1223,13 @@ export class CombatWorld {
           e.attackCd = e.phase === 3 ? 1.15 : 1.7;
         }
       } else if (e.kind === "ironPhalanx") {
-        if (FEATURES.enemySpacing && !(e.attackCd <= 0 && d > 40)) steerToSlot(e, target, 78, dt, false);
+        if (FEATURES.enemySpacing) steerToSlot(e, target, 78, dt, false);
         else {
           const n = norm(target.x - e.x, target.y - e.y);
           e.x += n.x * 78 * dt;
           e.y += n.y * 78 * dt;
         }
-        if (d < 42 && e.attackCd <= 0) {
+        if (d < (FEATURES.enemySpacing ? 84 : 42) && e.attackCd <= 0) {
           e.telegraph = 0.42;
           e.attackCd = 1.35;
         }

@@ -952,6 +952,10 @@ export class Game {
       twins.length ? "twins" : boss ? boss.kind : "none",
       puzzleLine && puzzleLine !== objective ? puzzleLine : "",
       this.world.puzzle?.rewarded ? 1 : 0,
+      this.world.enemies.filter((e) => e.hp > 0).length,
+      Math.ceil(this.world.players.vex.hp),
+      Math.ceil(this.world.players.bram.hp),
+      this.world.ping ? 1 : 0,
     ].join("|");
     if (this.hudKey !== key) {
       this.hudKey = key;
@@ -1071,7 +1075,9 @@ export class Game {
     if (this.scene === "title") {
       const code = this.previewCode || this.net.code;
       const status = this.previewStatus || this.net.detail || (this.onlineRole === "host" ? "Waiting for partner…" : "");
-      this.overlay.innerHTML = `
+      this.overlay.innerHTML = this.settingsOpen
+        ? this.settingsPanel()
+        : `
         <div class="menu title-menu"><div class="panel title-panel">
           <h1>Vex & Bram</h1>
           <div class="title-actions">
@@ -1083,7 +1089,6 @@ export class Game {
           <p class="pad-hint">${this.menuNav.usingPad ? "A confirm · B back" : "Press any button · arrows move"}</p>
           <p class="version-tag">v0.2 gameplay</p>
         </div></div>
-        ${this.settingsOpen ? this.settingsPanel() : ""}
         ${this.onlineOpen ? this.onlinePanel(code, status) : ""}`;
       this.overlay.querySelector("#playSolo")?.addEventListener("click", () => {
         titleClick("playSolo");
@@ -1348,14 +1353,14 @@ export class Game {
   }
 
   private settingsPanel(): string {
-    const row = (id: string, label: string, value: string) =>
-      `<label class="setting-row">${label}<input data-setting="${id}" value="${value}" /></label>`;
-    return `<div class="forge-sheet"><div class="online-panel settings-panel">
+    const row = (id: string, label: string, value: number, max = 1) =>
+      `<label class="setting-row"><span>${label}</span><input type="range" min="0" max="${max}" step="0.01" data-setting="${id}" value="${value}" /><b>${value.toFixed(2)}</b></label>`;
+    return `<div class="menu"><div class="panel settings-panel">
       <h2>Settings</h2>
-      ${row("music", "Music", String(this.settings.music))}
-      ${row("sfx", "SFX", String(this.settings.sfx))}
-      ${row("ui", "UI", String(this.settings.ui))}
-      ${row("deadzone", "Deadzone", String(this.settings.deadzone))}
+      ${row("music", "Music", this.settings.music)}
+      ${row("sfx", "SFX", this.settings.sfx)}
+      ${row("ui", "UI", this.settings.ui)}
+      ${row("deadzone", "Deadzone", this.settings.deadzone, 0.45)}
       <button class="choice ${this.settings.screenShake ? "selected" : ""}" data-toggle="screenShake">Screen shake</button>
       <button class="choice ${this.settings.damageNumbers ? "selected" : ""}" data-toggle="damageNumbers">Damage numbers</button>
       <button class="choice ${this.settings.reducedMotion ? "selected" : ""}" data-toggle="reducedMotion">Reduced motion</button>
@@ -1383,13 +1388,15 @@ export class Game {
       });
     });
     this.overlay.querySelectorAll("[data-setting]").forEach((el) => {
-      el.addEventListener("change", () => {
+      el.addEventListener("input", () => {
         const key = (el as HTMLInputElement).dataset.setting as "music" | "sfx" | "ui" | "deadzone";
         const value = Number((el as HTMLInputElement).value);
         if (Number.isFinite(value)) {
           this.settings[key] = value;
           saveSettings(this.settings, localStorage);
           this.sfx.applySettings(this.settings);
+          const readout = (el as HTMLElement).parentElement?.querySelector("b");
+          if (readout) readout.textContent = value.toFixed(2);
         }
       });
     });

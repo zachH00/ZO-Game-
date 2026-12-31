@@ -783,5 +783,5 @@ export class CombatFx {
 }
 
 function markTone(f: { text: string; color: string }): boolean {
-  return f.text === "MARK" || f.color === "#6cf0ff";
+  return f.text === "MARK";
 }

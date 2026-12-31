@@ -69,10 +69,20 @@ button:focus-visible,
 }
 
 .setting-row {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: 110px 1fr 48px;
+  align-items: center;
   gap: 12px;
-  margin: 8px 0;
+  margin: 10px 0;
+  color: var(--text);
+}
+
+.settings-panel {
+  width: min(520px, 90vw);
+}
+
+.settings-panel input[type="range"] {
+  width: 100%;
 }
 
 .menu {

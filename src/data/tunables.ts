@@ -50,7 +50,7 @@ export const SPACING = {
   meleeRadius: 70,
   rangedRadius: 230,
   arriveSlow: 28,
-  separatePad: 4,
+  separatePad: 10,
 };
 
 export const BOSS = {
