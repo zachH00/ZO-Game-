@@ -362,6 +362,7 @@ export class Worldscape {
       new THREE.MeshBasicMaterial({ map: skyMap, side: THREE.BackSide, fog: false, depthWrite: false }),
     );
     dome.position.set(640, 80, 360);
+    dome.renderOrder = -10;
     this.root.add(dome);
 
     const glowBand = new THREE.Mesh(

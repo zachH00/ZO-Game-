@@ -8,8 +8,8 @@ const SSAOShader = {
     cameraNear: { value: 8 },
     cameraFar: { value: 4000 },
     resolution: { value: new THREE.Vector2(1280, 720) },
-    intensity: { value: 0.72 },
-    radius: { value: 1.6 },
+    intensity: { value: 0.42 },
+    radius: { value: 7.5 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -35,23 +35,37 @@ const SSAOShader = {
 
     void main() {
       vec4 src = texture2D(tDiffuse, vUv);
-      float depth = linearDepth(texture2D(tDepth, vUv).x);
-      if (depth > cameraFar * 0.92) {
+      float raw = texture2D(tDepth, vUv).x;
+      float depth = linearDepth(raw);
+      if (raw >= 0.9992 || depth > cameraFar * 0.95) {
         gl_FragColor = src;
         return;
       }
       vec2 texel = radius / resolution;
+      float bias = max(0.85, depth * 0.006);
+      float range = max(6.0, depth * 0.045);
       float occ = 0.0;
-      occ += step(0.18, depth - linearDepth(texture2D(tDepth, vUv + vec2(texel.x, 0.0)).x));
-      occ += step(0.18, depth - linearDepth(texture2D(tDepth, vUv - vec2(texel.x, 0.0)).x));
-      occ += step(0.18, depth - linearDepth(texture2D(tDepth, vUv + vec2(0.0, texel.y)).x));
-      occ += step(0.18, depth - linearDepth(texture2D(tDepth, vUv - vec2(0.0, texel.y)).x));
-      occ += step(0.22, depth - linearDepth(texture2D(tDepth, vUv + texel).x));
-      occ += step(0.22, depth - linearDepth(texture2D(tDepth, vUv - texel).x));
-      occ += step(0.22, depth - linearDepth(texture2D(tDepth, vUv + vec2(texel.x, -texel.y)).x));
-      occ += step(0.22, depth - linearDepth(texture2D(tDepth, vUv + vec2(-texel.x, texel.y)).x));
-      float ao = 1.0 - (occ / 8.0) * intensity;
-      gl_FragColor = vec4(src.rgb * ao, src.a);
+      vec2 taps[12];
+      taps[0] = vec2(1.0, 0.0);
+      taps[1] = vec2(-1.0, 0.0);
+      taps[2] = vec2(0.0, 1.0);
+      taps[3] = vec2(0.0, -1.0);
+      taps[4] = vec2(0.707, 0.707);
+      taps[5] = vec2(-0.707, 0.707);
+      taps[6] = vec2(0.707, -0.707);
+      taps[7] = vec2(-0.707, -0.707);
+      taps[8] = vec2(1.65, 0.35);
+      taps[9] = vec2(-1.45, -0.55);
+      taps[10] = vec2(0.4, 1.7);
+      taps[11] = vec2(-0.5, -1.6);
+      for (int i = 0; i < 12; i++) {
+        float sampleDepth = linearDepth(texture2D(tDepth, vUv + taps[i] * texel).x);
+        float delta = depth - sampleDepth;
+        occ += step(bias, delta) * (1.0 - smoothstep(range * 0.35, range, delta));
+      }
+      float ao = 1.0 - (occ / 12.0) * intensity;
+      ao = mix(1.0, ao, smoothstep(cameraFar * 0.72, cameraFar * 0.28, depth));
+      gl_FragColor = vec4(src.rgb * clamp(ao, 0.55, 1.0), src.a);
     }
   `,
 };
@@ -70,6 +84,9 @@ export class SSAOPass extends Pass {
       uniforms: this.uniforms,
       vertexShader: SSAOShader.vertexShader,
       fragmentShader: SSAOShader.fragmentShader,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.NoBlending,
     });
     this.fsQuad = new FullScreenQuad(this.material);
   }

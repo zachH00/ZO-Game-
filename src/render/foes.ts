@@ -44,7 +44,7 @@ const SHADOW_MAT = new THREE.MeshBasicMaterial({
   map: typeof document !== "undefined" ? contactShadowTexture() : null,
   color: "#000000",
   transparent: true,
-  opacity: 0.74,
+  opacity: 0.9,
   depthWrite: false,
 });
 SHADOW_MAT.userData.shared = true;

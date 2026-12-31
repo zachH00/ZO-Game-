@@ -85,8 +85,8 @@ export function buildAtmosphere(
   let foliage: THREE.InstancedMesh | null = null;
   const blades = Math.floor(90 * foliageAmt);
   if (blades > 0) {
-    const geo = new THREE.PlaneGeometry(1.6, 7.5, 1, 2);
-    geo.translate(0, 3.6, 0);
+    const geo = new THREE.PlaneGeometry(2.1, 11.5, 1, 2);
+    geo.translate(0, 5.6, 0);
     const color =
       biome === "ossuary" ? "#7ec8d4" : biome === "vault" ? "#6a4a38" : biome === "spire" ? "#3a4a78" : biome === "sanctuary" ? "#6a7a38" : "#5a3a22";
     const mat = new THREE.MeshStandardMaterial({
@@ -140,7 +140,12 @@ export function buildAtmosphere(
       debrisCount,
     );
     for (let i = 0; i < debrisCount; i++) {
-      dummy.position.set(140 + ((i * 83) % 1000), 1.2, 110 + ((i * 59) % 500));
+      const edge = i % 4;
+      const t = (i * 83) % 1000;
+      if (edge === 0) dummy.position.set(90 + t % 1100, 1.2, 78 + (i % 4) * 5);
+      else if (edge === 1) dummy.position.set(90 + t % 1100, 1.2, 642 - (i % 4) * 5);
+      else if (edge === 2) dummy.position.set(86 + (i % 5) * 7, 1.2, 100 + t % 520);
+      else dummy.position.set(1190 - (i % 5) * 7, 1.2, 100 + t % 520);
       dummy.rotation.set(i * 0.4, i * 0.7, i * 0.2);
       dummy.scale.setScalar(0.7 + (i % 4) * 0.25);
       dummy.updateMatrix();
@@ -155,7 +160,7 @@ export function buildAtmosphere(
       uniforms: {
         uColor: { value: new THREE.Color(accent) },
         uTime: { value: 0 },
-        uOpacity: { value: 0.11 },
+        uOpacity: { value: 0.17 },
       },
       vertexShader: `
         varying vec2 vUv;

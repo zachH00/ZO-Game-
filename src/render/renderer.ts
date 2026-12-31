@@ -658,9 +658,9 @@ export class Renderer {
     }
     this.hemi.color.set(look.sun);
     this.hemi.groundColor.set(look.fill);
-    this.hemi.intensity = biome === "ossuary" ? 1.18 : 1.12;
+    this.hemi.intensity = biome === "ossuary" ? 1.22 : 1.18;
     this.sun.color.set(look.sunColor);
-    this.sun.intensity = biome === "ossuary" ? 1.58 : 1.72;
+    this.sun.intensity = biome === "ossuary" ? 1.62 : 1.78;
     const rimColor = biome === "kiln" ? 0xffc8a0 : biome === "ossuary" ? 0xb8f0ff : biome === "spire" ? 0xf0c56a : 0xd8c8ff;
     this.rim.color.set(rimColor);
     this.rim.intensity = grade.rim * this.tune.rim;
@@ -682,7 +682,7 @@ export class Renderer {
     if (contrast) contrast.value = grade.contrast;
     if (vignette) vignette.value = this.quality.tier === "low" ? 0.16 : 0.28;
     if (gradeAmt) gradeAmt.value = this.tune.grade;
-    if (this.quality.rim) setRimStrength(this.actors, 0.42 * this.tune.rim);
+    if (this.quality.rim) setRimStrength(this.actors, 0.62 * this.tune.rim);
     else setRimStrength(this.actors, 0);
   }
 

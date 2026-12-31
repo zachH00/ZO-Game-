@@ -437,6 +437,7 @@ export function contactShadowTexture(): THREE.CanvasTexture {
   g.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.userData.shared = true;
   t.needsUpdate = true;
   return t;
 }
@@ -454,10 +455,11 @@ export function detailMaps(seed = 3): { normalMap: THREE.CanvasTexture; roughnes
     img.data[i + 3] = 255;
   }
   g.putImageData(img, 0, 0);
-  return {
-    normalMap: tex(normalFrom(c, 1.6), 2.4, 2.4, false),
-    roughnessMap: tex(roughnessFrom(c, false), 2.4, 2.4, false),
-  };
+  const normalMap = tex(normalFrom(c, 1.6), 2.4, 2.4, false);
+  const roughnessMap = tex(roughnessFrom(c, false), 2.4, 2.4, false);
+  normalMap.userData.shared = true;
+  roughnessMap.userData.shared = true;
+  return { normalMap, roughnessMap };
 }
 
 export function skyTexture(top: string, horizon: string, glow: string): THREE.CanvasTexture {

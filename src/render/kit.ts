@@ -5,7 +5,11 @@ let DETAIL: ReturnType<typeof detailMaps> | null = null;
 
 function details(): ReturnType<typeof detailMaps> | null {
   if (typeof document === "undefined") return null;
-  if (!DETAIL) DETAIL = detailMaps();
+  if (!DETAIL) {
+    DETAIL = detailMaps();
+    DETAIL.normalMap.userData.shared = true;
+    DETAIL.roughnessMap.userData.shared = true;
+  }
   return DETAIL;
 }
 
@@ -89,9 +93,9 @@ export function disposeTree(root: THREE.Object3D, disposeShared = false): void {
       if (!m) continue;
       if (!disposeShared && m.userData.shared) continue;
       const stdMat = m as THREE.MeshStandardMaterial;
-      stdMat.map?.dispose();
-      stdMat.normalMap?.dispose();
-      stdMat.roughnessMap?.dispose();
+      if (stdMat.map && (disposeShared || !stdMat.map.userData.shared)) stdMat.map.dispose();
+      if (stdMat.normalMap && (disposeShared || !stdMat.normalMap.userData.shared)) stdMat.normalMap.dispose();
+      if (stdMat.roughnessMap && (disposeShared || !stdMat.roughnessMap.userData.shared)) stdMat.roughnessMap.dispose();
       m.dispose();
     }
   });
