@@ -5,7 +5,8 @@ import { BOSS, CHARGE, DAMAGE_NUMBERS, ENCOUNTER, FEATURES, INPUT_BUFFER, MORTAR
 import { neutralForge, type ForgeMods } from "../meta";
 import { applyMark, clamp, createEnemy, createPlayer, dist, norm, shatterSlam, tickMarks } from "./combat";
 import { ELITE_LABEL, planEncounter, spawnPoint, type EliteMod } from "./encounters";
-import { doorChoices, floorRule, pickTemplate, type DoorChoice } from "./rooms";
+import { doorChoices, floorRule, pickTemplate, roomKindFor, type DoorChoice } from "./rooms";
+import { COMBO, CRIT, SHOP } from "../data/tunables";
 import { reserveSlots, separateEnemies, steerToSlot } from "./spacing";
 import { AttackTokens } from "./tokens";
 import type { AspectId } from "./aspects";
@@ -179,6 +180,18 @@ export class CombatWorld {
   floorRuleName = "magma";
   ruleClock = 0;
   godResist = 0;
+  gold = 0;
+  shopOpen = false;
+  shopBought = false;
+  roomPaid = false;
+  fountain: { x: number; y: number; hold: number } | null = null;
+  coopCombo = 0;
+  comboTimer = 0;
+  lastComboHero: CharId | null = null;
+  bossCoop = 0;
+  bossCoopNeed = false;
+  keepsakes: Record<CharId, string | null> = { vex: null, bram: null };
+  mirror = { might: 0, vital: 0, grace: 0 };
   doors: { x: number; y: number; r: number; icon: string; reward: DoorChoice["reward"]; room: number; kind: DoorChoice["kind"] }[] = [];
   chosenDoor: number | null = null;
   onboard: {
@@ -289,11 +302,47 @@ export class CombatWorld {
     }
     this.layoutPillars(floor);
     this.applyRoomTemplate(floor, room);
-    if (!boss && room === 2) {
+    const kind = FEATURES.longFloors ? roomKindFor(room, boss) : !boss && room === 2 ? "puzzle" : boss ? "boss" : "combat";
+    this.shopOpen = false;
+    this.shopBought = false;
+    this.roomPaid = false;
+    this.fountain = null;
+    this.bossCoop = 0;
+    this.bossCoopNeed = boss;
+    if (!boss && (kind === "puzzle" || (!FEATURES.longFloors && room === 2))) {
       this.beginPuzzle(floor);
       return;
     }
+    if (FEATURES.shop && kind === "shop") {
+      this.shopOpen = true;
+      this.cleared = true;
+      return;
+    }
+    if (FEATURES.fountain && kind === "fountain") {
+      this.fountain = { x: 640, y: 360, hold: 0 };
+      return;
+    }
+    if (kind === "elite") {
+      this.spawn("cinderWarden", 640, 230, 140 + floor * 12, 32);
+      this.spawn("ironPhalanx", 360, 460, 54 + floor * 6, 20);
+      this.spawn("ashWretch", 920, 460, 40 + floor * 4, 16);
+      return;
+    }
     this.spawnEncounter(floor, room, boss, bias);
+  }
+
+  buyShop(item: "heal" | "boon" | "upgrade"): boolean {
+    if (!this.shopOpen || this.shopBought) return false;
+    const cost = item === "heal" ? SHOP.healCost : item === "boon" ? SHOP.boonCost : SHOP.upgradeCost;
+    if (this.gold < cost) return false;
+    this.gold -= cost;
+    this.shopBought = true;
+    if (item === "heal") this.mendPair(36);
+    if (item === "upgrade") {
+      this.progress.swordTier = Math.min(5, this.progress.swordTier + 1);
+      this.progress.gunTier = Math.min(5, this.progress.gunTier + 1);
+    }
+    return true;
   }
 
   private applyRoomTemplate(floor: number, room: number): void {
@@ -354,12 +403,12 @@ export class CombatWorld {
 
   private spawnEncounter(floor: number, room: number, boss: boolean, bias: EnemyKind[]): void {
     if (boss) {
-      if (floor === 1) this.spawn("kilnHeart", 640, 220, 280, 32);
-      else if (floor === 2) this.spawn("ossuaryHeart", 640, 210, 300, 30);
+      if (floor === 1) this.spawn("kilnHeart", 640, 220, 340, 32);
+      else if (floor === 2) this.spawn("ossuaryHeart", 640, 210, 360, 30);
       else if (floor >= 4) {
-        this.spawn("solis", 520, 230, 340, 28);
-        this.spawn("umbra", 760, 230, 340, 28);
-      } else this.spawn("sovereign", 640, 230, 520, 34);
+        this.spawn("solis", 520, 230, 400, 28);
+        this.spawn("umbra", 760, 230, 400, 28);
+      } else this.spawn("sovereign", 640, 230, 620, 34);
       const extras = (floor >= 4 ? 0 : floor >= 3 ? 2 : 3) + difficultyMul(floor, room, this.progress.level).count;
       for (let i = 0; i < extras; i++) this.spawn(bias[i % bias.length] ?? "ashWretch", 280 + i * 280, 500, 36 + floor * 6);
       return;
@@ -379,14 +428,14 @@ export class CombatWorld {
             ? ["cinderMortar", "ashWretch", "kilnSpitter", bias[0] ?? "ashWretch"]
             : [bias[0] ?? "ashWretch", "ashWretch", bias[1] ?? "kilnSpitter"];
     const scale = difficultyMul(floor, room, this.progress.level);
-    const count = 4 + room + floor + scale.count;
+    const count = 3 + Math.min(6, Math.floor(room / 2)) + floor + scale.count;
     if (FEATURES.encounters) {
       const plan = planEncounter(floor, room, count, bias);
       const live = Math.max(1, count - plan.holdBack);
       for (let i = 0; i < count; i++) {
         const kind = plan.kinds[i] ?? roster[i % roster.length]!;
         const spot = spawnPoint(plan.shape, i, count);
-        const hp = (30 + floor * 8 + room * 3) * scale.hp;
+        const hp = (34 + floor * 9 + room * 3) * scale.hp * 1.15;
         const elite = i === plan.eliteIndex ? plan.elite : null;
         if (i >= live) {
           this.pendingWave.push({ kind, x: spot.x, y: spot.y, hp, elite });
@@ -549,8 +598,8 @@ export class CombatWorld {
   }
 
   refillFlaskPartial(): void {
-    this.flask.charges = Math.min(this.flask.maxCharges, this.flask.charges + 1);
-    this.mendPair(28);
+    this.flask.charges = Math.min(this.flask.maxCharges, this.flask.charges + 2);
+    this.mendPair(42);
   }
 
   step(dt: number, intents: Record<CharId, Intent>): void {
@@ -608,6 +657,10 @@ export class CombatWorld {
     }
     if (rev.permadeath) this.lastKiller = this.lastKiller || "bleed";
     this.updatePuzzle(dt);
+    this.tickFountain(dt);
+    this.tickBossCoop(dt);
+    if (this.comboTimer > 0) this.comboTimer -= dt;
+    else this.coopCombo = 0;
     this.tickFloorRule(dt);
     this.tickSideReward();
     this.updateTwins(dt);
@@ -625,6 +678,10 @@ export class CombatWorld {
     } else if (this.enemies.length === 0 && this.pendingWave.length === 0 && !this.cleared && !this.onboard) {
       this.cleared = true;
       this.stats = recordRoomBehavior(this.stats, this.roomStats);
+    }
+    if (this.cleared && !this.roomPaid) {
+      this.roomPaid = true;
+      this.gold += this.boss ? 24 : 10;
     }
     if (this.cleared) this.ensureDoors();
     this.tickDoors();
@@ -650,6 +707,31 @@ export class CombatWorld {
   chooseDoor(index: number): void {
     if (!this.cleared || index < 0 || index >= this.doors.length) return;
     this.chosenDoor = index;
+  }
+
+  private tickFountain(dt: number): void {
+    const spot = this.fountain;
+    if (!spot || this.cleared) return;
+    const vexNear = Math.hypot(this.players.vex.x - spot.x, this.players.vex.y - spot.y) < 70;
+    const bramNear = Math.hypot(this.players.bram.x - spot.x, this.players.bram.y - spot.y) < 70;
+    if (vexNear && bramNear) spot.hold += dt;
+    else spot.hold = Math.max(0, spot.hold - dt * 0.5);
+    if (spot.hold >= 1.1) {
+      this.mendPair(28);
+      this.cleared = true;
+    }
+  }
+
+  private tickBossCoop(dt: number): void {
+    if (!this.boss || !this.bossCoopNeed) return;
+    const left = this.players.vex.state === "alive" && this.players.vex.x < 520;
+    const right = this.players.bram.state === "alive" && this.players.bram.x > 760;
+    if (left && right) this.bossCoop += dt;
+    if (this.bossCoop >= 1.2) this.bossCoopNeed = false;
+    const boss = this.enemies.find((e) => this.bossKind(e.kind) && e.phase >= 2);
+    if (boss && Math.floor(this.time) !== Math.floor(this.time - dt)) {
+      this.hazards.push({ x: 280 + ((Math.floor(this.time) * 90) % 700), y: 180 + ((Math.floor(this.time) * 50) % 360), r: 42, telegraph: 0.7, active: 0, damage: 8 + this.floor });
+    }
   }
 
   private ensureDoors(): void {
@@ -1156,6 +1238,8 @@ export class CombatWorld {
   private hitMul(): number {
     let mul = this.boons.has("risk-glass") ? 1.25 : 1;
     mul *= this.forge.damageDealt;
+    mul *= 0.84;
+    mul *= 1 + this.mirror.might * 0.06;
     if (this.surge > 0) mul *= 1.18;
     if (this.forge.twinMomentum && this.momentum > 0) mul *= 1 + this.momentum * 0.06;
     return mul;
@@ -1175,6 +1259,19 @@ export class CombatWorld {
 
   private damageEnemy(e: Enemy, amount: number, from: Player): void {
     let dmg = amount;
+    if (FEATURES.crits && this.fxRand() < CRIT.chance + (this.keepsakes.vex === "vex-ember" && from.id === "vex" ? 0.08 : 0)) {
+      dmg *= CRIT.mul;
+      this.float(e.x, e.y - 22, "CRIT", "#ffe08a");
+      if (this.keepsakes.vex === "vex-ember") e.burn = Math.max(e.burn, 2);
+    }
+    if (FEATURES.coopCombo) {
+      if (this.lastComboHero && this.lastComboHero !== from.id && this.comboTimer > 0) this.coopCombo += 1;
+      else if (this.lastComboHero !== from.id) this.coopCombo = Math.max(1, this.coopCombo);
+      this.lastComboHero = from.id;
+      this.comboTimer = COMBO.window;
+      if (this.coopCombo >= 4) dmg *= 1.12;
+    }
+    if (this.boss && this.bossCoopNeed && this.bossCoop < 1.2 && this.bossKind(e.kind)) dmg *= 0.28;
     if (FEATURES.bossPass && this.bossKind(e.kind) && (e.recover ?? 0) > 0) dmg *= BOSS.recoverBonus;
     if (e.elite === "warded" && Math.sin(this.time * 1.25) > 0.35) dmg *= 0.35;
     if (this.kilnShield && e.kind === "kilnHeart") dmg *= 0.2;

@@ -28,6 +28,14 @@ export const FEATURES = {
   onboard: true,
   godMode: true,
   voiceHook: true,
+  longFloors: true,
+  shop: true,
+  fountain: true,
+  keepsakes: true,
+  mirror: true,
+  crits: true,
+  coopCombo: true,
+  adaptiveMusic: true,
 } as const;
 
 export const NET = {
@@ -140,4 +148,21 @@ export const ONBOARD = {
 export const RUN = {
   targetWinSeconds: 24 * 60,
   doorWait: 1.4,
+  roomsPerFloor: 11,
+  bossRoom: 12,
+};
+
+export const SHOP = {
+  healCost: 18,
+  boonCost: 28,
+  upgradeCost: 36,
+};
+
+export const CRIT = {
+  chance: 0.14,
+  mul: 1.65,
+};
+
+export const COMBO = {
+  window: 1.15,
 };

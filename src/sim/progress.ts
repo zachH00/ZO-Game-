@@ -127,7 +127,7 @@ export function dashCdMul(state: ProgressState): number {
 }
 
 export function difficultyMul(floor: number, room: number, level: number): { hp: number; speed: number; count: number; damage: number } {
-  const tooth = room <= 1 ? 0.74 : room === 2 ? 0.88 : room === 3 ? 1.04 : 1.16;
+  const tooth = room <= 2 ? 0.78 : room <= 5 ? 0.92 : room <= 8 ? 1.02 : room <= 11 ? 1.1 : 1.16;
   const climb = 1 + (floor - 1) * 0.14;
   return {
     hp: tooth * climb + (level - 1) * 0.06,

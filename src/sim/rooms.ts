@@ -9,12 +9,25 @@ export interface RoomTemplate {
   sideReward: { x: number; y: number };
 }
 
+export type FloorKind = "start" | "combat" | "puzzle" | "side" | "boss" | "shop" | "fountain" | "elite";
+
 export interface FloorNode {
   id: number;
   room: number;
-  kind: "start" | "combat" | "puzzle" | "side" | "boss";
+  kind: FloorKind;
   links: number[];
   depth: number;
+}
+
+export function roomKindFor(room: number, boss: boolean): FloorKind {
+  if (boss || room >= 12) return "boss";
+  if (room <= 1) return "start";
+  if (room === 2 || room === 9) return "puzzle";
+  if (room === 4) return "shop";
+  if (room === 7) return "fountain";
+  if (room === 6 || room === 11) return "elite";
+  if (room === 5 || room === 10) return "side";
+  return "combat";
 }
 
 const TEMPLATES: RoomTemplate[] = [
@@ -62,20 +75,19 @@ export function pickTemplate(floor: number, room: number, seed: number): RoomTem
 }
 
 export function buildFloorGraph(seed: number, floor: number): FloorNode[] {
-  const nodes: FloorNode[] = [
-    { id: 0, room: 1, kind: "start", links: [1], depth: 0 },
-    { id: 1, room: 2, kind: "puzzle", links: [0, 2, 4], depth: 1 },
-    { id: 2, room: 3, kind: "combat", links: [1, 3], depth: 2 },
-    { id: 3, room: 4, kind: "boss", links: [2], depth: 3 },
-    { id: 4, room: 5, kind: "side", links: [1], depth: 2 },
-  ];
-  if ((seed + floor) % 2 === 0) nodes[2]!.links.push(4);
+  const nodes: FloorNode[] = [];
+  for (let room = 1; room <= 12; room++) {
+    const kind = roomKindFor(room, room === 12);
+    const links = room >= 12 ? [room - 2] : room === 11 ? [room - 2, room - 1] : [room, Math.min(12, room + 1)];
+    nodes.push({ id: room - 1, room, kind, links, depth: room - 1 });
+  }
+  if ((seed + floor) % 2 === 0) nodes[4]!.links.push(6);
   const boss = nodes.reduce((best, node) => (node.depth > best.depth ? node : best), nodes[0]!);
   boss.kind = "boss";
   return nodes;
 }
 
-export type DoorReward = "boon" | "heart" | "coin" | "hammer" | "duo" | "boss";
+export type DoorReward = "boon" | "heart" | "coin" | "hammer" | "duo" | "boss" | "meta";
 
 export interface DoorChoice {
   node: number;
@@ -91,7 +103,17 @@ export function rewardIcon(reward: DoorReward): string {
   if (reward === "hammer") return "⚒";
   if (reward === "duo") return "◎";
   if (reward === "boss") return "♛";
+  if (reward === "meta") return "✧";
   return "★";
+}
+
+export function rewardForKind(kind: FloorKind, index: number): DoorReward {
+  if (kind === "boss") return "boss";
+  if (kind === "fountain") return "heart";
+  if (kind === "shop") return "hammer";
+  if (kind === "puzzle" || kind === "side") return "coin";
+  if (kind === "elite") return index % 2 === 0 ? "duo" : "meta";
+  return "boon";
 }
 
 export function doorChoices(seed: number, floor: number, room: number): DoorChoice[] {
@@ -102,18 +124,13 @@ export function doorChoices(seed: number, floor: number, room: number): DoorChoi
     .map((id) => graph.find((node) => node.id === id))
     .filter((node): node is FloorNode => !!node && node.id !== here.id && node.depth >= here.depth);
   const pool = next.length >= 2 ? next.slice(0, 2) : graph.filter((node) => node.depth === here.depth + 1);
-  const rewards: DoorReward[] = ["boon", "heart", "coin", "hammer", "duo", "boss"];
-  const side = graph.find((node) => node.kind === "side")!;
-  const combat = graph.find((node) => node.kind === "combat")!;
-  const boss = graph.find((node) => node.kind === "boss")!;
-  const puzzle = graph.find((node) => node.kind === "puzzle")!;
-  let picked = pool.slice(0, 2);
-  if (picked.length < 2) {
-    picked = here.kind === "start" ? [puzzle, side] : here.room >= 3 ? [boss, side] : [combat, side];
-  }
-  if (picked[0]!.id === picked[1]!.id) picked[1] = picked[0]!.kind === "side" ? combat : side;
-  return picked.map((node, index) => {
-    const reward = node.kind === "boss" ? "boss" : rewards[(seed + floor + room + index) % (rewards.length - 1)]!;
+  const later = graph.filter((node) => node.room > here.room).sort((a, b) => a.room - b.room);
+  let picked = pool.filter((node) => node.room > here.room).slice(0, 2);
+  if (picked.length < 2) picked = later.slice(0, 2);
+  if (picked.length === 1) picked.push(later[1] ?? later[0]!);
+  if (picked[0] && picked[1] && picked[0].id === picked[1].id && later[1]) picked[1] = later[1];
+  return picked.slice(0, 2).map((node, index) => {
+    const reward = rewardForKind(node.kind, seed + floor + room + index);
     return { node: node.id, room: node.room, kind: node.kind, reward, icon: rewardIcon(reward) };
   });
 }

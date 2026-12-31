@@ -14,7 +14,7 @@ import { freshBanter, pickBanter, type BanterState } from "./sim/banter";
 import { godResist } from "./settings";
 import { Telemetry } from "./telemetry";
 import { aspectsFor, type AspectId } from "./sim/aspects";
-import { BOND_NODES, PERK_PAIRS, TRIALS, buyBond, choosePerk, favorDraft, forgeMods, freshMeta, grantPayout, loadMeta, saveMeta, toggleTrial, trialHeat, type MetaState } from "./meta";
+import { BOND_NODES, KEEPSAKES, MIRROR, PERK_PAIRS, TRIALS, buyBond, buyMirror, choosePerk, equipKeepsake, favorDraft, forgeMods, freshMeta, grantPayout, loadMeta, saveMeta, toggleTrial, trialHeat, type MetaState } from "./meta";
 import { acceptDraftPick, applySnapshot, buildSnapshot, makeRoomCode, normalizeRoomCode, partnerDriver, type NetMessage } from "./net/protocol";
 import { NetSession } from "./net/session";
 import { Renderer } from "./render/renderer";
@@ -80,7 +80,7 @@ export class Game {
   private controlled: CharId = "vex";
   private floor = 1;
   private room = 1;
-  private roomsPerFloor = 3;
+  private roomsPerFloor = 11;
   private deaths = 0;
   private wins = 0;
   private lastKiller: string | null = null;
@@ -106,6 +106,7 @@ export class Game {
   private gearOpen = false;
   private onlineOpen = false;
   private roomSettled = false;
+  private shopPrompted = false;
   private portalWait = 0;
   private onlineTab: "room" | "sdp" = "room";
   private net = new NetSession();
@@ -683,6 +684,14 @@ export class Game {
     const bias = this.adapt?.spawnBias ?? ["ashWretch", "kilnSpitter"];
     this.world.roomSeed = this.floor * 31 + this.room * 7 + this.deaths;
     this.world.startRoom(this.floor, this.room, boss, bias);
+    this.world.keepsakes = { vex: this.meta.keepsakeVex ?? null, bram: this.meta.keepsakeBram ?? null };
+    this.world.mirror = { ...(this.meta.mirror ?? { might: 0, vital: 0, grace: 0 }) };
+    if (this.world.mirror.vital) {
+      for (const id of ["vex", "bram"] as const) {
+        this.world.players[id].maxHp += this.world.mirror.vital * 8;
+        this.world.players[id].hp = Math.min(this.world.players[id].maxHp, this.world.players[id].hp + this.world.mirror.vital * 8);
+      }
+    }
     if (FEATURES.godMode) this.world.setGodResist(godResist(this.settings.godMode, this.settings.godFails));
     this.puzzleChimed = false;
     this.buildOpen = false;
@@ -693,6 +702,7 @@ export class Game {
     this.renderer.hubWeapons = { ...this.loadout };
     this.renderer.hubTiers = { vex: this.world.progress.swordTier, bram: this.world.progress.gunTier };
     this.roomSettled = false;
+    this.shopPrompted = false;
     this.portalWait = 0;
     this.scene = "combat";
     this.sfx.play("ui.room");
@@ -758,6 +768,8 @@ export class Game {
     if (this.input.consume("KeyH")) this.showHints = !this.showHints;
     if (this.input.consume("F9")) this.debugPanel?.toggle();
     this.sfx.setBed(this.scene, this.floor, this.world.boss);
+    const foes = this.world.enemies.filter((e) => e.hp > 0).length;
+    this.sfx.setIntensity(this.scene === "combat" ? Math.min(1, foes / 8 + (this.world.boss ? 0.35 : 0)) : 0);
     if (this.scene === "combat" && this.world.progress.pending > 0) this.openLevelUp();
     if (this.scene === "sanctuary" && this.input.consume("KeyU")) {
       this.forgeOpen = !this.forgeOpen;
@@ -860,6 +872,7 @@ export class Game {
       if (this.settings.haptics && ev.type === "parry") rumbleParry(this.input.pollPads()[0] ?? null);
       if (this.settings.haptics && ev.type === "phase") rumblePhase(this.input.pollPads()[0] ?? null);
       if (ev.type === "down") this.sayBanter({ revive: true, sanctuary: false });
+      if (ev.type === "phase") this.sayBanter({ sanctuary: false, bossIntro: this.floor >= 4 ? "solis" : this.floor === 3 ? "sovereign" : this.floor === 2 ? "ossuaryHeart" : "kilnHeart" });
     }
 
     const outcome = this.world.outcome();
@@ -894,8 +907,41 @@ export class Game {
         this.startRoom();
         return;
       }
+      if (this.world.shopOpen && !this.shopPrompted) this.openShop();
       if (this.world.chosenDoor !== null || this.world.nearExit() || this.portalWait >= 7) this.advanceAfterClear();
     }
+  }
+
+  private openShop(): void {
+    this.shopPrompted = true;
+    this.overlay.replaceChildren();
+    const panel = document.createElement("div");
+    panel.className = "menu";
+    const card = document.createElement("div");
+    card.className = "panel";
+    const title = document.createElement("h2");
+    title.textContent = `Shop · ${this.world.gold} gold`;
+    card.append(title);
+    const offer = (id: "heal" | "boon" | "upgrade", label: string) => {
+      const button = document.createElement("button");
+      button.className = "choice";
+      button.textContent = label;
+      button.addEventListener("click", () => {
+        this.world.buyShop(id);
+        this.overlay.replaceChildren();
+      });
+      card.append(button);
+    };
+    offer("heal", "Heal both · 18");
+    offer("boon", "Boon purse · 28");
+    offer("upgrade", "Gear rank · 36");
+    const skip = document.createElement("button");
+    skip.className = "ghost";
+    skip.textContent = "Leave";
+    skip.addEventListener("click", () => this.overlay.replaceChildren());
+    card.append(skip);
+    panel.append(card);
+    this.overlay.append(panel);
   }
 
   private advanceAfterClear(): void {
@@ -1136,6 +1182,7 @@ export class Game {
       <div class="keycaps" id="keycaps"></div>
       <div class="link-lost" id="linkLost" hidden>Link lost · AI partner</div>
       <div class="banter-line" id="banterHud" hidden></div>
+      <div class="objective-pill" id="juiceHud"></div>
     `;
       const vexBadge = this.hud.querySelector("#vexBadge");
       const bramBadge = this.hud.querySelector("#bramBadge");
@@ -1229,6 +1276,10 @@ export class Game {
     setText("lvFloor", `LV ${this.world.progress.level} · F${this.floor}`);
     setText("flaskHud", `Flask ${this.world.flask.charges}/${this.world.flask.maxCharges}`);
     setText("objectiveHud", objective);
+    const burn = this.world.enemies.some((e) => e.burn > 0) ? " burn" : "";
+    const chill = this.world.enemies.some((e) => e.chilled > 0) ? " chill" : "";
+    const expose = this.world.enemies.some((e) => e.vulnerable > 0) ? " expose" : "";
+    setText("juiceHud", `Gold ${this.world.gold} · Combo ${this.world.coopCombo}${burn}${chill}${expose}${this.world.bossCoopNeed ? " · Stand apart" : ""}`);
     setWidth("vexHp", (v.hp / v.maxHp) * 100);
     setWidth("bramHp", (b.hp / b.maxHp) * 100);
     setWidth("xpFill", (this.world.progress.xp / xpNeed) * 100);
@@ -1598,7 +1649,30 @@ export class Game {
     badge.className = "heat-badge";
     badge.textContent = `Heat ${heat}`;
     trials.append(trialTitle, trialStack, badge);
-    cols.append(perks, bonds, trials);
+    const keeps = document.createElement("section");
+    const keepTitle = document.createElement("h3");
+    keepTitle.textContent = "Keepsakes";
+    keeps.append(keepTitle);
+    for (const item of KEEPSAKES) {
+      const button = document.createElement("button");
+      const on = item.hero === "vex" ? this.meta.keepsakeVex === item.id : this.meta.keepsakeBram === item.id;
+      button.className = on ? "choice selected" : "choice";
+      button.dataset.keep = item.id;
+      button.textContent = `${item.name} · ${item.blurb}`;
+      keeps.append(button);
+    }
+    const mirror = document.createElement("section");
+    const mirrorTitle = document.createElement("h3");
+    mirrorTitle.textContent = "Mirror";
+    mirror.append(mirrorTitle);
+    for (const node of MIRROR) {
+      const button = document.createElement("button");
+      button.className = "choice";
+      button.dataset.mirror = node.id;
+      button.textContent = `${node.name} ${this.meta.mirror?.[node.id] ?? 0}/${node.max} · ${node.blurb}`;
+      mirror.append(button);
+    }
+    cols.append(perks, bonds, trials, keeps, mirror);
     panel.append(header, cols);
     sheet.append(panel);
     return sheet;
@@ -1909,6 +1983,28 @@ export class Game {
       el.addEventListener("click", () => {
         this.meta = toggleTrial(this.meta, (el as HTMLElement).dataset.trial ?? "");
         this.forgeNote = "";
+        saveMeta(this.meta, localStorage);
+        this.sfx.ui();
+        this.renderMenus();
+      });
+    });
+    this.overlay.querySelectorAll("[data-keep]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const result = equipKeepsake(this.meta, (el as HTMLElement).dataset.keep ?? "");
+        this.meta = result.state;
+        this.forgeNote = result.ok ? "" : "Need more Embers";
+        saveMeta(this.meta, localStorage);
+        this.sfx.ui();
+        this.renderMenus();
+      });
+    });
+    this.overlay.querySelectorAll("[data-mirror]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const id = (el as HTMLElement).dataset.mirror;
+        if (id !== "might" && id !== "vital" && id !== "grace") return;
+        const result = buyMirror(this.meta, id);
+        this.meta = result.state;
+        this.forgeNote = result.ok ? "" : "Need more Embers";
         saveMeta(this.meta, localStorage);
         this.sfx.ui();
         this.renderMenus();

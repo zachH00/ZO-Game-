@@ -91,7 +91,22 @@ export interface MetaState {
   choice: Record<string, "a" | "b">;
   bonds: string[];
   trials: string[];
+  keepsakeVex?: string | null;
+  keepsakeBram?: string | null;
+  mirror?: { might: number; vital: number; grace: number };
+  aspectsUnlocked?: string[];
 }
+
+export const KEEPSAKES = [
+  { id: "vex-ember", hero: "vex" as const, name: "Ember Charm", blurb: "Crits leave a burn", cost: 35 },
+  { id: "bram-stone", hero: "bram" as const, name: "Ward Stone", blurb: "Revive finishes sooner", cost: 35 },
+];
+
+export const MIRROR = [
+  { id: "might" as const, name: "Might", blurb: "+6% damage", cost: 22, max: 5 },
+  { id: "vital" as const, name: "Vital", blurb: "+8 max HP", cost: 22, max: 5 },
+  { id: "grace" as const, name: "Grace", blurb: "Longer revive window", cost: 28, max: 3 },
+];
 
 export interface ForgeMods {
   foeSpeed: number;
@@ -115,7 +130,7 @@ export interface ForgeMods {
 }
 
 export function freshMeta(): MetaState {
-  return { embers: 90, crowns: 1, unlocked: [], choice: {}, bonds: [], trials: [] };
+  return { embers: 90, crowns: 1, unlocked: [], choice: {}, bonds: [], trials: [], keepsakeVex: null, keepsakeBram: null, mirror: { might: 0, vital: 0, grace: 0 }, aspectsUnlocked: [] };
 }
 
 export function trialHeat(state: MetaState): number {
@@ -225,7 +240,7 @@ function asStringList(value: unknown): string[] {
 }
 
 export function normalizeMeta(raw: unknown): MetaState {
-  const blank: MetaState = { embers: 0, crowns: 0, unlocked: [], choice: {}, bonds: [], trials: [] };
+  const blank: MetaState = { embers: 0, crowns: 0, unlocked: [], choice: {}, bonds: [], trials: [], keepsakeVex: null, keepsakeBram: null, mirror: { might: 0, vital: 0, grace: 0 }, aspectsUnlocked: [] };
   if (!raw || typeof raw !== "object") return blank;
   const o = raw as Partial<MetaState>;
   const choice: Record<string, "a" | "b"> = {};
@@ -241,7 +256,32 @@ export function normalizeMeta(raw: unknown): MetaState {
     choice,
     bonds: asStringList(o.bonds),
     trials: asStringList(o.trials).filter((id) => TRIALS.some((trial) => trial.id === id)),
+    keepsakeVex: typeof o.keepsakeVex === "string" ? o.keepsakeVex : null,
+    keepsakeBram: typeof o.keepsakeBram === "string" ? o.keepsakeBram : null,
+    mirror: {
+      might: Math.max(0, Math.min(5, Math.floor(o.mirror?.might ?? 0))),
+      vital: Math.max(0, Math.min(5, Math.floor(o.mirror?.vital ?? 0))),
+      grace: Math.max(0, Math.min(3, Math.floor(o.mirror?.grace ?? 0))),
+    },
+    aspectsUnlocked: asStringList(o.aspectsUnlocked),
   };
+}
+
+export function buyMirror(state: MetaState, id: "might" | "vital" | "grace"): MetaResult {
+  const node = MIRROR.find((item) => item.id === id)!;
+  const rank = state.mirror?.[id] ?? 0;
+  if (rank >= node.max) return { state, ok: false, reason: "max" };
+  if (state.embers < node.cost) return { state, ok: false, reason: "short" };
+  return { ok: true, state: { ...state, embers: state.embers - node.cost, mirror: { might: state.mirror?.might ?? 0, vital: state.mirror?.vital ?? 0, grace: state.mirror?.grace ?? 0, [id]: rank + 1 } } };
+}
+
+export function equipKeepsake(state: MetaState, id: string): MetaResult {
+  const item = KEEPSAKES.find((keep) => keep.id === id);
+  if (!item) return { state, ok: false, reason: "unknown" };
+  const owned = item.hero === "vex" ? state.keepsakeVex === id : state.keepsakeBram === id;
+  if (!owned && state.embers < item.cost) return { state, ok: false, reason: "short" };
+  const embers = owned ? state.embers : state.embers - item.cost;
+  return { ok: true, state: { ...state, embers, keepsakeVex: item.hero === "vex" ? id : state.keepsakeVex, keepsakeBram: item.hero === "bram" ? id : state.keepsakeBram } };
 }
 
 export function saveMeta(state: MetaState, storage: StorageLike): void {
