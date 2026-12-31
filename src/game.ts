@@ -5,6 +5,8 @@ import { BOND_NODES, PERK_PAIRS, TRIALS, buyBond, choosePerk, favorDraft, forgeM
 import { applySnapshot, buildSnapshot, makeRoomCode, normalizeRoomCode, partnerDriver, type NetMessage } from "./net/protocol";
 import { NetSession } from "./net/session";
 import { Renderer } from "./render/renderer";
+import { DebugPanel } from "./render/debugPanel";
+import { DEFAULT_TUNE, loadShakeScale, saveShakeScale } from "./render/look";
 import {
   freshAutoScale,
   graphicsLabel,
@@ -111,6 +113,9 @@ export class Game {
   private hudKey = "";
   private gfxBtn: HTMLButtonElement | null = null;
   private muteBtn: HTMLButtonElement | null = null;
+  private shakeSlider: HTMLInputElement | null = null;
+  private debugPanel: DebugPanel | null = null;
+  private lookTune = { ...DEFAULT_TUNE, shake: loadShakeScale(typeof localStorage === "undefined" ? null : localStorage) };
 
   constructor(canvas: HTMLCanvasElement, overlay: HTMLElement, hud: HTMLElement) {
     this.renderer = new Renderer(canvas);
@@ -119,6 +124,7 @@ export class Game {
     this.overlay = overlay;
     this.hud = hud;
     this.mountChrome();
+    this.renderer.setTune(this.lookTune);
     this.applyGraphics();
     if (this.graphicsMode === "auto") this.autoBenchUntil = performance.now() + 1000;
     else this.autoBenchDone = true;
@@ -196,10 +202,38 @@ export class Game {
     gfx.id = "gfxBtn";
     gfx.className = "ghost gfx-pill";
     gfx.addEventListener("click", () => this.cycleGraphics());
-    app.append(mute, gfx);
+    const shakeWrap = document.createElement("label");
+    shakeWrap.id = "shakeWrap";
+    shakeWrap.className = "shake-pill";
+    shakeWrap.innerHTML = `Shake<input id="shakeSlider" type="range" min="0" max="1.5" step="0.05" value="${this.lookTune.shake}">`;
+    const shakeSlider = shakeWrap.querySelector("input");
+    shakeSlider?.addEventListener("input", () => {
+      this.setShakeScale(Number(shakeSlider.value));
+    });
+    app.append(mute, gfx, shakeWrap);
     this.muteBtn = mute;
     this.gfxBtn = gfx;
+    this.shakeSlider = shakeSlider;
+    this.debugPanel = new DebugPanel(app);
+    this.debugPanel.tune = { ...this.lookTune };
+    this.debugPanel.syncSliders();
+    this.debugPanel.onChange = (tune) => this.applyLookTune(tune);
     this.syncChrome();
+  }
+
+  private setShakeScale(value: number): void {
+    this.applyLookTune({ ...this.lookTune, shake: value });
+  }
+
+  private applyLookTune(tune: typeof this.lookTune): void {
+    this.lookTune = { ...tune };
+    this.renderer.setTune(this.lookTune);
+    saveShakeScale(this.lookTune.shake, localStorage);
+    if (this.shakeSlider) this.shakeSlider.value = String(this.lookTune.shake);
+    if (this.debugPanel) {
+      this.debugPanel.tune = { ...this.lookTune };
+      this.debugPanel.syncSliders();
+    }
   }
 
   private syncChrome(): void {
@@ -362,7 +396,7 @@ export class Game {
     this.world.players.bram.y = 430;
     const binder = this.world.enemies.find((e) => e.kind === "chainBinder");
     if (binder) {
-      binder.telegraph = 0.01;
+      binder.telegraph = 0.56;
       binder.attackCd = 0;
     }
     this.world.step(0.05, { vex: emptyIntent(), bram: emptyIntent() });
@@ -499,13 +533,13 @@ export class Game {
     this.world.equipWeapon("vex", "twinblades");
     this.world.equipWeapon("bram", "aegis");
     const phalanx = this.world.spawn("ironPhalanx", 900, 280, 140);
-    phalanx.telegraph = 0.48;
+    phalanx.telegraph = 0.54;
     const hex = this.world.spawn("hexWeaver", 1040, 430, 90);
     hex.telegraph = 0.62;
     const mortar = this.world.spawn("cinderMortar", 760, 540, 90);
     mortar.telegraph = 0.5;
     const binder = this.world.spawn("chainBinder", 390, 250, 90);
-    binder.telegraph = 0.46;
+    binder.telegraph = 0.54;
     this.world.spawn("ashWretch", 730, 360, 48);
     this.world.players.vex.x = 540;
     this.world.players.vex.y = 390;
@@ -617,6 +651,7 @@ export class Game {
       this.syncChrome();
     }
     if (this.input.consume("KeyH")) this.showHints = !this.showHints;
+    if (this.input.consume("F9")) this.debugPanel?.toggle();
     this.sfx.setBed(this.scene, this.floor, this.world.boss);
     if (this.scene === "combat" && this.world.progress.pending > 0) this.openLevelUp();
     if (this.scene === "sanctuary" && this.input.consume("KeyU")) {
@@ -652,7 +687,7 @@ export class Game {
     }
     if (this.scene !== "combat") this.buildOpen = false;
 
-    if (this.scene === "combat") this.renderer.drawWorld(this.world, this.world.shake);
+    if (this.scene === "combat") this.renderer.drawWorld(this.world, this.world.trauma);
     else this.renderer.drawSanctuaryBackdrop(this.scene === "sanctuary" ? 1 : 0.82);
     this.paintHud();
     this.input.endFrame();

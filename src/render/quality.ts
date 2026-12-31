@@ -20,6 +20,14 @@ export interface QualitySettings {
   pruneSmallShadows: boolean;
   cheapMaterials: boolean;
   blobShadows: boolean;
+  envIbl: boolean;
+  ssao: boolean;
+  foliage: number;
+  gpuParticles: boolean;
+  godRays: boolean;
+  decals: boolean;
+  rim: boolean;
+  actorShadows: boolean;
 }
 
 export interface AutoScaleState {
@@ -33,10 +41,10 @@ const SETTINGS: Record<QualityTier, Omit<QualitySettings, "tier">> = {
     pixelRatioCap: 1.25,
     shadows: true,
     shadowMapSize: 2048,
-    shadowSoft: false,
+    shadowSoft: true,
     bloom: true,
     bloomScale: 0.5,
-    postScale: 0.5,
+    postScale: 1,
     maxPointLights: 6,
     particleDensity: 1,
     antialias: true,
@@ -44,12 +52,20 @@ const SETTINGS: Record<QualityTier, Omit<QualitySettings, "tier">> = {
     pruneSmallShadows: true,
     cheapMaterials: false,
     blobShadows: false,
+    envIbl: true,
+    ssao: true,
+    foliage: 1,
+    gpuParticles: true,
+    godRays: true,
+    decals: true,
+    rim: true,
+    actorShadows: false,
   },
   medium: {
     pixelRatioCap: 1,
     shadows: true,
     shadowMapSize: 1024,
-    shadowSoft: false,
+    shadowSoft: true,
     bloom: true,
     bloomScale: 0.5,
     postScale: 0.5,
@@ -60,6 +76,14 @@ const SETTINGS: Record<QualityTier, Omit<QualitySettings, "tier">> = {
     pruneSmallShadows: true,
     cheapMaterials: true,
     blobShadows: false,
+    envIbl: true,
+    ssao: false,
+    foliage: 0.55,
+    gpuParticles: true,
+    godRays: true,
+    decals: true,
+    rim: true,
+    actorShadows: false,
   },
   low: {
     pixelRatioCap: 0.7,
@@ -76,6 +100,14 @@ const SETTINGS: Record<QualityTier, Omit<QualitySettings, "tier">> = {
     pruneSmallShadows: true,
     cheapMaterials: true,
     blobShadows: true,
+    envIbl: false,
+    ssao: false,
+    foliage: 0.22,
+    gpuParticles: true,
+    godRays: false,
+    decals: true,
+    rim: true,
+    actorShadows: false,
   },
 };
 

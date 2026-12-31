@@ -33,10 +33,19 @@ describe("graphics quality settings", () => {
     expect(settingsFor("low").particleDensity).toBeLessThan(1);
     expect(settingsFor("high").shadowMapSize).toBe(2048);
     expect(settingsFor("medium").shadowMapSize).toBe(1024);
-    expect(settingsFor("high").postScale).toBe(0.5);
+    expect(settingsFor("high").postScale).toBe(1);
+    expect(settingsFor("medium").postScale).toBe(0.5);
     expect(settingsFor("medium").cheapMaterials).toBe(true);
     expect(settingsFor("low").blobShadows).toBe(true);
     expect(settingsFor("high").cheapMaterials).toBe(false);
+    expect(settingsFor("high").ssao).toBe(true);
+    expect(settingsFor("medium").ssao).toBe(false);
+    expect(settingsFor("low").ssao).toBe(false);
+    expect(settingsFor("low").envIbl).toBe(false);
+    expect(settingsFor("low").godRays).toBe(false);
+    expect(settingsFor("high").foliage).toBeGreaterThan(settingsFor("low").foliage);
+    expect(settingsFor("low").shadowSoft).toBe(false);
+    expect(settingsFor("high").shadowSoft).toBe(true);
   });
 
   it("persists Auto / Low / Medium / High and cycles the short labels", () => {

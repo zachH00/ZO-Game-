@@ -13,6 +13,7 @@ export function capGlow(root: THREE.Object3D): void {
 }
 
 function capMaterial(mat: THREE.Material): void {
+  if (mat.userData.bloomSource) return;
   const std = mat as THREE.MeshStandardMaterial;
   if (std.isMeshStandardMaterial || (mat as THREE.MeshLambertMaterial).isMeshLambertMaterial) {
     let next = Math.min(std.emissiveIntensity, GLOW_CAP);
@@ -48,14 +49,16 @@ export function tameAbilityRings(root: THREE.Object3D): void {
     if (!mesh.isMesh || !mesh.visible) return;
     const type = mesh.geometry?.type ?? "";
     if (type !== "RingGeometry" && type !== "TorusGeometry") return;
-    const mat = mesh.material as THREE.MeshBasicMaterial;
-    if (!mat || Array.isArray(mesh.material)) return;
+    if (!mesh.material || Array.isArray(mesh.material)) return;
+    const mat = mesh.material;
     if (mat.blending === THREE.AdditiveBlending) {
       mat.blending = THREE.NormalBlending;
       mat.transparent = true;
       mat.needsUpdate = true;
     }
-    if (mat.opacity > 0.72) mat.opacity = 0.72;
+    if (mat.opacity > 0.58) mat.opacity = 0.58;
+    const std = mat as THREE.MeshStandardMaterial;
+    if (std.isMeshStandardMaterial && std.emissiveIntensity > 1.8) std.emissiveIntensity = 1.8;
   });
 }
 

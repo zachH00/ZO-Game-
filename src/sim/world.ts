@@ -122,7 +122,9 @@ export class CombatWorld {
   shake = 0;
   shakeX = 0;
   shakeY = 0;
+  trauma = 0;
   hitstop = 0;
+  private lastStrikeAt = -10;
   events: CombatEvent[] = [];
   forge: ForgeMods = neutralForge();
   forgeApplied = false;
@@ -331,14 +333,16 @@ export class CombatWorld {
 
   private punch(kind: ImpactKind, dirX = 1, dirY = 0): void {
     const juice = impactJuice(kind, dirX, dirY);
-    if (juice.hitstop > this.hitstop) this.hitstop = juice.hitstop;
-    this.shake = Math.max(this.shake, juice.shake);
-    this.shakeX = juice.dirX * juice.shake;
-    this.shakeY = juice.dirY * juice.shake;
+    if (juice.hitstop > this.hitstop) this.hitstop = Math.min(0.12, juice.hitstop);
+    this.trauma = Math.min(1, this.trauma + juice.trauma);
+    this.shake = this.trauma * 12;
+    this.shakeX = juice.dirX * this.shake;
+    this.shakeY = juice.dirY * this.shake;
   }
 
   private easeShake(dt: number): void {
-    this.shake = Math.max(0, this.shake - dt * 18);
+    this.trauma = Math.max(0, this.trauma - dt * 1.15);
+    this.shake = this.trauma * 12;
     const ease = Math.exp(-dt * 8);
     this.shakeX *= ease;
     this.shakeY *= ease;
@@ -432,10 +436,14 @@ export class CombatWorld {
   step(dt: number, intents: Record<CharId, Intent>): void {
     this.events = [];
     if (this.hitstop > 0) {
-      this.hitstop -= dt;
-      this.decayFx(dt * 0.25);
-      this.easeShake(dt);
-      return;
+      if (this.hitstop >= dt) {
+        this.hitstop -= dt;
+        this.decayFx(dt * 0.25);
+        this.easeShake(dt);
+        return;
+      }
+      dt -= this.hitstop;
+      this.hitstop = 0;
     }
     if (this.surge > 0) this.surge = Math.max(0, this.surge - dt);
     this.time += dt;
@@ -817,6 +825,7 @@ export class CombatWorld {
       }
     } else {
       this.events.push({ type: "hit" });
+      this.trauma = Math.max(this.trauma, 0.42);
       this.shake = 5;
     }
     this.burst(p.x, p.y, "#f0b35a", 16);
@@ -995,6 +1004,11 @@ export class CombatWorld {
         }
         e.telegraph -= dt;
         if (e.telegraph <= 0) {
+          if (this.time - this.lastStrikeAt < 0.22) {
+            e.telegraph = 0.02;
+            continue;
+          }
+          this.lastStrikeAt = this.time;
           this.winding.delete(e.id);
           this.events.push({ type: "cue", cue: attackCue(e.kind), weight: 0.7, dirX: Math.cos(e.facing), dirY: Math.sin(e.facing) });
           this.punch("light", Math.cos(e.facing), Math.sin(e.facing));
@@ -1010,7 +1024,7 @@ export class CombatWorld {
         e.x += n.x * spd * dt;
         e.y += n.y * spd * dt;
         if (d < 34 && e.attackCd <= 0) {
-          e.telegraph = 0.38;
+          e.telegraph = 0.52;
           e.attackCd = 1.15;
         }
       } else if (e.kind === "kilnSpitter") {
@@ -1024,7 +1038,7 @@ export class CombatWorld {
           e.y += n.y * 70 * dt;
         }
         if (e.attackCd <= 0) {
-          e.telegraph = 0.45;
+          e.telegraph = 0.55;
           e.attackCd = 1.6;
         }
       } else if (e.kind === "mortarSplitter") {
@@ -1044,7 +1058,7 @@ export class CombatWorld {
         e.x += n.x * 150 * dt;
         e.y += n.y * 150 * dt;
         if (e.attackCd <= 0 && dist(e, mid) < 70) {
-          e.telegraph = 0.28;
+          e.telegraph = 0.52;
           e.attackCd = 1.4;
         }
       } else if (e.kind === "kilnHeart") {
@@ -1055,7 +1069,7 @@ export class CombatWorld {
         e.y += n.y * spd * dt;
         if (e.attackCd <= 0) {
           e.pattern = (e.pattern + 1) % 3;
-          e.telegraph = e.pattern === 1 ? 0.42 : 0.62;
+          e.telegraph = e.pattern === 1 ? 0.54 : 0.66;
           e.attackCd = e.phase === 2 ? 1.25 : 1.7;
         }
       } else if (e.kind === "ossuaryHeart") {
@@ -1072,7 +1086,7 @@ export class CombatWorld {
         }
         if (e.attackCd <= 0) {
           e.pattern = (e.pattern + 1) % 3;
-          e.telegraph = e.pattern === 2 ? 0.38 : 0.58;
+          e.telegraph = e.pattern === 2 ? 0.54 : 0.62;
           e.attackCd = e.phase === 2 ? 1.35 : 1.85;
         }
       } else if (e.kind === "sovereign") {
@@ -1088,7 +1102,7 @@ export class CombatWorld {
         e.x += n.x * 78 * dt;
         e.y += n.y * 78 * dt;
         if (d < 42 && e.attackCd <= 0) {
-          e.telegraph = 0.42;
+          e.telegraph = 0.54;
           e.attackCd = 1.35;
         }
       } else if (e.kind === "hexWeaver") {
@@ -1144,7 +1158,7 @@ export class CombatWorld {
         e.x += n.x * spd * dt;
         e.y += n.y * spd * dt;
         if (e.attackCd <= 0) {
-          e.telegraph = e.kind === "solis" ? 0.36 : 0.55;
+          e.telegraph = e.kind === "solis" ? 0.52 : 0.58;
           e.attackCd = e.phase >= 2 ? 1.2 : 1.65;
         }
       }
@@ -1215,6 +1229,7 @@ export class CombatWorld {
         e.x = clamp(e.x + n.x * 150, ARENA.minX, ARENA.maxX);
         e.y = clamp(e.y + n.y * 150, ARENA.minY, ARENA.maxY);
         this.burst(e.x, e.y, "#ff7a3c", 16);
+        this.trauma = Math.max(this.trauma, 0.58);
         this.shake = Math.max(this.shake, 7);
         if (dist(e, target) < e.radius + target.radius + 18) this.hurtPlayer(target, 16 + this.floor, e.kind);
       } else {
@@ -1537,6 +1552,7 @@ export class CombatWorld {
         if (h.telegraph <= 0) {
           h.active = 0.28;
           this.events.push({ type: "boom" });
+          this.trauma = Math.max(this.trauma, 0.66);
           this.shake = 8;
           for (const p of [this.players.vex, this.players.bram]) {
             if (p.state === "alive" && dist(p, h) < h.r + p.radius) this.hurtPlayer(p, h.damage, "mortarSplitter");
