@@ -24,6 +24,8 @@ import { traumaShake } from "../juice";
 import { applyFresnelRim, setRimStrength } from "./rim";
 import { DecalPool } from "./decals";
 import { DEFAULT_TUNE, type LookTune } from "./look";
+import { inkFoe, inkHero } from "./ink";
+import { collectOccluders, fadeOccluders, type Occluder } from "./occlusion";
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
@@ -82,11 +84,11 @@ const GradeShader = {
 };
 
 const GRADE: Record<keyof typeof BIOMES, { lift: [number, number, number]; gain: [number, number, number]; sat: number; contrast: number; exposure: number; bloom: number; rim: number }> = {
-  sanctuary: { lift: [0.008, 0.005, 0.01], gain: [1.03, 1.0, 0.97], sat: 1.05, contrast: 1.1, exposure: 1.0, bloom: 0.09, rim: 1.55 },
-  kiln: { lift: [0.01, 0.005, 0.004], gain: [1.03, 0.99, 0.95], sat: 1.06, contrast: 1.12, exposure: 0.98, bloom: 0.09, rim: 1.58 },
-  ossuary: { lift: [0.003, 0.008, 0.014], gain: [0.97, 1.02, 1.06], sat: 1.04, contrast: 1.09, exposure: 1.0, bloom: 0.085, rim: 1.7 },
-  vault: { lift: [0.006, 0.004, 0.012], gain: [1.01, 0.98, 1.05], sat: 1.05, contrast: 1.1, exposure: 0.99, bloom: 0.08, rim: 1.62 },
-  spire: { lift: [0.008, 0.006, 0.014], gain: [1.02, 1.0, 1.05], sat: 1.05, contrast: 1.1, exposure: 1.0, bloom: 0.085, rim: 1.72 },
+  sanctuary: { lift: [0.004, 0.003, 0.006], gain: [1.02, 0.99, 0.96], sat: 1.08, contrast: 1.14, exposure: 0.96, bloom: 0.09, rim: 1.62 },
+  kiln: { lift: [0.004, 0.002, 0.002], gain: [1.02, 0.97, 0.93], sat: 1.08, contrast: 1.18, exposure: 0.92, bloom: 0.1, rim: 1.7 },
+  ossuary: { lift: [0.002, 0.006, 0.012], gain: [0.96, 1.02, 1.07], sat: 1.06, contrast: 1.14, exposure: 0.96, bloom: 0.085, rim: 1.76 },
+  vault: { lift: [0.003, 0.002, 0.01], gain: [1.0, 0.97, 1.06], sat: 1.07, contrast: 1.16, exposure: 0.94, bloom: 0.085, rim: 1.7 },
+  spire: { lift: [0.004, 0.004, 0.012], gain: [1.01, 0.99, 1.06], sat: 1.07, contrast: 1.15, exposure: 0.95, bloom: 0.085, rim: 1.78 },
 };
 
 export class Renderer {
@@ -152,6 +154,7 @@ export class Renderer {
   private canvas: HTMLCanvasElement;
   private quality: QualitySettings = settingsFor("high");
   private pointLights: THREE.PointLight[] = [];
+  private occluders: Occluder[] = [];
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -343,6 +346,10 @@ export class Renderer {
     this.decals.tick(dt);
     this.budgetLights(640, 400);
     this.syncBlobsSanctuary();
+    fadeOccluders(this.occluders, this.camera, [
+      { x: this.hubVex.root.position.x, z: this.hubVex.root.position.z },
+      { x: this.hubBram.root.position.x, z: this.hubBram.root.position.z },
+    ], dt);
     capGlow(this.scene);
     this.present();
     this.schedulePrefetch();
@@ -378,6 +385,10 @@ export class Renderer {
     this.decals.tick(dt);
     this.budgetLights(lookX, lookZ);
     this.syncBlobsCombat(world);
+    fadeOccluders(this.occluders, this.camera, [
+      { x: world.players.vex.x, z: world.players.vex.y },
+      { x: world.players.bram.x, z: world.players.bram.y },
+    ], dt);
     tameAbilityRings(this.fx.root);
     tameAbilityRings(this.actors);
     capGlow(this.scene);
@@ -450,6 +461,7 @@ export class Renderer {
     if (!next) {
       next = this.scapeCache.size === 0 ? this.worldscape : new Worldscape();
       next.rebuild(biome, pillars, sanctuary);
+      next.occluders = collectOccluders(next.root);
       this.batchWorld(next);
       this.polishScape(next);
       this.scapeCache.set(cacheKey, next);
@@ -461,6 +473,7 @@ export class Renderer {
       this.scene.add(next.root, next.lights);
     }
     this.afterSceneBuild();
+    this.occluders = next.occluders;
     this.decals.clear();
     this.lastHit.clear();
   }
@@ -478,6 +491,11 @@ export class Renderer {
     if (scape.motes) dynamic.push(scape.motes);
     if (scape.atmosphere) dynamic.push(scape.atmosphere.root);
     for (const shaft of scape.shafts) dynamic.push(shaft);
+    scape.root.traverse((obj) => {
+      if (!obj.userData.occluder) return;
+      dynamic.push(obj);
+      batchStaticMeshes(obj);
+    });
     shareMaterials(scape.root);
     batchStaticMeshes(scape.root, dynamic);
   }
@@ -536,6 +554,7 @@ export class Renderer {
         if (!this.scapeCache.has(cacheKey)) {
           const scape = new Worldscape();
           scape.rebuild(next.biome, next.pillars, next.sanctuary);
+          scape.occluders = collectOccluders(scape.root);
           this.batchWorld(scape);
           this.polishScape(scape);
           this.scapeCache.set(cacheKey, scape);
@@ -595,6 +614,7 @@ export class Renderer {
     for (const parts of Object.values(rig.kits)) {
       for (const part of parts ?? []) batchStaticMeshes(part);
     }
+    inkHero(rig);
   }
 
   private batchFoe(rig: FoeRig): void {
@@ -606,6 +626,8 @@ export class Renderer {
     for (const extra of rig.extras) markDynamic(extra);
     shareMaterials(rig.root);
     batchStaticMeshes(rig.root);
+    inkFoe(rig.root);
+    rig.flashBound = false;
   }
 
   private collectLights(): void {
@@ -627,8 +649,8 @@ export class Renderer {
       }
       mesh.getWorldScale(this.lightWorld);
       const mag = Math.max(this.lightWorld.x, this.lightWorld.y, this.lightWorld.z);
-      const small = this.quality.pruneSmallShadows && mag < 7;
-      mesh.castShadow = !!mesh.userData.wantShadow && !small;
+      const small = this.quality.pruneSmallShadows && mag < 10;
+      mesh.castShadow = !!mesh.userData.wantShadow && !small && !mesh.userData.inkHull;
     });
     this.sun.castShadow = this.quality.shadows;
     this.actors.traverse((obj) => {
@@ -670,9 +692,9 @@ export class Renderer {
     }
     this.hemi.color.set(look.sun);
     this.hemi.groundColor.set(look.fill);
-    this.hemi.intensity = biome === "ossuary" ? 1.22 : biome === "kiln" ? 1.08 : 1.18;
+    this.hemi.intensity = biome === "ossuary" ? 1.12 : biome === "kiln" ? 0.92 : 1.08;
     this.sun.color.set(look.sunColor);
-    this.sun.intensity = biome === "ossuary" ? 1.62 : biome === "kiln" ? 1.52 : 1.78;
+    this.sun.intensity = biome === "ossuary" ? 1.52 : biome === "kiln" ? 1.38 : 1.68;
     const rimColor = biome === "kiln" ? 0xffc8a0 : biome === "ossuary" ? 0xb8f0ff : biome === "spire" ? 0xf0c56a : 0xd8c8ff;
     this.rim.color.set(rimColor);
     this.rim.intensity = grade.rim * this.tune.rim;
@@ -696,7 +718,7 @@ export class Renderer {
     if (gain) gain.value.set(...grade.gain);
     if (sat) sat.value = grade.sat;
     if (contrast) contrast.value = grade.contrast;
-    if (vignette) vignette.value = this.quality.tier === "low" ? 0.16 : 0.28;
+    if (vignette) vignette.value = this.quality.tier === "low" ? 0.2 : 0.36;
     if (gradeAmt) gradeAmt.value = this.tune.grade;
     if (this.quality.rim) setRimStrength(this.actors, 0.62 * this.tune.rim);
     else setRimStrength(this.actors, 0);

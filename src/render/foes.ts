@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import { GEO, glow, put, std } from "./kit";
-import { contactShadowTexture } from "./textures";
 import { facingYaw } from "./coords";
 import { dampAngle, expDamp, foePose } from "./motion";
 import type { Enemy } from "../sim/types";
@@ -17,21 +16,25 @@ export interface FoeRig {
   lastHp: number;
   lastFlash: boolean;
   hitFlash: number;
-  flashMats: { mat: THREE.MeshStandardMaterial; emissive: THREE.Color; intensity: number }[];
+  flashMats: { mat: THREE.MeshStandardMaterial | THREE.MeshToonMaterial; emissive: THREE.Color; intensity: number }[];
   flashBound: boolean;
   smooth: { bob: number; lean: number; shield: number; spin: number; hop: number; squat: number; lantern: number; yaw: number; yawReady: boolean };
 }
 
-function collectFlashMats(root: THREE.Object3D): { mat: THREE.MeshStandardMaterial; emissive: THREE.Color; intensity: number }[] {
-  const flashMats: { mat: THREE.MeshStandardMaterial; emissive: THREE.Color; intensity: number }[] = [];
+function collectFlashMats(root: THREE.Object3D): { mat: THREE.MeshStandardMaterial | THREE.MeshToonMaterial; emissive: THREE.Color; intensity: number }[] {
+  const flashMats: { mat: THREE.MeshStandardMaterial | THREE.MeshToonMaterial; emissive: THREE.Color; intensity: number }[] = [];
   const seen = new Set<THREE.Material>();
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    const mat = mesh.material as THREE.MeshStandardMaterial;
-    if (mat && mat.isMeshStandardMaterial && !seen.has(mat)) {
+    if (!mesh.isMesh || mesh.userData.inkHull) return;
+    const mat = mesh.material as THREE.Material & { emissive?: THREE.Color; emissiveIntensity?: number; isMeshStandardMaterial?: boolean; isMeshToonMaterial?: boolean };
+    if (mat && (mat.isMeshStandardMaterial || mat.isMeshToonMaterial) && mat.emissive && !seen.has(mat)) {
       seen.add(mat);
-      flashMats.push({ mat, emissive: mat.emissive.clone(), intensity: mat.emissiveIntensity });
+      flashMats.push({
+        mat: mat as THREE.MeshStandardMaterial | THREE.MeshToonMaterial,
+        emissive: mat.emissive.clone(),
+        intensity: mat.emissiveIntensity ?? 0,
+      });
     }
   });
   return flashMats;
@@ -40,14 +43,6 @@ function collectFlashMats(root: THREE.Object3D): { mat: THREE.MeshStandardMateri
 export const HIT_FLASH = 0.08;
 const HIT_TINT = new THREE.Color("#ffd2c4");
 
-const SHADOW_MAT = new THREE.MeshBasicMaterial({
-  map: typeof document !== "undefined" ? contactShadowTexture() : null,
-  color: "#000000",
-  transparent: true,
-  opacity: 0.9,
-  depthWrite: false,
-});
-SHADOW_MAT.userData.shared = true;
 const TELEGRAPH_MAT = new THREE.MeshBasicMaterial({ color: "#ff503c", transparent: true, opacity: 0.9, side: THREE.DoubleSide });
 TELEGRAPH_MAT.userData.shared = true;
 const CONE_MAT = new THREE.MeshBasicMaterial({ color: "#ff7a3c", transparent: true, opacity: 0.38, side: THREE.DoubleSide, depthWrite: false });
@@ -132,9 +127,9 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
   let barY = 34;
 
   if (kind === "ashWretch") {
-    const body = hide("#c44a32", 0.66);
-    const cloth = hide("#e07048", 0.7);
-    const ember = glow("#ff7a3c", 1.9);
+    const body = hide("#3a322c", 0.66);
+    const cloth = hide("#5a4a3c", 0.7);
+    const ember = glow("#ff9a4a", 1.9);
     const bone = hide("#e8d2b0", 0.45);
     core = put(root, GEO.capsule, body, 0, 12.4, 1.1, 4.4, 9.4, 3.6);
     put(root, GEO.sphere, cloth, 0.2, 16.2, 2.4, 4.6, 3.4, 3.1);
@@ -158,7 +153,7 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     put(root, GEO.cone, body, 0, 13.6, -5.2, 1.15, 8.6, 1.15).rotation.x = 1.25;
     barY = 40;
   } else if (kind === "kilnSpitter") {
-    const body = hide("#e09040", 0.5);
+    const body = hide("#6a5840", 0.5);
     const ember = glow("#ffb15a", 2.1);
     core = put(root, GEO.cyl, body, 0, 12.6, 0.4, 6.2, 11.4, 5.4);
     put(root, GEO.sphere, body, 0, 18.6, 1.2, 6.4, 4.2, 5.2);
@@ -255,8 +250,8 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     extras.push(put(root, GEO.octa, crystal, 10, 23, -1, 2.1, 7.2, 2.1, false));
     barY = 52;
   } else if (kind === "cinderMortar") {
-    const bronze = plate("#a06838");
-    const ember = glow("#ff7a3c", 2.1);
+    const bronze = plate("#6a5a48");
+    const ember = glow("#ff9a4a", 2.1);
     core = put(root, GEO.cyl, bronze, 0, 7.4, 0, 13.2, 9.2, 13.2);
     put(root, GEO.cyl, bronze, 0, 15.2, 0, 10.2, 7.4, 10.2);
     const bowl = put(root, GEO.cyl, ember, 0, 21.4, 0, 7.6, 3.6, 7.6, false);
@@ -282,8 +277,8 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     put(root, GEO.capsule, shade, 2.8, 8, 0, 1.5, 8.2, 1.5);
     barY = 54;
   } else if (kind === "cinderWarden") {
-    const slag = plate("#4a2a1c");
-    const furnace = glow("#ff6a2a", 2);
+    const slag = plate("#3a3028");
+    const furnace = glow("#ff8a3c", 2);
     core = put(root, GEO.capsule, slag, 0, 24, 0, 8.4, 22, 7.2);
     const heart = put(root, GEO.sphere, furnace, 0, 26.5, 7.2, 4.6, 4.6, 2.4, false);
     extras.push(heart);
@@ -297,7 +292,7 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     barY = 66;
   } else if (kind === "solis") {
     const gold = plate("#f0c56a");
-    const crimson = glow("#ff5a3c", 1.95);
+    const crimson = glow("#ffb060", 1.95);
     core = put(root, GEO.capsule, gold, 0, 16.5, 0, 6.2, 14.2, 5.2);
     put(root, GEO.sphereHi, gold, 0, 28.4, 0, 5.4, 5.6, 5.4);
     put(root, GEO.torus, crimson, 0, 28.6, 0, 10.2, 10.2, 10.2, false);
@@ -326,7 +321,7 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
   } else if (kind === "kilnHeart") {
     const rock = hide("#241410", 0.7);
     const iron = plate("#6a5348");
-    const magma = glow("#ff6a28", 1.85);
+    const magma = glow("#ff8a3c", 1.85);
     put(root, GEO.cyl, rock, 0, 4.6, 0, 22, 7.4, 22);
     put(root, GEO.cyl, iron, 0, 9.6, 0, 17.4, 3.2, 17.4);
     core = put(root, GEO.sphereHi, magma, 0, 18.5, 1.2, 13.6, 12.4, 13.6, false);
@@ -403,8 +398,6 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
   sprite.visible = false;
   sprite.position.y = Math.max(28, barY - 4);
   root.add(mark, telegraph, cone, sprite);
-  const shadow = put(root, GEO.circle, SHADOW_MAT, 0, 0.35, 0, boss ? 26 : 18, boss ? 16 : 12, 1, false);
-  shadow.rotation.x = -Math.PI / 2;
   const scale = kind === "sovereign" ? 3.35 : kind === "cinderWarden" ? 2.85 : kind === "solis" || kind === "umbra" ? 3.4 : kind === "ossuaryHeart" ? 3.15 : kind === "kilnHeart" ? 3.05 : boss ? 2.72 : kind === "ironPhalanx" || kind === "chainBinder" ? 2.58 : 2.46;
   root.scale.setScalar(scale);
   root.userData.baseScale = scale;

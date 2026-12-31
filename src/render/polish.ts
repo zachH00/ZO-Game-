@@ -15,7 +15,7 @@ export function capGlow(root: THREE.Object3D): void {
 function capMaterial(mat: THREE.Material): void {
   if (mat.userData.bloomSource) return;
   const std = mat as THREE.MeshStandardMaterial;
-  if (std.isMeshStandardMaterial || (mat as THREE.MeshLambertMaterial).isMeshLambertMaterial) {
+  if (std.isMeshStandardMaterial || (mat as THREE.MeshToonMaterial).isMeshToonMaterial || (mat as THREE.MeshLambertMaterial).isMeshLambertMaterial) {
     let next = Math.min(std.emissiveIntensity, GLOW_CAP);
     const luma = emissiveLuma(std);
     if (luma > 0.82) next = Math.min(next, 0.92);
@@ -58,11 +58,11 @@ export function tameAbilityRings(root: THREE.Object3D): void {
     }
     if (mat.opacity > 0.58) mat.opacity = 0.58;
     const std = mat as THREE.MeshStandardMaterial;
-    if (std.isMeshStandardMaterial && std.emissiveIntensity > 1.8) std.emissiveIntensity = 1.8;
+    if ((std.isMeshStandardMaterial || (mat as THREE.MeshToonMaterial).isMeshToonMaterial) && std.emissiveIntensity > 1.8) std.emissiveIntensity = 1.8;
   });
 }
 
-function emissiveLuma(mat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial): number {
+function emissiveLuma(mat: THREE.MeshStandardMaterial | THREE.MeshToonMaterial | THREE.MeshLambertMaterial): number {
   if (!mat.emissive) return 0;
   return mat.emissive.r * 0.2126 + mat.emissive.g * 0.7152 + mat.emissive.b * 0.0722;
 }
@@ -203,18 +203,24 @@ function toLambert(std: THREE.MeshStandardMaterial): THREE.MeshLambertMaterial {
 
 export class BlobShadows {
   readonly root = new THREE.Group();
-  private pool: THREE.Mesh[] = [];
+  private mesh: THREE.InstancedMesh;
+  private dummy = new THREE.Object3D();
   private geo = new THREE.CircleGeometry(1, 18);
   private mat = new THREE.MeshBasicMaterial({
-    color: 0x050308,
+    color: 0x020104,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.62,
     depthWrite: false,
   });
 
   constructor() {
     this.root.name = "blobShadows";
     this.geo.userData.shared = true;
+    this.mesh = new THREE.InstancedMesh(this.geo, this.mat, 24);
+    this.mesh.renderOrder = -2;
+    this.mesh.frustumCulled = false;
+    this.mesh.count = 0;
+    this.root.add(this.mesh);
   }
 
   setEnabled(on: boolean): void {
@@ -223,27 +229,20 @@ export class BlobShadows {
 
   sync(spots: { x: number; z: number; r: number }[]): void {
     if (!this.root.visible) {
-      for (const blob of this.pool) blob.visible = false;
+      this.mesh.count = 0;
       return;
     }
-    while (this.pool.length < spots.length) {
-      const mesh = new THREE.Mesh(this.geo, this.mat);
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.renderOrder = -2;
-      this.pool.push(mesh);
-      this.root.add(mesh);
+    const n = Math.min(spots.length, 24);
+    for (let i = 0; i < n; i++) {
+      const spot = spots[i]!;
+      this.dummy.position.set(spot.x, 0.14, spot.z);
+      this.dummy.scale.set(spot.r * 1.15, spot.r * 0.82, 1);
+      this.dummy.rotation.set(-Math.PI / 2, 0, 0);
+      this.dummy.updateMatrix();
+      this.mesh.setMatrixAt(i, this.dummy.matrix);
     }
-    for (let i = 0; i < this.pool.length; i++) {
-      const blob = this.pool[i]!;
-      const spot = spots[i];
-      if (!spot) {
-        blob.visible = false;
-        continue;
-      }
-      blob.visible = true;
-      blob.position.set(spot.x, 0.12, spot.z);
-      blob.scale.setScalar(spot.r);
-    }
+    this.mesh.count = n;
+    this.mesh.instanceMatrix.needsUpdate = true;
   }
 }
 

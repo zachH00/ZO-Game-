@@ -36,9 +36,9 @@ export const BIOMES: Record<BiomeId, BiomeLook> = {
   },
   kiln: {
     id: "kiln",
-    fog: 0x140806,
-    fogDensity: 0.0003,
-    ambient: 0x5a2818,
+    fog: 0x0c0606,
+    fogDensity: 0.00048,
+    ambient: 0x3a1810,
     sun: 0xffb070,
     sunColor: 0xff9a58,
     fill: 0x7a3020,
@@ -106,6 +106,7 @@ export class Worldscape {
   shafts: THREE.Mesh[] = [];
   vortex: THREE.Object3D[] = [];
   atmosphere: AtmosphereRig | null = null;
+  occluders: import("./occlusion").Occluder[] = [];
   private built: BuiltWorld | null = null;
   private biome: BiomeId = "sanctuary";
   private minZ = 0;
@@ -130,7 +131,7 @@ export class Worldscape {
           ? stoneTiles({ base: "#3c2a52", grout: "#181022", accent: "#e8c27a", crack: "#100c16", rune: "#e8c27a", gold: "#f0d090", seed: 31 })
           : biome === "spire"
             ? stoneTiles({ base: "#14183c", grout: "#080a18", accent: "#f0c56a", crack: "#070814", rune: "#d8c8ff", gold: "#ffe2a8", vein: "#9ad8ff", seed: 47 })
-            : stoneTiles({ base: "#4a2c22", grout: "#1c100c", accent: "#ff7a3c", crack: "#140806", rune: "#ff9a4a", vein: "#ff8a42", seed: 7 });
+            : stoneTiles({ base: "#2a1814", grout: "#100806", accent: "#ff7a3c", crack: "#0a0404", rune: "#ff9a4a", vein: "#ff8a42", seed: 7 });
     const wallMaps = sanctuary
       ? wallStone("#6a4a38", "#ffb070", "#241810")
       : biome === "ossuary"
@@ -139,7 +140,7 @@ export class Worldscape {
           ? wallStone("#2c2240", "#e8c27a", "#100c16")
           : biome === "spire"
             ? wallStone("#16183a", "#9ad8ff", "#080814")
-            : wallStone("#3a2218", "#ff7a3c", "#1c100c");
+            : wallStone("#1c100e", "#5a2814", "#080404");
     maps.push(floorMaps, wallMaps);
 
     const floorMat = std({
@@ -157,6 +158,7 @@ export class Worldscape {
       map: wallMaps.map,
       roughnessMap: wallMaps.roughnessMap,
       normalMap: wallMaps.normalMap,
+      color: biome === "kiln" ? "#5a3830" : "#ffffff",
       roughness: biome === "ossuary" ? 0.32 : 0.76,
       metalness: biome === "ossuary" ? 0.18 : 0.12,
       envMapIntensity: 0.7,
@@ -171,7 +173,7 @@ export class Worldscape {
       new THREE.MeshStandardMaterial({
         map: abyssMap,
         emissive: look.accent,
-        emissiveIntensity: biome === "kiln" ? 0.7 : sanctuary ? 0.22 : 0.26,
+        emissiveIntensity: biome === "kiln" ? 0.42 : sanctuary ? 0.22 : 0.26,
         roughness: 1,
       }),
     );
@@ -270,7 +272,7 @@ export class Worldscape {
     accent: string,
     sanctuary: boolean,
   ): void {
-    const wallH = sanctuary ? 48 : 58;
+    const wallH = sanctuary ? 42 : 38;
     const walls: [number, number, number, number][] = [
       [cx, minZ - 8, w + 36, 18],
       [cx, maxZ + 8, w + 36, 18],
@@ -308,6 +310,23 @@ export class Worldscape {
     });
     buttress.castShadow = true;
     this.root.add(buttress);
+
+    if (!sanctuary) {
+      const crown = new THREE.MeshBasicMaterial({ color: "#0a0606", fog: true });
+      for (let i = 0; i < 7; i++) {
+        const x = 80 + i * 180;
+        const h = 70 + (i % 3) * 18;
+        const stack = new THREE.Mesh(GEO.box, crown);
+        stack.position.set(x, wallH + h * 0.5, minZ - 8);
+        stack.scale.set(28, h, 16);
+        stack.castShadow = false;
+        this.root.add(stack);
+        const cap = new THREE.Mesh(GEO.box, crown);
+        cap.position.set(x, wallH + h + 6, minZ - 8);
+        cap.scale.set(38, 10, 20);
+        this.root.add(cap);
+      }
+    }
 
     const grate = new THREE.InstancedMesh(GEO.box, iron, 4);
     for (let i = 0; i < 4; i++) {
@@ -348,11 +367,11 @@ export class Worldscape {
 
   private addVista(biome: BiomeId, accent: string, wallMat: THREE.Material, iron: THREE.Material, minZ: number): void {
     const skyTop =
-      biome === "ossuary" ? "#071820" : biome === "vault" ? "#120c1c" : biome === "spire" ? "#070c1c" : biome === "sanctuary" ? "#24140e" : "#1a0a08";
+      biome === "ossuary" ? "#071820" : biome === "vault" ? "#120c1c" : biome === "spire" ? "#070c1c" : biome === "sanctuary" ? "#1a100c" : "#080406";
     const skyHorizon =
-      biome === "ossuary" ? "#3a88a0" : biome === "vault" ? "#5a3a78" : biome === "spire" ? "#3a4a88" : biome === "sanctuary" ? "#8a4a30" : "#6a2814";
+      biome === "ossuary" ? "#3a88a0" : biome === "vault" ? "#5a3a78" : biome === "spire" ? "#3a4a88" : biome === "sanctuary" ? "#6a3a28" : "#2a100c";
     const skyGlow =
-      biome === "ossuary" ? "#d8f6ff" : biome === "vault" ? "#e8c27a" : biome === "spire" ? "#f0c56a" : biome === "sanctuary" ? "#ffb070" : "#ff7a3c";
+      biome === "ossuary" ? "#d8f6ff" : biome === "vault" ? "#e8c27a" : biome === "spire" ? "#f0c56a" : biome === "sanctuary" ? "#ffb070" : "#c44a22";
     const skyMap = skyTexture(skyTop, skyHorizon, skyGlow);
     const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2400, 780), new THREE.MeshBasicMaterial({ map: skyMap, fog: true }));
     backdrop.position.set(640, 260, minZ - 300);
@@ -370,7 +389,7 @@ export class Worldscape {
       new THREE.MeshBasicMaterial({
         color: biome === "spire" ? "#8a94d8" : biome === "sanctuary" ? "#ffb070" : accent,
         transparent: true,
-        opacity: biome === "sanctuary" ? 0.34 : 0.28,
+        opacity: biome === "sanctuary" ? 0.22 : biome === "kiln" ? 0.16 : 0.24,
         depthWrite: false,
         fog: true,
       }),
@@ -388,7 +407,7 @@ export class Worldscape {
               ? "#6a5488"
               : biome === "spire"
                 ? "#3a4a88"
-                : "#8a4a32",
+                : "#1a0c0a",
       fog: true,
     });
     const farSilhouette = new THREE.MeshBasicMaterial({
@@ -401,7 +420,7 @@ export class Worldscape {
               ? "#3a2c58"
               : biome === "spire"
                 ? "#243060"
-                : "#5a3024",
+                : "#0c0606",
       fog: true,
     });
     const windowGlow = glow(biome === "spire" ? "#9ad8ff" : biome === "ossuary" ? "#d8f6ff" : accent, 2.2, 0.9);
@@ -424,19 +443,56 @@ export class Worldscape {
       put(this.root, GEO.box, silhouette, 640, 108, vistaZ - 18, 260, 216, 30);
       put(this.root, GEO.circle, glow("#ff9a4a", 2, 0.55), 640, 116, vistaZ - 2, 50, 64, 1, false);
     } else if (biome === "kiln") {
+      const midSilhouette = new THREE.MeshBasicMaterial({ color: "#140a08", fog: true });
+      for (let i = 0; i < 7; i++) {
+        const h = 168 + (i % 4) * 26;
+        put(this.root, GEO.box, farSilhouette, 10 + i * 185, h * 0.42, farZ - 40, 62, h, 24, false);
+        put(this.root, GEO.cyl, farSilhouette, 10 + i * 185, h * 0.42 + 28, farZ - 40, 10, 48, 10, false);
+      }
       for (let i = 0; i < 6; i++) {
         const x = 40 + i * 220;
         const h = 214 + (i % 3) * 28;
-        put(this.root, GEO.box, silhouette, x, h * 0.5, vistaZ, 42, h, 40);
-        put(this.root, GEO.box, silhouette, x, h + 10, vistaZ, 54, 14, 46);
-        put(this.root, GEO.box, windowGlow, x, 92, vistaZ + 22, 24, 44, 5, false);
-        put(this.root, GEO.cyl, silhouette, x, h + 28, vistaZ, 13, 42, 13);
-        put(this.root, GEO.cone, warmGlow, x, h + 58, vistaZ, 16, 28, 16, false);
+        put(this.root, GEO.box, midSilhouette, x + 30, (h - 36) * 0.5, vistaZ - 28, 36, h - 36, 30, false);
+        put(this.root, GEO.box, silhouette, x, h * 0.5, vistaZ, 42, h, 40, false);
+        put(this.root, GEO.box, silhouette, x, h + 10, vistaZ, 54, 14, 46, false);
+        put(this.root, GEO.box, windowGlow, x, 92, vistaZ + 22, 18, 32, 5, false);
+        put(this.root, GEO.cyl, silhouette, x, h + 28, vistaZ, 13, 42, 13, false);
+        put(this.root, GEO.cone, warmGlow, x, h + 58, vistaZ, 12, 22, 12, false);
       }
       for (let i = 0; i < 5; i++) {
-        const fissure = put(this.root, GEO.box, glow(accent, 2, 0.78), 120 + i * 220, 8, minZ - 36, 18, 10, 48, false);
+        const fissure = put(this.root, GEO.box, glow(accent, 2, 0.62), 120 + i * 220, 8, minZ - 36, 18, 10, 48, false);
         fissure.rotation.y = 0.2 * (i % 2 === 0 ? 1 : -1);
       }
+      const haze = new THREE.Mesh(
+        new THREE.PlaneGeometry(2100, 220),
+        new THREE.ShaderMaterial({
+          uniforms: { uTime: { value: 0 } },
+          vertexShader: `
+            varying vec2 vUv;
+            void main() {
+              vUv = uv;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+          `,
+          fragmentShader: `
+            uniform float uTime;
+            varying vec2 vUv;
+            void main() {
+              float wave = sin(vUv.x * 28.0 + uTime * 1.6) * 0.5 + sin(vUv.y * 18.0 - uTime * 1.1) * 0.5;
+              float band = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.55, vUv.y);
+              gl_FragColor = vec4(1.0, 0.55, 0.28, (0.08 + wave * 0.04) * band);
+            }
+          `,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }),
+      );
+      haze.position.set(640, 70, minZ - 70);
+      haze.userData.dynamic = true;
+      haze.name = "heatHaze";
+      this.root.add(haze);
+      this.vortex.push(haze);
     } else if (biome === "ossuary") {
       for (let i = 0; i < 7; i++) {
         const h = 200 + (i % 3) * 34;
@@ -507,6 +563,7 @@ export class Worldscape {
         : wallMat;
     const group = new THREE.Group();
     group.position.set(p.x, 0, p.y);
+    group.userData.occluder = true;
 
     const plinth = put(group, GEO.cyl8, wallMat, 0, 4, 0, p.r * 1.4, 8, p.r * 1.4);
     plinth.rotation.y = Math.PI / 8;
@@ -702,7 +759,13 @@ export class Worldscape {
     }
     this.atmosphere?.tick(time);
     for (let i = 0; i < this.vortex.length; i++) {
-      this.vortex[i]!.rotation.z = time * (0.7 + i * 0.28);
+      const node = this.vortex[i]!;
+      if (node.name === "heatHaze") {
+        const mat = (node as THREE.Mesh).material as THREE.ShaderMaterial;
+        if (mat.uniforms?.uTime) mat.uniforms.uTime.value = time;
+        continue;
+      }
+      node.rotation.z = time * (0.7 + i * 0.28);
     }
     for (let i = 0; i < this.shafts.length; i++) {
       const shaft = this.shafts[i]!;

@@ -22,13 +22,15 @@ export function dampAngle(current: number, target: number, lambda: number, dt: n
   return current + delta * (1 - Math.exp(-lambda * dt));
 }
 
-/** Windup, smear, then recovery across a swing. */
-export function swingPhases(rawT: number): { wind: number; strike: number; recover: number; smear: number } {
+/** Anticipation, strike, held impact, then follow-through. */
+export function swingPhases(rawT: number): { wind: number; strike: number; hold: number; recover: number; smear: number } {
   const t = Math.max(0, Math.min(1, rawT));
-  const wind = t < 0.2 ? easeInOut(t / 0.2) : 1;
-  const strike = t < 0.2 ? 0 : t < 0.48 ? easeOutCubic((t - 0.2) / 0.28) : 1;
-  const recover = t < 0.48 ? 0 : easeInOut((t - 0.48) / 0.52);
-  return { wind, strike, recover, smear: strike * (1 - recover) };
+  const wind = t < 0.22 ? easeInOut(t / 0.22) : 1;
+  const strike = t < 0.22 ? 0 : t < 0.46 ? easeOutCubic((t - 0.22) / 0.24) : 1;
+  const hold = t < 0.46 ? 0 : t < 0.62 ? 1 : 1 - easeInOut((t - 0.62) / 0.1);
+  const recover = t < 0.62 ? 0 : easeInOut((t - 0.62) / 0.38);
+  const smear = t < 0.22 ? 0 : t < 0.62 ? Math.max(strike, hold) : Math.max(0, 1 - recover);
+  return { wind, strike, hold, recover, smear };
 }
 
 export interface HeroPoseInput {
@@ -80,10 +82,18 @@ export function heroPose(input: HeroPoseInput): HeroPose {
   const vex = input.id === "vex";
   const rate = vex ? 11 : 7.2;
   const stride = input.moving || input.dashing ? Math.sin(input.time * rate * (input.dashing ? 1.35 : 1)) : 0;
-  let lean = input.dashing ? (vex ? 0.5 : 0.2) : input.moving ? (vex ? 0.28 : 0.07) * Math.min(1, input.speed / 180) : vex ? 0.05 : 0.012;
+  const idle = !input.moving && !input.dashing && !input.swinging;
+  let lean = input.dashing ? (vex ? 0.5 : 0.2) : input.moving ? (vex ? 0.28 : 0.07) * Math.min(1, input.speed / 180) : vex ? 0.08 : 0.01;
+  if (idle) lean += vex ? Math.sin(input.time * 1.7) * 0.035 : Math.sin(input.time * 0.9) * 0.012;
   const footfall = input.moving || input.dashing ? Math.pow(Math.abs(stride), 1.55) : 0;
-  const bob = input.moving || input.dashing ? footfall * (vex ? 1.85 : 0.72) : Math.sin(input.time * (vex ? 2.6 : 1.5)) * (vex ? 0.38 : 0.1);
-  const shoulder = vex ? Math.sin(input.time * 3.2) * 0.03 : Math.sin(input.time * 1.65) * (input.moving ? 0.1 : 0.04);
+  const bob = input.moving || input.dashing ? footfall * (vex ? 1.85 : 0.72) : Math.sin(input.time * (vex ? 2.8 : 1.15)) * (vex ? 0.52 : 0.16);
+  const shoulder = idle
+    ? vex
+      ? Math.sin(input.time * 2.4) * 0.07
+      : Math.sin(input.time * 1.05) * 0.025
+    : vex
+      ? Math.sin(input.time * 3.2) * 0.03
+      : Math.sin(input.time * 1.65) * (input.moving ? 0.1 : 0.04);
   const scarf = [0, 1, 2, 3, 4, 5].map((n) => {
     const flutter = Math.sin(input.time * (vex ? 4.6 : 1.7) + n * 0.72) * (vex ? 0.24 : 0.05);
     const drag = (input.moving ? 0.24 : 0.05) + (input.dashing ? 0.3 : 0);
@@ -94,6 +104,17 @@ export function heroPose(input: HeroPoseInput): HeroPose {
   let armLY = 0;
   let armRX = stride * (vex ? 0.4 : 0.18);
   let armRY = 0;
+  if (idle) {
+    if (vex) {
+      armLX = -0.18 + Math.sin(input.time * 2.2) * 0.08;
+      armRX = 0.22 + Math.sin(input.time * 2.2 + 0.8) * 0.06;
+      armLY = 0.12;
+    } else {
+      armLX = -0.08;
+      armRX = 0.1;
+      armRY = 0.04;
+    }
+  }
   let slash = 0;
   let brace = 0;
   let drop = 0;
@@ -117,7 +138,8 @@ export function heroPose(input: HeroPoseInput): HeroPose {
     const strike = phase?.strike ?? 0;
     const recover = phase?.recover ?? 0;
     const smear = phase?.smear ?? 0;
-    const arc = strike * (1 - recover);
+    const hold = phase?.hold ?? 0;
+    const arc = Math.max(strike * (1 - recover), hold);
     if (weapon === "twinblades") {
       if (input.combo === 0) {
         style = "cross-rend";

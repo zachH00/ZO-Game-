@@ -429,9 +429,9 @@ export function disposeMaps(maps: SurfaceMaps): void {
 export function contactShadowTexture(): THREE.CanvasTexture {
   const { c, g } = canvas(128);
   const grd = g.createRadialGradient(64, 64, 6, 64, 64, 62);
-  grd.addColorStop(0, "rgba(0,0,0,0.72)");
-  grd.addColorStop(0.38, "rgba(0,0,0,0.38)");
-  grd.addColorStop(0.72, "rgba(0,0,0,0.12)");
+  grd.addColorStop(0, "rgba(0,0,0,0.92)");
+  grd.addColorStop(0.32, "rgba(0,0,0,0.62)");
+  grd.addColorStop(0.62, "rgba(0,0,0,0.28)");
   grd.addColorStop(1, "rgba(0,0,0,0)");
   g.fillStyle = grd;
   g.fillRect(0, 0, 128, 128);

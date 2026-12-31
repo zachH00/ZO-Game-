@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
-const MIN_INSTANCE = 3;
+const MIN_INSTANCE = 2;
 
 export function pillarSignature(pillars: { x: number; y: number; r: number; h: number }[]): string {
   return pillars.map((p) => `${p.x},${p.y},${p.r},${p.h}`).join("|");
