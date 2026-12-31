@@ -8,6 +8,7 @@ import {
   settingsFor,
   stepAutoQuality,
   tierForMode,
+  tierFromBenchmark,
 } from "../src/render/quality";
 
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -30,6 +31,12 @@ describe("graphics quality settings", () => {
     expect(settingsFor("high").bloom).toBe(true);
     expect(settingsFor("high").maxPointLights).toBeGreaterThan(settingsFor("low").maxPointLights);
     expect(settingsFor("low").particleDensity).toBeLessThan(1);
+    expect(settingsFor("high").shadowMapSize).toBe(2048);
+    expect(settingsFor("medium").shadowMapSize).toBe(1024);
+    expect(settingsFor("high").postScale).toBe(0.5);
+    expect(settingsFor("medium").cheapMaterials).toBe(true);
+    expect(settingsFor("low").blobShadows).toBe(true);
+    expect(settingsFor("high").cheapMaterials).toBe(false);
   });
 
   it("persists Auto / Low / Medium / High and cycles the short labels", () => {
@@ -57,5 +64,12 @@ describe("graphics quality settings", () => {
     expect(state.tier).toBe("medium");
     for (let i = 0; i < 80; i++) state = stepAutoQuality(state, 12, 50);
     expect(state.tier).toBe("high");
+  });
+
+  it("picks an Auto starting tier from a short benchmark instead of High", () => {
+    expect(freshAutoScale().tier).toBe("medium");
+    expect(tierFromBenchmark(12)).toBe("high");
+    expect(tierFromBenchmark(22)).toBe("medium");
+    expect(tierFromBenchmark(40)).toBe("low");
   });
 });

@@ -12,11 +12,14 @@ export interface QualitySettings {
   shadowSoft: boolean;
   bloom: boolean;
   bloomScale: number;
+  postScale: number;
   maxPointLights: number;
   particleDensity: number;
   antialias: boolean;
   smaa: boolean;
   pruneSmallShadows: boolean;
+  cheapMaterials: boolean;
+  blobShadows: boolean;
 }
 
 export interface AutoScaleState {
@@ -29,28 +32,34 @@ const SETTINGS: Record<QualityTier, Omit<QualitySettings, "tier">> = {
   high: {
     pixelRatioCap: 1.25,
     shadows: true,
-    shadowMapSize: 1024,
+    shadowMapSize: 2048,
     shadowSoft: false,
     bloom: true,
     bloomScale: 0.5,
+    postScale: 0.5,
     maxPointLights: 6,
     particleDensity: 1,
     antialias: true,
     smaa: true,
     pruneSmallShadows: true,
+    cheapMaterials: false,
+    blobShadows: false,
   },
   medium: {
     pixelRatioCap: 1,
     shadows: true,
-    shadowMapSize: 512,
+    shadowMapSize: 1024,
     shadowSoft: false,
     bloom: true,
-    bloomScale: 0.35,
+    bloomScale: 0.5,
+    postScale: 0.5,
     maxPointLights: 5,
     particleDensity: 0.7,
     antialias: false,
     smaa: true,
     pruneSmallShadows: true,
+    cheapMaterials: true,
+    blobShadows: false,
   },
   low: {
     pixelRatioCap: 0.7,
@@ -58,12 +67,15 @@ const SETTINGS: Record<QualityTier, Omit<QualitySettings, "tier">> = {
     shadowMapSize: 256,
     shadowSoft: false,
     bloom: false,
-    bloomScale: 0.25,
+    bloomScale: 0.5,
+    postScale: 1,
     maxPointLights: 3,
     particleDensity: 0.4,
     antialias: false,
     smaa: false,
     pruneSmallShadows: true,
+    cheapMaterials: true,
+    blobShadows: true,
   },
 };
 
@@ -108,8 +120,14 @@ export function tierForMode(mode: GraphicsMode, autoTier: QualityTier): QualityT
   return mode === "auto" ? autoTier : mode;
 }
 
-export function freshAutoScale(tier: QualityTier = "high"): AutoScaleState {
+export function freshAutoScale(tier: QualityTier = "medium"): AutoScaleState {
   return { tier, slowMs: 0, fastMs: 0 };
+}
+
+export function tierFromBenchmark(avgFrameMs: number): QualityTier {
+  if (avgFrameMs <= 17.5) return "high";
+  if (avgFrameMs <= 28) return "medium";
+  return "low";
 }
 
 export function stepAutoQuality(state: AutoScaleState, frameMs: number, dtMs: number): AutoScaleState {

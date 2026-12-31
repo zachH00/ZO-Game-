@@ -14,6 +14,7 @@ import {
   settingsFor,
   stepAutoQuality,
   tierForMode,
+  tierFromBenchmark,
   type AutoScaleState,
   type GraphicsMode,
 } from "./render/quality";
@@ -103,7 +104,10 @@ export class Game {
   private sdpAnswer = "";
   private forgeNote = "";
   private graphicsMode: GraphicsMode = loadGraphicsMode(localStorage);
-  private autoScale: AutoScaleState = freshAutoScale("high");
+  private autoScale: AutoScaleState = freshAutoScale("medium");
+  private autoBenchUntil = 0;
+  private autoBenchSamples: number[] = [];
+  private autoBenchDone = false;
   private hudKey = "";
   private gfxBtn: HTMLButtonElement | null = null;
   private muteBtn: HTMLButtonElement | null = null;
@@ -116,6 +120,8 @@ export class Game {
     this.hud = hud;
     this.mountChrome();
     this.applyGraphics();
+    if (this.graphicsMode === "auto") this.autoBenchUntil = performance.now() + 1000;
+    else this.autoBenchDone = true;
     this.renderer.resize(canvas);
     window.addEventListener("resize", () => this.renderer.resize(canvas));
     canvas.addEventListener("mousemove", (e) => {
@@ -155,13 +161,17 @@ export class Game {
   cycleGraphics(): void {
     this.graphicsMode = nextGraphicsMode(this.graphicsMode);
     saveGraphicsMode(this.graphicsMode, localStorage);
-    if (this.graphicsMode === "auto") this.autoScale = freshAutoScale(this.autoScale.tier);
+    if (this.graphicsMode === "auto") {
+      this.autoScale = freshAutoScale(this.autoScale.tier);
+      this.autoBenchDone = true;
+    }
     this.applyGraphics();
   }
 
   setGraphics(mode: GraphicsMode): void {
     this.graphicsMode = mode;
     saveGraphicsMode(mode, localStorage);
+    if (mode !== "auto") this.autoBenchDone = true;
     this.applyGraphics();
   }
 
@@ -586,9 +596,19 @@ export class Game {
       this.fpsClock = 0;
     }
     if (this.graphicsMode === "auto") {
-      const prev = this.autoScale.tier;
-      this.autoScale = stepAutoQuality(this.autoScale, elapsed * 1000, elapsed * 1000);
-      if (this.autoScale.tier !== prev) this.applyGraphics();
+      if (!this.autoBenchDone) {
+        this.autoBenchSamples.push(elapsed * 1000);
+        if (now >= this.autoBenchUntil && this.autoBenchSamples.length >= 2) {
+          const avg = this.autoBenchSamples.reduce((sum, ms) => sum + ms, 0) / this.autoBenchSamples.length;
+          this.autoScale = freshAutoScale(tierFromBenchmark(avg));
+          this.autoBenchDone = true;
+          this.applyGraphics();
+        }
+      } else {
+        const prev = this.autoScale.tier;
+        this.autoScale = stepAutoQuality(this.autoScale, elapsed * 1000, elapsed * 1000);
+        if (this.autoScale.tier !== prev) this.applyGraphics();
+      }
     }
 
     this.sfx.resumeIfNeeded();

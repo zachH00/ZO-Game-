@@ -5,7 +5,9 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { FXAAPass } from "three/examples/jsm/postprocessing/FXAAPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
-import type { CombatWorld } from "../sim/world";
+import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
+import { CopyShader } from "three/examples/jsm/shaders/CopyShader.js";
+import { CombatWorld, type CombatWorld as CombatWorldType } from "../sim/world";
 import { CombatFx } from "./fx";
 import { createFoe, updateFoe, type FoeRig } from "./foes";
 import { createBram, createVex, idleHero, updateHero, type HeroRig } from "./heroes";
@@ -15,6 +17,7 @@ import { BIOMES, Worldscape, biomeForFloor, combatPillars, sanctuaryPillars } fr
 import { disposeTree } from "./kit";
 import { settingsFor, type QualitySettings, type QualityTier } from "./quality";
 import { batchStaticMeshes, markDynamic, sceneCacheKey, shareMaterials } from "./batch";
+import { applyMaterialCost, BlobShadows, capGlow, softenFloorMaps, tameAbilityRings, trimOverdraw } from "./polish";
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
@@ -78,6 +81,13 @@ export class Renderer {
   private bloom: UnrealBloomPass;
   private fxaa: FXAAPass;
   private grade: ShaderPass;
+  private blitQuad: FullScreenQuad;
+  private blitMat: THREE.ShaderMaterial;
+  private sceneTarget: THREE.WebGLRenderTarget | null = null;
+  private drawSize = new THREE.Vector2();
+  private blobs = new BlobShadows();
+  private prefetching = false;
+  private prefetchQueued = false;
   private sun: THREE.DirectionalLight;
   private rim: THREE.DirectionalLight;
   private hemi: THREE.HemisphereLight;
@@ -125,7 +135,7 @@ export class Renderer {
 
     this.camera = new THREE.PerspectiveCamera(42, 1, 8, 4000);
     this.scene.fog = new THREE.FogExp2(0x120c10, 0.0012);
-    this.scene.add(this.worldscape.root, this.worldscape.lights, this.actors, this.fx.root);
+    this.scene.add(this.worldscape.root, this.worldscape.lights, this.actors, this.fx.root, this.blobs.root);
 
     this.hemi = new THREE.HemisphereLight(0xffe8d0, 0x5a4038, 1.28);
     this.sun = new THREE.DirectionalLight(0xffc08a, 1.78);
@@ -174,6 +184,14 @@ export class Renderer {
     this.composer.addPass(new OutputPass());
     this.fxaa = new FXAAPass();
     this.composer.addPass(this.fxaa);
+    this.blitMat = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.clone(CopyShader.uniforms),
+      vertexShader: CopyShader.vertexShader,
+      fragmentShader: CopyShader.fragmentShader,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.blitQuad = new FullScreenQuad(this.blitMat);
 
     this.rebuild("sanctuary", sanctuaryPillars(), true);
     this.applyQuality(settingsFor("high"));
@@ -194,7 +212,9 @@ export class Renderer {
       this.sun.shadow.map = null;
     }
     this.renderer.shadowMap.needsUpdate = true;
+    this.blobs.setEnabled(settings.blobShadows);
     this.tuneShadows();
+    this.applySceneCost();
     this.resize(this.canvas);
     this.budgetLights(this.camTarget.x, this.camTarget.z);
   }
@@ -209,11 +229,13 @@ export class Renderer {
     const h = window.innerHeight;
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(dpr);
+    const postDpr = Math.max(0.35, dpr * this.quality.postScale);
+    this.composer.setPixelRatio(postDpr);
     this.composer.setSize(w, h);
-    const bloomW = Math.max(1, Math.floor(w * this.quality.bloomScale));
-    const bloomH = Math.max(1, Math.floor(h * this.quality.bloomScale));
+    const bloomW = Math.max(1, Math.floor(w * dpr * this.quality.bloomScale));
+    const bloomH = Math.max(1, Math.floor(h * dpr * this.quality.bloomScale));
     this.bloom.setSize(bloomW, bloomH);
+    this.ensureSceneTarget(Math.max(1, Math.floor(w * dpr)), Math.max(1, Math.floor(h * dpr)));
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
     canvas.style.width = `${w}px`;
@@ -264,10 +286,13 @@ export class Renderer {
     this.frameCamera(640, 400, 220, 0, dt, true);
     this.worldscape.tick(performance.now() / 1000);
     this.budgetLights(640, 400);
+    this.syncBlobsSanctuary();
+    capGlow(this.scene);
     this.present();
+    this.schedulePrefetch();
   }
 
-  drawWorld(world: CombatWorld, camShake: number): void {
+  drawWorld(world: CombatWorldType, camShake: number): void {
     const dt = this.delta();
     const biome = biomeForFloor(world.floor);
     this.ensureScene(`combat:${world.floor}:${world.room}:${world.boss ? 1 : 0}`, combatPillars(world), false, biome);
@@ -287,16 +312,36 @@ export class Renderer {
     const midZ = (world.players.vex.y + world.players.bram.y) / 2;
     const sep = Math.hypot(world.players.vex.x - world.players.bram.x, world.players.vex.y - world.players.bram.y);
     const boss = world.enemies.find((e) => e.kind === "kilnHeart" || e.kind === "ossuaryHeart" || e.kind === "sovereign" || e.kind === "cinderWarden" || e.kind === "solis" || e.kind === "umbra");
-    const lookX = boss ? (midX + boss.x) / 2 : midX;
-    const lookZ = boss ? (midZ + boss.y) / 2 : midZ;
+    const lookX = boss ? midX * 0.38 + boss.x * 0.62 : midX;
+    const lookZ = boss ? midZ * 0.34 + boss.y * 0.66 : midZ;
     this.frameCamera(lookX, lookZ, world.boss ? Math.max(sep, 420) : sep, camShake, dt, false, world.boss, world.shakeX, world.shakeY);
     this.fill.position.set(world.players.vex.x, 40, world.players.vex.y);
     this.worldscape.tick(world.time);
     this.budgetLights(lookX, lookZ);
+    this.syncBlobsCombat(world);
+    tameAbilityRings(this.fx.root);
+    tameAbilityRings(this.actors);
+    capGlow(this.scene);
     this.present();
+    this.schedulePrefetch();
   }
 
-  perfInfo(): { calls: number; triangles: number; geometries: number; textures: number; programs: number; lights: number; pixelRatio: number; tier: QualityTier; meshes: number; instanced: number } {
+  perfInfo(): {
+    calls: number;
+    triangles: number;
+    geometries: number;
+    textures: number;
+    programs: number;
+    lights: number;
+    pixelRatio: number;
+    postScale: number;
+    shadowMapSize: number;
+    cheapMaterials: boolean;
+    cachedLayouts: number;
+    tier: QualityTier;
+    meshes: number;
+    instanced: number;
+  } {
     const info = this.renderer.info;
     const counts = this.countMeshes();
     return {
@@ -307,10 +352,18 @@ export class Renderer {
       programs: info.programs?.length ?? 0,
       lights: this.pointLights.filter((l) => l.visible).length,
       pixelRatio: this.renderer.getPixelRatio(),
+      postScale: this.quality.postScale,
+      shadowMapSize: this.quality.shadows ? this.quality.shadowMapSize : 0,
+      cheapMaterials: this.quality.cheapMaterials,
+      cachedLayouts: this.scapeCache.size,
       tier: this.quality.tier,
       meshes: counts.meshes,
       instanced: counts.instanced,
     };
+  }
+
+  hasCachedLayout(biome: keyof typeof BIOMES, sanctuary: boolean, pillars: { x: number; y: number; r: number; h: number }[]): boolean {
+    return this.scapeCache.has(sceneCacheKey(biome, sanctuary, pillars));
   }
 
   private delta(): number {
@@ -339,6 +392,7 @@ export class Renderer {
       next = this.scapeCache.size === 0 ? this.worldscape : new Worldscape();
       next.rebuild(biome, pillars, sanctuary);
       this.batchWorld(next);
+      this.polishScape(next);
       this.scapeCache.set(cacheKey, next);
     }
     if (next !== this.worldscape) {
@@ -352,6 +406,7 @@ export class Renderer {
   private afterSceneBuild(): void {
     this.collectLights();
     this.tuneShadows();
+    this.applySceneCost();
     this.budgetLights(this.camTarget.x, this.camTarget.z);
     this.renderer.compile(this.scene, this.camera);
   }
@@ -362,6 +417,105 @@ export class Renderer {
     for (const shaft of scape.shafts) dynamic.push(shaft);
     shareMaterials(scape.root);
     batchStaticMeshes(scape.root, dynamic);
+  }
+
+  private polishScape(scape: Worldscape): void {
+    softenFloorMaps(scape.root);
+    trimOverdraw(scape.root, this.quality.tier);
+    applyMaterialCost(scape.root, this.quality.cheapMaterials);
+    capGlow(scape.root);
+  }
+
+  private applySceneCost(): void {
+    for (const scape of this.scapeCache.values()) {
+      trimOverdraw(scape.root, this.quality.tier);
+      applyMaterialCost(scape.root, this.quality.cheapMaterials);
+    }
+  }
+
+  private syncBlobsSanctuary(): void {
+    this.blobs.sync([
+      { x: this.hubVex.root.position.x, z: this.hubVex.root.position.z, r: 16 },
+      { x: this.hubBram.root.position.x, z: this.hubBram.root.position.z, r: 16 },
+    ]);
+  }
+
+  private syncBlobsCombat(world: CombatWorldType): void {
+    const spots = [
+      { x: world.players.vex.x, z: world.players.vex.y, r: 15 },
+      { x: world.players.bram.x, z: world.players.bram.y, r: 16 },
+    ];
+    for (const enemy of world.enemies) spots.push({ x: enemy.x, z: enemy.y, r: Math.max(12, enemy.radius * 0.7) });
+    this.blobs.sync(spots);
+  }
+
+  private schedulePrefetch(): void {
+    if (this.prefetchQueued || this.prefetching) return;
+    this.prefetchQueued = true;
+    const run = () => {
+      this.prefetchQueued = false;
+      this.prefetchNextLayouts();
+    };
+    const idle = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (idle) idle(run, { timeout: 1400 });
+    else setTimeout(run, 900);
+  }
+
+  private prefetchNextLayouts(): void {
+    if (this.prefetching) return;
+    const jobs = this.upcomingLayouts();
+    const next = jobs.find((job) => !this.scapeCache.has(sceneCacheKey(job.biome, job.sanctuary, job.pillars)));
+    if (!next) return;
+    this.prefetching = true;
+    const build = () => {
+      try {
+        const cacheKey = sceneCacheKey(next.biome, next.sanctuary, next.pillars);
+        if (!this.scapeCache.has(cacheKey)) {
+          const scape = new Worldscape();
+          scape.rebuild(next.biome, next.pillars, next.sanctuary);
+          this.batchWorld(scape);
+          this.polishScape(scape);
+          this.scapeCache.set(cacheKey, scape);
+          void this.compileScape(scape);
+        }
+      } finally {
+        this.prefetching = false;
+        if (this.upcomingLayouts().some((job) => !this.scapeCache.has(sceneCacheKey(job.biome, job.sanctuary, job.pillars)))) {
+          this.schedulePrefetch();
+        }
+      }
+    };
+    setTimeout(build, 0);
+  }
+
+  private upcomingLayouts(): { biome: keyof typeof BIOMES; sanctuary: boolean; pillars: { x: number; y: number; r: number; h: number }[] }[] {
+    const jobs: { biome: keyof typeof BIOMES; sanctuary: boolean; pillars: { x: number; y: number; r: number; h: number }[] }[] = [
+      { biome: "sanctuary", sanctuary: true, pillars: sanctuaryPillars() },
+    ];
+    const floorMatch = /^combat:(\d+):/.exec(this.sceneKey);
+    const floor = floorMatch ? Number(floorMatch[1]) : 1;
+    for (const n of [floor, Math.min(4, floor + 1)]) {
+      const biome = biomeForFloor(n);
+      jobs.push({ biome, sanctuary: false, pillars: pillarsForFloor(n) });
+      jobs.push({ biome, sanctuary: false, pillars: [] });
+    }
+    return jobs;
+  }
+
+  private async compileScape(scape: Worldscape): Promise<void> {
+    const dummy = new THREE.Scene();
+    const hemi = this.hemi.clone();
+    const sun = this.sun.clone();
+    const rim = this.rim.clone();
+    const fill = this.fill.clone();
+    dummy.add(scape.root, scape.lights, hemi, sun, rim, fill);
+    try {
+      const compileAsync = (this.renderer as THREE.WebGLRenderer & { compileAsync?: (scene: THREE.Scene, camera: THREE.Camera) => Promise<unknown> }).compileAsync;
+      if (compileAsync) await compileAsync.call(this.renderer, dummy, this.camera);
+      else this.renderer.compile(dummy, this.camera);
+    } finally {
+      dummy.remove(scape.root, scape.lights, hemi, sun, rim, fill);
+    }
   }
 
   private batchHero(rig: HeroRig): void {
@@ -451,9 +605,9 @@ export class Renderer {
     this.fill.intensity = 9;
     this.renderer.setClearColor(look.fog, 1);
     this.renderer.toneMappingExposure = grade.exposure;
-    this.bloom.strength = this.quality.bloom ? grade.bloom : 0;
-    this.bloom.radius = 0.22;
-    this.bloom.threshold = 0.94;
+    this.bloom.strength = this.quality.bloom ? Math.min(grade.bloom, 0.042) : 0;
+    this.bloom.radius = 0.18;
+    this.bloom.threshold = 0.97;
     const lift = this.grade.uniforms.lift;
     const gain = this.grade.uniforms.gain;
     const sat = this.grade.uniforms.sat;
@@ -467,12 +621,12 @@ export class Renderer {
   }
 
   private frameCamera(x: number, z: number, sep: number, shake: number, dt: number, sanctuary: boolean, boss = false, dirX = 0, dirY = 0): void {
-    const dist = sanctuary ? 560 : boss ? 760 : THREE.MathUtils.clamp(360 + sep * 0.28, 390, 560);
-    const height = sanctuary ? 196 : boss ? dist * 0.5 : dist * 0.54;
-    const back = sanctuary ? 560 : dist * 0.74;
+    const dist = sanctuary ? 560 : boss ? 860 : THREE.MathUtils.clamp(360 + sep * 0.28, 390, 560);
+    const height = sanctuary ? 196 : boss ? dist * 0.54 : dist * 0.54;
+    const back = sanctuary ? 560 : boss ? dist * 0.8 : dist * 0.74;
     const sway = sanctuary ? Math.sin(performance.now() / 2400) * 18 : 0;
     this.camPosTarget.set(x + sway, height, z + back);
-    this.camLookTarget.set(x, sanctuary ? 42 : 18, z - 10);
+    this.camLookTarget.set(x, sanctuary ? 42 : boss ? 34 : 18, z - (boss ? 28 : 10));
     const follow = sanctuary ? 3.4 : boss ? 3.8 : 4.6;
     const k = 1 - Math.exp(-dt * follow);
     this.camPos.lerp(this.camPosTarget, k);
@@ -533,8 +687,52 @@ export class Renderer {
 
   private present(): void {
     this.renderer.info.reset();
-    if (this.useBloom || this.fxaa.enabled) this.composer.render();
-    else this.renderer.render(this.scene, this.camera);
+    if (this.useBloom || this.fxaa.enabled) {
+      if (this.quality.postScale < 0.99) this.presentHalfPost();
+      else this.composer.render();
+    } else this.renderer.render(this.scene, this.camera);
+  }
+
+  private presentHalfPost(): void {
+    const size = this.renderer.getDrawingBufferSize(this.drawSize);
+    this.ensureSceneTarget(size.x, size.y);
+    this.renderer.setRenderTarget(this.sceneTarget);
+    this.renderer.render(this.scene, this.camera);
+
+    const composer = this.composer as EffectComposer & {
+      readBuffer: THREE.WebGLRenderTarget;
+      writeBuffer: THREE.WebGLRenderTarget;
+    };
+    this.blit(this.sceneTarget!.texture, composer.readBuffer);
+
+    let readBuffer = composer.readBuffer;
+    let writeBuffer = composer.writeBuffer;
+    const passes = this.composer.passes.filter((pass, index) => index > 0 && pass.enabled);
+    for (let i = 0; i < passes.length; i++) {
+      const pass = passes[i]!;
+      const last = i === passes.length - 1;
+      pass.renderToScreen = last;
+      pass.render(this.renderer, writeBuffer, readBuffer, this.deltaHint, false);
+      if (pass.needsSwap && !last) {
+        const tmp = readBuffer;
+        readBuffer = writeBuffer;
+        writeBuffer = tmp;
+      }
+    }
+    this.renderer.setRenderTarget(null);
+  }
+
+  private blit(texture: THREE.Texture, target: THREE.WebGLRenderTarget | null): void {
+    const uniform = this.blitMat.uniforms.tDiffuse;
+    if (uniform) uniform.value = texture;
+    this.renderer.setRenderTarget(target);
+    this.blitQuad.render(this.renderer);
+  }
+
+  private ensureSceneTarget(width: number, height: number): void {
+    if (this.sceneTarget && this.sceneTarget.width === width && this.sceneTarget.height === height) return;
+    this.sceneTarget?.dispose();
+    this.sceneTarget = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType });
   }
 
   countMeshes(): { meshes: number; instanced: number } {
@@ -546,4 +744,10 @@ export class Renderer {
     });
     return { meshes, instanced };
   }
+}
+
+function pillarsForFloor(floor: number): { x: number; y: number; r: number; h: number }[] {
+  const world = new CombatWorld();
+  world.startRoom(floor, 1, false, []);
+  return combatPillars(world);
 }
