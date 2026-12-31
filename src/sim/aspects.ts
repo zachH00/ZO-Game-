@@ -48,3 +48,14 @@ export const ASPECTS: AspectDef[] = [
 export function aspectsFor(weapon: WeaponId): AspectDef[] {
   return ASPECTS.filter((aspect) => aspect.weapon === weapon);
 }
+
+export function aspectCost(id: AspectId): number {
+  const aspect = ASPECTS.find((item) => item.id === id);
+  if (!aspect) return 0;
+  const siblings = aspectsFor(aspect.weapon);
+  return siblings[0]?.id === id ? 0 : 30;
+}
+
+export function aspectUnlocked(id: AspectId, unlocked: string[] | undefined): boolean {
+  return aspectCost(id) === 0 || (unlocked ?? []).includes(id);
+}

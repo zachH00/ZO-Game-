@@ -13,8 +13,8 @@ import { createVoiceHook } from "./audio/voice";
 import { freshBanter, pickBanter, type BanterState } from "./sim/banter";
 import { godResist } from "./settings";
 import { Telemetry } from "./telemetry";
-import { aspectsFor, type AspectId } from "./sim/aspects";
-import { BOND_NODES, KEEPSAKES, MIRROR, PERK_PAIRS, TRIALS, buyBond, buyMirror, choosePerk, equipKeepsake, favorDraft, forgeMods, freshMeta, grantPayout, loadMeta, saveMeta, toggleTrial, trialHeat, type MetaState } from "./meta";
+import { aspectCost, aspectUnlocked, aspectsFor, type AspectId } from "./sim/aspects";
+import { BOND_NODES, KEEPSAKES, MIRROR, PERK_PAIRS, TRIALS, buyBond, buyMirror, choosePerk, equipKeepsake, favorDraft, forgeMods, freshMeta, grantPayout, loadMeta, saveMeta, toggleTrial, trialHeat, unlockAspect, type MetaState } from "./meta";
 import { acceptDraftPick, applySnapshot, buildSnapshot, makeRoomCode, normalizeRoomCode, partnerDriver, type NetMessage } from "./net/protocol";
 import { NetSession } from "./net/session";
 import { Renderer } from "./render/renderer";
@@ -183,6 +183,47 @@ export class Game {
     (window as unknown as { __ZO_GAME__: Game }).__ZO_GAME__ = this;
     const join = joinCodeFromSearch(location.search);
     if (join && FEATURES.invite) void this.joinRoom(join);
+  }
+
+  private autoplay = false;
+
+  debugAutoplay(steps = 1, mode: "solo" | "coop" = "solo"): string {
+    this.autoplay = true;
+    for (let i = 0; i < steps; i++) {
+      if (this.scene === "title") {
+        if (mode === "coop") this.startCoop();
+        else this.startSolo("vex");
+      }
+      else if (this.scene === "sanctuary") this.beginRun();
+      else if (this.scene === "level" && this.upgradePicks[0]) this.pickUpgrade(this.upgradePicks[0].id);
+      else if (this.scene === "draft" && this.draftPicks[0]) this.pickBoon(this.draftPicks[0].id);
+      else if (this.scene === "adapt") this.continueAdapt();
+      else if (this.scene === "story" || this.scene === "victory") return this.scene;
+      else if (this.scene === "combat") {
+        if (this.world.fountain) {
+          this.world.players.vex.x = this.world.fountain.x - 16;
+          this.world.players.bram.x = this.world.fountain.x + 16;
+          this.world.players.vex.y = this.world.fountain.y;
+          this.world.players.bram.y = this.world.fountain.y;
+        }
+        if (this.world.shopOpen && !this.world.shopBought && this.world.gold >= 18) this.world.buyShop("heal");
+        if (this.world.shopOpen) {
+          this.shopPrompted = true;
+          this.overlay.replaceChildren();
+        }
+        if (this.world.bossCoopNeed) {
+          const spots = this.world.ritualSpots();
+          this.world.players.vex.x = spots.vex.x;
+          this.world.players.vex.y = spots.vex.y;
+          this.world.players.bram.x = spots.bram.x;
+          this.world.players.bram.y = spots.bram.y;
+        }
+        this.world.hitstop = 0;
+        this.stepCombat(0.05);
+        if (this.scene === "combat" && this.world.cleared && this.world.doors.length && this.world.chosenDoor === null) this.world.chooseDoor(0);
+      }
+    }
+    return this.scene;
   }
 
   getDebug() {
@@ -832,6 +873,8 @@ export class Game {
     if (this.mode === "online" && this.onlineRole === "host") {
       const driver = partnerDriver({ mode: "online", connected: this.net.connected });
       intents = { vex: p1, bram: driver === "remote" ? (FEATURES.pressQueue ? this.hostPress.take() : this.guestIntent) : thinkPartner(this.world, "bram") };
+    } else if (this.autoplay) {
+      intents = { vex: thinkPartner(this.world, "vex"), bram: thinkPartner(this.world, "bram") };
     } else if (this.mode === "coop") {
       const p2 = this.input.p2();
       if (this.p1Char === "bram") {
@@ -839,6 +882,8 @@ export class Game {
       } else {
         intents = { vex: p1, bram: p2 };
       }
+    } else if (this.autoplay) {
+      intents = { vex: thinkPartner(this.world, "vex"), bram: thinkPartner(this.world, "bram") };
     } else {
       const human = p1;
       if (this.controlled === "bram") {
@@ -908,7 +953,8 @@ export class Game {
         return;
       }
       if (this.world.shopOpen && !this.shopPrompted) this.openShop();
-      if (this.world.chosenDoor !== null || this.world.nearExit() || this.portalWait >= 7) this.advanceAfterClear();
+      const shopHolding = this.world.shopOpen && this.overlay.childElementCount > 0;
+      if (!shopHolding && !this.shopDraftOpen && (this.world.chosenDoor !== null || this.world.nearExit() || this.portalWait >= 7)) this.advanceAfterClear();
     }
   }
 
@@ -927,8 +973,9 @@ export class Game {
       button.className = "choice";
       button.textContent = label;
       button.addEventListener("click", () => {
-        this.world.buyShop(id);
+        const bought = this.world.buyShop(id);
         this.overlay.replaceChildren();
+        if (bought && id === "boon") this.openShopDraft();
       });
       card.append(button);
     };
@@ -942,6 +989,13 @@ export class Game {
     card.append(skip);
     panel.append(card);
     this.overlay.append(panel);
+  }
+
+  private shopDraftOpen = false;
+
+  private openShopDraft(): void {
+    this.shopDraftOpen = true;
+    this.openDraft("vex");
   }
 
   private advanceAfterClear(): void {
@@ -1040,6 +1094,13 @@ export class Game {
       this.world.flask.charges = Math.max(0, this.world.flask.charges - 1);
     }
     this.sfx.play("ui.draftPick");
+    if (this.shopDraftOpen) {
+      this.shopDraftOpen = false;
+      this.world.shopDraft = false;
+      this.scene = "combat";
+      this.renderMenus();
+      return;
+    }
     if (this.draftOwner === "vex") this.openDraft("bram");
     else {
       this.room += 1;
@@ -1279,7 +1340,8 @@ export class Game {
     const burn = this.world.enemies.some((e) => e.burn > 0) ? " burn" : "";
     const chill = this.world.enemies.some((e) => e.chilled > 0) ? " chill" : "";
     const expose = this.world.enemies.some((e) => e.vulnerable > 0) ? " expose" : "";
-    setText("juiceHud", `Gold ${this.world.gold} · Combo ${this.world.coopCombo}${burn}${chill}${expose}${this.world.bossCoopNeed ? " · Stand apart" : ""}`);
+    const ritual = this.world.bossRitual === "valve" ? " · Hold valve, strike core" : this.world.bossRitual === "bones" ? " · Tether the bones" : this.world.bossRitual === "plates" ? " · Share the plates" : this.world.bossRitual === "mirror" ? " · Swap plates" : "";
+    setText("juiceHud", `Gold ${this.world.gold} · Combo ${this.world.coopCombo}${burn}${chill}${expose}${this.world.bossCoopNeed ? ritual : ""}`);
     setWidth("vexHp", (v.hp / v.maxHp) * 100);
     setWidth("bramHp", (b.hp / b.maxHp) * 100);
     setWidth("xpFill", (this.world.progress.xp / xpNeed) * 100);
@@ -1437,6 +1499,13 @@ export class Game {
         el.addEventListener("click", () => {
           const id = (el as HTMLElement).dataset.aspect as AspectId;
           const owner = (el as HTMLElement).dataset.owner as CharId;
+          if (!aspectUnlocked(id, this.meta.aspectsUnlocked)) {
+            this.forgeNote = `Unlock ${id} in the Bond Forge`;
+            this.forgeOpen = true;
+            this.gearOpen = false;
+            this.renderMenus();
+            return;
+          }
           this.aspects[owner] = this.aspects[owner] === id ? null : id;
           this.sfx.ui();
           this.renderMenus();
@@ -1672,7 +1741,21 @@ export class Game {
       button.textContent = `${node.name} ${this.meta.mirror?.[node.id] ?? 0}/${node.max} · ${node.blurb}`;
       mirror.append(button);
     }
-    cols.append(perks, bonds, trials, keeps, mirror);
+    const aspectShop = document.createElement("section");
+    const aspectShopTitle = document.createElement("h3");
+    aspectShopTitle.textContent = "Aspects";
+    aspectShop.append(aspectShopTitle);
+    for (const aspect of [...aspectsFor(this.loadout.vex), ...aspectsFor(this.loadout.bram)]) {
+      const cost = aspectCost(aspect.id);
+      if (cost <= 0) continue;
+      const button = document.createElement("button");
+      const open = aspectUnlocked(aspect.id, this.meta.aspectsUnlocked);
+      button.className = open ? "choice selected" : "choice";
+      button.dataset.unlockAspect = aspect.id;
+      button.textContent = open ? `${aspect.name} · owned` : `${aspect.name} · ${cost} Embers`;
+      aspectShop.append(button);
+    }
+    cols.append(perks, bonds, trials, keeps, mirror, aspectShop);
     panel.append(header, cols);
     sheet.append(panel);
     return sheet;
@@ -1714,13 +1797,14 @@ export class Game {
     for (const owner of ["vex", "bram"] as CharId[]) {
       for (const aspect of aspectsFor(this.loadout[owner])) {
         const button = document.createElement("button");
+        const open = aspectUnlocked(aspect.id, this.meta.aspectsUnlocked);
         button.className = this.aspects[owner] === aspect.id ? "choice selected" : "choice";
         button.dataset.aspect = aspect.id;
         button.dataset.owner = owner;
         const name = document.createElement("strong");
         name.textContent = aspect.name;
         const desc = document.createElement("span");
-        desc.textContent = aspect.desc;
+        desc.textContent = open ? aspect.desc : `Unlock in Bond Forge · ${aspectCost(aspect.id)} Embers`;
         button.append(name, desc);
         aspects.append(button);
       }
@@ -1991,6 +2075,17 @@ export class Game {
     this.overlay.querySelectorAll("[data-keep]").forEach((el) => {
       el.addEventListener("click", () => {
         const result = equipKeepsake(this.meta, (el as HTMLElement).dataset.keep ?? "");
+        this.meta = result.state;
+        this.forgeNote = result.ok ? "" : "Need more Embers";
+        saveMeta(this.meta, localStorage);
+        this.sfx.ui();
+        this.renderMenus();
+      });
+    });
+    this.overlay.querySelectorAll("[data-unlock-aspect]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const id = ((el as HTMLElement).dataset.unlockAspect ?? "") as AspectId;
+        const result = unlockAspect(this.meta, id, aspectCost(id));
         this.meta = result.state;
         this.forgeNote = result.ok ? "" : "Need more Embers";
         saveMeta(this.meta, localStorage);

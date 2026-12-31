@@ -68,7 +68,7 @@ export class Sfx {
     this.bedSanctuary = sanctuary;
     this.bedFloor = nextFloor;
     this.bedBoss = boss && !sanctuary;
-    this.groove = grooveFor(nextFloor, sanctuary);
+    this.groove = grooveFor(nextFloor, sanctuary, boss && !sanctuary);
     this.bedStep = 0;
     if (this.unlocked && !this.muted) this.kickBed();
   }
@@ -250,8 +250,8 @@ export class Sfx {
     const t = Math.max(ctx.currentTime + 0.05, this.nextBeat || ctx.currentTime + 0.05);
     const note = this.groove.notes[this.bedStep % this.groove.notes.length] ?? 220;
     const gain = this.groove.gain * (this.bedBoss ? 1.35 : 1) * (this.bedSanctuary ? 0.85 : 1);
-    this.bedVoice(note, t, beat * 0.92, gain, "triangle");
-    if (this.bedStep % 2 === 0) this.bedVoice(this.groove.bass, t, beat * 1.7, gain * 1.15, "sine");
+    this.bedVoice(note, t, beat * 0.92, gain, this.groove.wave);
+    if (this.bedStep % 2 === 0) this.bedVoice(this.groove.bass, t, beat * 1.7, gain * 1.15, this.groove.wave === "sine" ? "triangle" : "sine");
     if (this.bedBoss && this.bedStep % 4 === 0) this.bedVoice(note * 2, t, beat * 0.4, gain * 0.45, "sawtooth");
     if (FEATURES.adaptiveMusic && this.intensity > 0.35 && this.bedStep % 2 === 1) this.bedVoice(note * 1.5, t, beat * 0.35, gain * this.intensity * 0.4, "square");
     if (FEATURES.adaptiveMusic && this.intensity > 0.7) this.bedVoice(this.groove.bass * 2, t, beat * 0.25, gain * 0.25, "sawtooth");

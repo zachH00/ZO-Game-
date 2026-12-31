@@ -17,6 +17,8 @@ export interface FloorGroove {
   notes: number[];
   bass: number;
   gain: number;
+  wave: OscillatorType;
+  boss?: boolean;
 }
 
 const tone = (id: string, wave: OscillatorType, freq: number, dur: number, gain: number, slide = 0, noise = 0, filter = 900): ToneRecipe => ({
@@ -115,18 +117,23 @@ add(tone("ui.levelup", "triangle", 523, 0.42, 0.28, 260, 0, 1800));
 add(tone("ui.unlock", "sine", 660, 0.18, 0.26, 180, 0, 2000));
 
 export const FLOOR_GROOVES: FloorGroove[] = [
-  { id: "sanctuary", floor: 0, name: "Sanctuary", bpm: 68, notes: [220, 261.63, 329.63, 246.94], bass: 110, gain: 0.12 },
-  { id: "kiln", floor: 1, name: "Sunken Kiln", bpm: 86, notes: [146.83, 174.61, 196, 164.81], bass: 73.42, gain: 0.14 },
-  { id: "ossuary", floor: 2, name: "Glass Ossuary", bpm: 76, notes: [196, 233.08, 293.66, 246.94], bass: 98, gain: 0.13 },
-  { id: "vault", floor: 3, name: "Crown Vault", bpm: 94, notes: [164.81, 196, 246.94, 220], bass: 82.41, gain: 0.14 },
-  { id: "spire", floor: 4, name: "Astral Spire", bpm: 102, notes: [220, 277.18, 329.63, 369.99], bass: 110, gain: 0.15 },
+  { id: "sanctuary", floor: 0, name: "Sanctuary", bpm: 68, notes: [220, 261.63, 329.63, 246.94], bass: 110, gain: 0.12, wave: "sine" },
+  { id: "kiln", floor: 1, name: "Sunken Kiln", bpm: 92, notes: [146.83, 155.56, 174.61, 196], bass: 73.42, gain: 0.15, wave: "sawtooth" },
+  { id: "ossuary", floor: 2, name: "Glass Ossuary", bpm: 72, notes: [207.65, 246.94, 311.13, 277.18], bass: 103.83, gain: 0.12, wave: "sine" },
+  { id: "vault", floor: 3, name: "Crown Vault", bpm: 84, notes: [130.81, 164.81, 196, 246.94], bass: 65.41, gain: 0.14, wave: "square" },
+  { id: "spire", floor: 4, name: "Astral Spire", bpm: 108, notes: [233.08, 293.66, 349.23, 415.3], bass: 116.54, gain: 0.13, wave: "triangle" },
+  { id: "kiln-boss", floor: 1, name: "Kiln Heart", bpm: 118, notes: [110, 130.81, 146.83, 164.81], bass: 55, gain: 0.16, wave: "sawtooth", boss: true },
+  { id: "ossuary-boss", floor: 2, name: "Ossuary Heart", bpm: 96, notes: [185, 220, 277.18, 329.63], bass: 92.5, gain: 0.15, wave: "triangle", boss: true },
+  { id: "vault-boss", floor: 3, name: "Sovereign", bpm: 104, notes: [98, 123.47, 146.83, 185], bass: 49, gain: 0.16, wave: "square", boss: true },
+  { id: "spire-boss", floor: 4, name: "Mirror Twins", bpm: 124, notes: [261.63, 311.13, 392, 466.16], bass: 130.81, gain: 0.15, wave: "sawtooth", boss: true },
 ];
 
 export const MASTER_CHAIN = ["gain", "compressor", "limiter"] as const;
 
-export function grooveFor(floor: number, sanctuary: boolean): FloorGroove {
+export function grooveFor(floor: number, sanctuary: boolean, boss = false): FloorGroove {
   if (sanctuary) return FLOOR_GROOVES[0]!;
-  return FLOOR_GROOVES.find((g) => g.floor === floor) ?? FLOOR_GROOVES[1]!;
+  if (boss) return FLOOR_GROOVES.find((g) => g.boss && g.floor === floor) ?? FLOOR_GROOVES.find((g) => g.boss)!;
+  return FLOOR_GROOVES.find((g) => !g.boss && g.floor === floor) ?? FLOOR_GROOVES[1]!;
 }
 
 export function pitched(freq: number, rng: () => number = Math.random): number {
