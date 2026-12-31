@@ -14,6 +14,23 @@ export function easeOutCubic(t: number): number {
   return 1 - x * x * x;
 }
 
+export function dampAngle(current: number, target: number, lambda: number, dt: number): number {
+  if (dt <= 0 || lambda <= 0) return current;
+  let delta = target - current;
+  while (delta > Math.PI) delta -= Math.PI * 2;
+  while (delta < -Math.PI) delta += Math.PI * 2;
+  return current + delta * (1 - Math.exp(-lambda * dt));
+}
+
+/** Windup, smear, then recovery across a swing. */
+export function swingPhases(rawT: number): { wind: number; strike: number; recover: number; smear: number } {
+  const t = Math.max(0, Math.min(1, rawT));
+  const wind = t < 0.2 ? easeInOut(t / 0.2) : 1;
+  const strike = t < 0.2 ? 0 : t < 0.48 ? easeOutCubic((t - 0.2) / 0.28) : 1;
+  const recover = t < 0.48 ? 0 : easeInOut((t - 0.48) / 0.52);
+  return { wind, strike, recover, smear: strike * (1 - recover) };
+}
+
 export interface HeroPoseInput {
   id: "vex" | "bram";
   weapon: string;
@@ -64,7 +81,8 @@ export function heroPose(input: HeroPoseInput): HeroPose {
   const rate = vex ? 11 : 7.2;
   const stride = input.moving || input.dashing ? Math.sin(input.time * rate * (input.dashing ? 1.35 : 1)) : 0;
   let lean = input.dashing ? (vex ? 0.5 : 0.2) : input.moving ? (vex ? 0.28 : 0.07) * Math.min(1, input.speed / 180) : vex ? 0.05 : 0.012;
-  const bob = input.moving ? Math.abs(stride) * (vex ? 1.4 : 0.5) : Math.sin(input.time * (vex ? 2.6 : 1.5)) * (vex ? 0.38 : 0.1);
+  const footfall = input.moving || input.dashing ? Math.pow(Math.abs(stride), 1.55) : 0;
+  const bob = input.moving || input.dashing ? footfall * (vex ? 1.85 : 0.72) : Math.sin(input.time * (vex ? 2.6 : 1.5)) * (vex ? 0.38 : 0.1);
   const shoulder = vex ? Math.sin(input.time * 3.2) * 0.03 : Math.sin(input.time * 1.65) * (input.moving ? 0.1 : 0.04);
   const scarf = [0, 1, 2, 3, 4, 5].map((n) => {
     const flutter = Math.sin(input.time * (vex ? 4.6 : 1.7) + n * 0.72) * (vex ? 0.24 : 0.05);
@@ -81,8 +99,9 @@ export function heroPose(input: HeroPoseInput): HeroPose {
   let drop = 0;
   let style = input.moving ? (vex ? "agile-run" : "grounded-march") : vex ? "agile-idle" : "grounded-idle";
   const rawT = input.swinging ? Math.max(0, Math.min(1, input.swingT)) : -1;
-  const t = rawT >= 0 ? easeInOut(rawT) : -1;
-  const swingBlend = rawT >= 0 ? Math.sin(Math.min(1, rawT) * Math.PI) : 0;
+  const phase = rawT >= 0 ? swingPhases(rawT) : null;
+  const t = phase ? phase.strike * (1 - phase.recover) + phase.recover * 0.15 : -1;
+  const swingBlend = phase ? phase.smear : 0;
 
   if (input.guarding && input.weapon === "aegis") {
     style = "aegis-brace";
@@ -94,82 +113,88 @@ export function heroPose(input: HeroPoseInput): HeroPose {
     const weapon = input.weapon;
     const locoLX = armLX;
     const locoRX = armRX;
+    const wind = phase?.wind ?? 0;
+    const strike = phase?.strike ?? 0;
+    const recover = phase?.recover ?? 0;
+    const smear = phase?.smear ?? 0;
+    const arc = strike * (1 - recover);
     if (weapon === "twinblades") {
       if (input.combo === 0) {
         style = "cross-rend";
-        armLX = 1.25 - t * 2.5;
-        armRX = -1.25 + t * 2.5;
-        armLY = 0.85 - t * 1.7;
-        armRY = -0.85 + t * 1.7;
-        slash = 1.45;
+        armLX = mix(0.2, 1.35, wind) + mix(0, -2.6, arc) + recover * 0.4;
+        armRX = mix(-0.2, -1.35, wind) + mix(0, 2.6, arc) - recover * 0.4;
+        armLY = mix(0, 0.9, wind) - arc * 1.6;
+        armRY = mix(0, -0.9, wind) + arc * 1.6;
+        slash = 0.25 + smear * 1.35;
       } else if (input.combo % 2 === 1) {
         style = "x-left";
-        armLX = -1.35 + t * 2.6;
-        armLY = 0.65 - t * 1.3;
-        slash = 1;
+        armLX = mix(-0.2, -1.45, wind) + arc * 2.7 - recover * 0.5;
+        armLY = mix(0, 0.7, wind) - arc * 1.25;
+        slash = smear * 1.15;
       } else {
         style = "x-right";
-        armRX = -1.35 + t * 2.6;
-        armRY = -0.65 + t * 1.3;
-        slash = 1;
+        armRX = mix(0.2, -1.45, wind) + arc * 2.7 - recover * 0.5;
+        armRY = mix(0, -0.7, wind) + arc * 1.25;
+        slash = smear * 1.15;
       }
     } else if (weapon === "glaive") {
       if (input.combo === 0) {
         style = "whirlwind";
-        armRX = -0.35 + Math.sin(t * Math.PI * 2) * 1.5;
-        armRY = t * 3.2;
-        armLX = 0.7 - t * 1.3;
-        slash = 1.65;
+        armRX = -0.35 - wind * 0.8 + Math.sin(arc * Math.PI * 2) * 1.55;
+        armRY = wind * -0.6 + arc * 3.2;
+        armLX = 0.7 - arc * 1.3;
+        slash = 0.2 + smear * 1.55;
       } else {
         style = "glaive-arc";
-        armRX = -1.65 + t * 2.9;
-        armRY = -1.15 + t * 2.3;
-        slash = 1.15;
+        armRX = mix(-0.3, -1.75, wind) + arc * 3.05 - recover * 0.45;
+        armRY = mix(0, -1.2, wind) + arc * 2.35;
+        slash = smear * 1.25;
       }
     } else if (weapon === "chakrams") {
-      style = rawT < 0.55 ? "discus-throw" : "chakram-recall";
-      armRX = rawT < 0.55 ? -0.35 - t * 1.7 : -1.35 + (t - 0.55) * 2.5;
-      armRY = rawT < 0.55 ? -0.85 : 0.45;
-      armLX = rawT < 0.55 ? 0.55 : -0.25;
-      slash = rawT < 0.55 ? 0.35 : 0.95;
+      style = rawT < 0.48 ? "discus-throw" : "chakram-recall";
+      armRX = rawT < 0.48 ? mix(-0.2, -0.55, wind) - arc * 1.55 : -1.4 + recover * 1.5;
+      armRY = rawT < 0.48 ? -0.35 - wind * 0.55 : 0.2 + recover * 0.3;
+      armLX = rawT < 0.48 ? 0.35 + wind * 0.25 : -0.15;
+      slash = rawT < 0.48 ? 0.15 + smear * 0.45 : 0.35 + recover * 0.4;
     } else if (weapon === "aegis") {
       style = "aegis-bash";
-      armLX = -0.15 - Math.sin(t * Math.PI) * 0.85;
-      armLY = Math.sin(t * Math.PI) * 0.35;
-      slash = 0.5;
+      armLX = -0.15 - wind * 0.25 - smear * 0.85;
+      armLY = smear * 0.35;
+      slash = smear * 0.55;
     } else if (weapon === "greathammer") {
-      style = rawT < 0.42 ? "hammer-windup" : "hammer-smash";
-      armRX = rawT < 0.42 ? -0.35 - (t / 0.42) * 2.05 : -2.4 + ((t - 0.42) / 0.58) * 3.2;
-      armRY = rawT < 0.42 ? -0.15 : 0.4;
-      slash = rawT < 0.42 ? 0.12 : 1.35;
+      style = strike < 0.35 ? "hammer-windup" : "hammer-smash";
+      armRX = mix(-0.25, -2.35, wind) + arc * 3.15 - recover * 0.4;
+      armRY = wind * -0.2 + arc * 0.45;
+      slash = wind * 0.08 + smear * 1.35;
+      lean += wind * 0.12 - smear * 0.08;
     } else if (weapon === "halberd") {
       if (input.combo === 0) {
         style = "halberd-ward";
-        armRX = -0.45 + t * 1.9;
-        armRY = -1.45 + t * 2.7;
-        slash = 1.2;
+        armRX = mix(-0.2, -0.7, wind) + arc * 2.05 - recover * 0.35;
+        armRY = mix(0, -1.5, wind) + arc * 2.7;
+        slash = smear * 1.25;
       } else {
         style = "halberd-thrust";
-        armRX = -0.55 - Math.sin(t * Math.PI) * 0.35;
+        armRX = -0.35 - wind * 0.45 - smear * 0.4;
         armRY = 0.1;
-        slash = 0.72;
+        slash = smear * 0.78;
       }
     } else if (weapon === "sword") {
       style = input.combo % 2 === 0 ? "sword-slash" : "sword-return";
       const dir = input.combo % 2 === 0 ? 1 : -1;
-      armRX = -1.55 * dir + t * 2.9 * dir;
-      armRY = -0.55 * dir + t * 1.2 * dir;
-      armLX = 0.25 - t * 0.4;
-      slash = 1.2;
-      lean += 0.08 * swingBlend;
+      armRX = mix(-0.25 * dir, -1.7 * dir, wind) + arc * 3.05 * dir - recover * 0.35 * dir;
+      armRY = mix(0, -0.7 * dir, wind) + arc * 1.35 * dir;
+      armLX = 0.2 - arc * 0.45;
+      slash = 0.12 + smear * 1.25;
+      lean += wind * 0.04 + smear * 0.1;
     } else if (weapon === "rifle") {
       style = "rifle-shot";
-      const kick = Math.sin(easeOutCubic(rawT) * Math.PI);
-      armRX = -0.15 - kick * 0.72;
+      const kick = wind * 0.18 + smear * 0.85;
+      armRX = -0.12 - kick * 0.78;
       armRY = 0.08;
-      armLX = 0.42 + kick * 0.18;
-      slash = kick * 0.55;
-      lean -= kick * 0.12;
+      armLX = 0.38 + kick * 0.2;
+      slash = smear * 0.62;
+      lean -= kick * 0.14;
     }
     armLX = mix(locoLX, armLX, 0.72 + swingBlend * 0.28);
     armRX = mix(locoRX, armRX, 0.72 + swingBlend * 0.28);

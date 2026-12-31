@@ -68,6 +68,18 @@ describe("readable combat animation", () => {
     expect(heroPose({ id: "bram", weapon: "rifle", ...moving, downed: true }).style).toBe("bram-bleed");
   });
 
+  it("winds a sword up, smears the cut, then recovers", () => {
+    const wind = heroPose({ id: "vex", weapon: "sword", ...moving, swinging: true, swingT: 0.08, combo: 0 });
+    const cut = heroPose({ id: "vex", weapon: "sword", ...moving, swinging: true, swingT: 0.36, combo: 0 });
+    const recover = heroPose({ id: "vex", weapon: "sword", ...moving, swinging: true, swingT: 0.92, combo: 0 });
+    expect(wind.armRX).toBeLessThan(cut.armRX);
+    expect(cut.slash).toBeGreaterThan(wind.slash);
+    expect(cut.slash).toBeGreaterThan(recover.slash);
+    const planted = heroPose({ id: "vex", weapon: "sword", ...moving, time: 0 });
+    const footfall = heroPose({ id: "vex", weapon: "sword", ...moving, time: Math.PI / 22 });
+    expect(footfall.bob).toBeGreaterThan(planted.bob);
+  });
+
   it("telegraphs elite and boss attacks in the body pose", () => {
     expect(foePose("kilnSpitter", 1, 0.4, 1).style).toBe("kilnSpitter-telegraph");
     expect(foePose("solis", 1, 0.4, 1).hop).toBeGreaterThan(foePose("solis", 1, 0, 1).hop);

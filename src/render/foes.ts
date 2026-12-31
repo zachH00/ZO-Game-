@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GEO, glow, put, std } from "./kit";
 import { facingYaw } from "./coords";
-import { expDamp, foePose } from "./motion";
+import { dampAngle, expDamp, foePose } from "./motion";
 import type { Enemy } from "../sim/types";
 
 export interface FoeRig {
@@ -17,8 +17,11 @@ export interface FoeRig {
   lastFlash: boolean;
   hitFlash: number;
   flashMats: { mat: THREE.MeshStandardMaterial; emissive: THREE.Color; intensity: number }[];
-  smooth: { bob: number; lean: number; shield: number; spin: number; hop: number; squat: number; lantern: number };
+  smooth: { bob: number; lean: number; shield: number; spin: number; hop: number; squat: number; lantern: number; yaw: number; yawReady: boolean };
 }
+
+export const HIT_FLASH = 0.08;
+const HIT_TINT = new THREE.Color("#ffd2c4");
 
 const SHADOW_MAT = new THREE.MeshBasicMaterial({ color: "#000", transparent: true, opacity: 0.35 });
 SHADOW_MAT.userData.shared = true;
@@ -77,9 +80,17 @@ function paintHp(canvas: HTMLCanvasElement, ratio: number, flash: boolean, enemy
 }
 
 function eyes(root: THREE.Object3D, color: string, y: number, z: number, spread = 1.6): void {
-  const mat = glow(color, 3.2);
-  put(root, GEO.sphere, mat, -spread, y, z, 0.9, 0.72, 0.55, false);
-  put(root, GEO.sphere, mat, spread, y, z, 0.9, 0.72, 0.55, false);
+  const mat = glow(color, 2.15);
+  put(root, GEO.sphere, mat, -spread, y, z, 0.72, 0.58, 0.42, false);
+  put(root, GEO.sphere, mat, spread, y, z, 0.72, 0.58, 0.42, false);
+}
+
+function teeth(root: THREE.Object3D, mat: THREE.Material, y: number, z: number, count = 3): void {
+  for (let i = 0; i < count; i++) {
+    const x = (i - (count - 1) / 2) * 1.15;
+    const tooth = put(root, GEO.cone, mat, x, y, z, 0.38, 1.35, 0.32, false);
+    tooth.rotation.x = Math.PI;
+  }
 }
 
 function hide(color: string, rough = 0.62): THREE.MeshStandardMaterial {
@@ -101,42 +112,58 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     const cloth = hide("#e07048", 0.7);
     const ember = glow("#ff7a3c", 1.9);
     const bone = hide("#e8d2b0", 0.45);
-    core = put(root, GEO.capsule, body, 0, 13.2, 0.4, 5.2, 10.6, 4.4);
-    put(root, GEO.sphere, cloth, 0, 16.8, 1.8, 5.4, 4.2, 3.4);
-    put(root, GEO.sphereHi, body, 0.4, 24.8, 1.2, 4.6, 4.2, 4.4);
-    put(root, GEO.cone, bone, -3.4, 29.4, -0.2, 1.15, 7.6, 1.15).rotation.z = 0.35;
-    put(root, GEO.cone, bone, 3.6, 29.2, -0.2, 1.15, 7.2, 1.15).rotation.z = -0.4;
-    eyes(root, "#ffd0a0", 25.1, 4.6, 1.55);
-    put(root, GEO.capsule, body, -6.2, 12.4, 1.2, 1.8, 6.6, 1.8).rotation.z = 0.4;
-    put(root, GEO.capsule, body, 6.4, 12.2, 1.4, 1.8, 6.8, 1.8).rotation.z = -0.35;
-    const dagger = put(root, GEO.cone, ember, 8.2, 9.4, 5.2, 0.9, 9.4, 0.9, false);
+    core = put(root, GEO.capsule, body, 0, 12.4, 1.1, 4.4, 9.4, 3.6);
+    put(root, GEO.sphere, cloth, 0.2, 16.2, 2.4, 4.6, 3.4, 3.1);
+    put(root, GEO.sphereHi, body, 0.6, 23.6, 2.4, 4.1, 3.7, 4.2);
+    put(root, GEO.box, hide("#2a100c", 0.5), 0.6, 22.4, 5.6, 3.4, 1.5, 1.6);
+    teeth(root, bone, 21.5, 6.3, 4);
+    const hornL = put(root, GEO.cone, bone, -2.8, 28.6, 0.4, 0.95, 8.4, 0.95);
+    hornL.rotation.z = 0.55;
+    hornL.rotation.x = -0.35;
+    const hornR = put(root, GEO.cone, bone, 3.8, 28.4, 0.4, 0.95, 8.1, 0.95);
+    hornR.rotation.z = -0.62;
+    hornR.rotation.x = -0.35;
+    eyes(root, "#ffd0a0", 24.2, 5.8, 1.45);
+    put(root, GEO.capsule, body, -5.6, 12.8, 2.2, 1.55, 6.2, 1.55).rotation.z = 0.55;
+    put(root, GEO.capsule, body, 6.1, 12.4, 2.4, 1.55, 6.4, 1.55).rotation.z = -0.5;
+    const dagger = put(root, GEO.cone, ember, 8.4, 9.2, 6.1, 0.85, 9.6, 0.85, false);
     dagger.rotation.x = Math.PI / 2;
     extras.push(dagger);
-    put(root, GEO.capsule, body, -2.4, 5.6, 0.6, 1.9, 5.6, 1.9);
-    put(root, GEO.capsule, body, 2.6, 5.6, 0.4, 1.9, 5.6, 1.9);
-    put(root, GEO.cone, body, 0, 14.5, -5.6, 1.3, 9.5, 1.3).rotation.x = 1.15;
+    put(root, GEO.capsule, body, -2.2, 5.4, 0.8, 1.7, 5.4, 1.7);
+    put(root, GEO.capsule, body, 2.5, 5.4, 0.6, 1.7, 5.4, 1.7);
+    put(root, GEO.cone, body, 0, 13.6, -5.2, 1.15, 8.6, 1.15).rotation.x = 1.25;
     barY = 40;
   } else if (kind === "kilnSpitter") {
     const body = hide("#e09040", 0.5);
     const ember = glow("#ffb15a", 2.1);
-    core = put(root, GEO.sphere, body, 0, 15.5, 0, 7.4, 8.2, 6.8);
-    put(root, GEO.sphereHi, body, 0, 26.8, 0.6, 5.2, 4.8, 5.4);
-    put(root, GEO.cone, body, -3.2, 31.6, -0.4, 1.15, 5.8, 1.15);
-    put(root, GEO.cone, body, 3.2, 31.6, -0.4, 1.15, 5.8, 1.15);
-    eyes(root, "#ffe8b0", 27.1, 4.8, 1.75);
-    const snout = put(root, GEO.cyl, ember, 0, 25.6, 8.2, 1.9, 10.2, 1.9, false);
+    core = put(root, GEO.cyl, body, 0, 12.6, 0.4, 6.2, 11.4, 5.4);
+    put(root, GEO.sphere, body, 0, 18.6, 1.2, 6.4, 4.2, 5.2);
+    put(root, GEO.sphereHi, body, 0.3, 25.4, 2.2, 4.6, 4.1, 4.8);
+    const hornL = put(root, GEO.cone, hide("#6a3018", 0.45), -3.4, 30.2, 0.2, 1.05, 6.6, 1.05);
+    hornL.rotation.z = 0.48;
+    hornL.rotation.x = -0.4;
+    const hornR = put(root, GEO.cone, hide("#6a3018", 0.45), 3.6, 30.1, 0.2, 1.05, 6.4, 1.05);
+    hornR.rotation.z = -0.52;
+    hornR.rotation.x = -0.4;
+    eyes(root, "#ffe8b0", 25.8, 6.1, 1.65);
+    put(root, GEO.box, hide("#3a180c", 0.5), 0.2, 23.6, 6.2, 3.6, 1.7, 2.2);
+    teeth(root, hide("#f0d8b0", 0.4), 22.7, 7.1, 4);
+    const snout = put(root, GEO.cyl, ember, 0.2, 24.4, 9.4, 1.55, 8.6, 1.55, false);
     snout.rotation.x = Math.PI / 2;
     extras.push(snout);
-    put(root, GEO.sphere, ember, 0, 25.6, 13.4, 1.5, 1.5, 1.5, false);
-    put(root, GEO.capsule, body, -5.4, 8.2, 0.4, 2.1, 6.4, 2.1);
-    put(root, GEO.capsule, body, 5.4, 8.2, 0.4, 2.1, 6.4, 2.1);
+    put(root, GEO.sphere, ember, 0.2, 24.4, 14.1, 1.25, 1.25, 1.25, false);
+    put(root, GEO.capsule, body, -5.1, 7.6, 0.6, 1.9, 6.2, 1.9);
+    put(root, GEO.capsule, body, 5.2, 7.6, 0.6, 1.9, 6.2, 1.9);
     barY = 44;
   } else if (kind === "shieldedRusher") {
     const iron = plate("#9aa6b4");
     const rim = plate("#d5dee8");
-    core = put(root, GEO.capsule, iron, 0, 15.6, 0, 5.4, 12.2, 4.8);
-    put(root, GEO.sphere, iron, 0, 27.4, 0.2, 4.4, 4.6, 4.4);
-    eyes(root, "#ffe7a3", 27.6, 4.1, 1.45);
+    core = put(root, GEO.capsule, iron, 0, 15.2, 0.4, 5.1, 11.6, 4.4);
+    put(root, GEO.sphere, iron, 0.2, 26.8, 0.8, 4.2, 4.3, 4.2);
+    put(root, GEO.box, plate("#2a3038"), 0.2, 26.6, 4.3, 4.4, 0.7, 0.7);
+    put(root, GEO.cone, rim, -2.6, 30.6, -0.4, 0.85, 4.6, 0.85).rotation.z = 0.4;
+    put(root, GEO.cone, rim, 2.8, 30.5, -0.4, 0.85, 4.4, 0.85).rotation.z = -0.42;
+    eyes(root, "#ffe7a3", 26.9, 4.4, 1.35);
     const shield = put(root, GEO.sphere, rim, 0, 16.2, 7.8, 8.4, 9.2, 1.6);
     put(root, GEO.sphere, glow("#e8c27a", 1.1), 0, 16.2, 8.8, 2.1, 2.1, 0.5, false);
     extras.push(shield);
@@ -150,6 +177,7 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     core = put(root, GEO.octa, crystal, 0, 18, 0, 8.4, 12.4, 8.4, false);
     put(root, GEO.icosa, dark, 0, 18, 0, 5.2, 5.2, 5.2);
     eyes(root, "#f0d8ff", 20.6, 6.4, 1.8);
+    teeth(root, glow("#f0d8ff", 1.4), 18.4, 7.2, 3);
     extras.push(put(root, GEO.octa, crystal, -8.8, 15.4, 2.2, 2.8, 8.8, 2.8, false));
     extras.push(put(root, GEO.octa, crystal, 8.8, 16.6, -1.2, 2.8, 9.4, 2.8, false));
     extras.push(put(root, GEO.torus, glow("#e0c0ff", 1.9), 0, 18, 0, 12.8, 12.8, 12.8, false));
@@ -159,6 +187,8 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     const rift = glow("#d0a8ff", 2.3);
     core = put(root, GEO.capsule, body, 0, 20, 0, 3.2, 18.4, 2.8);
     put(root, GEO.octa, rift, 0, 33.4, 0, 3.6, 6.8, 3.6, false);
+    put(root, GEO.cone, rift, -2.4, 36.6, -0.4, 0.7, 5.2, 0.7, false).rotation.z = 0.45;
+    put(root, GEO.cone, rift, 2.4, 36.6, -0.4, 0.7, 5.2, 0.7, false).rotation.z = -0.45;
     eyes(root, "#f0d8ff", 32.4, 3.2, 1.2);
     const scytheL = put(root, GEO.crescent, rift, -8.2, 17.2, 2.4, 9.2, 9.2, 9.2, false);
     scytheL.rotation.z = 0.9;
@@ -176,6 +206,7 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     put(root, GEO.sphere, iron, 0, 34.6, 0, 4.3, 5.2, 4.3);
     put(root, GEO.box, gold, 0, 39.4, 0, 8.4, 1.2, 8.4);
     put(root, GEO.cone, gold, 0, 43.2, 0, 1.4, 5.4, 1.4);
+    put(root, GEO.box, plate("#1c2228"), 0, 34.5, 4.1, 4.6, 0.7, 0.55);
     eyes(root, "#ffe7a3", 34.8, 4.2, 1.55);
     const shield = put(root, GEO.box, steel, 0, 18.5, 9.4, 15.2, 27, 1.8);
     shield.rotation.x = -0.06;
@@ -192,6 +223,8 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     core = put(root, GEO.cone, robe, 0, 16.5, 0, 12.4, 28, 12.4);
     put(root, GEO.sphere, robe, 0, 32.4, 0, 5.1, 5.3, 5.1);
     put(root, GEO.octa, crystal, 0, 36.6, 0, 2.8, 5.6, 2.8, false);
+    put(root, GEO.cone, robe, -3.2, 36.4, -0.6, 1.1, 5.4, 1.1).rotation.z = 0.5;
+    put(root, GEO.cone, robe, 3.2, 36.4, -0.6, 1.1, 5.4, 1.1).rotation.z = -0.5;
     eyes(root, "#f4e0ff", 32.6, 4.4, 1.5);
     extras.push(put(root, GEO.torus, glow("#d7b8ff", 2.1), 0, 20, 0, 13.4, 13.4, 13.4, false));
     extras.push(put(root, GEO.octa, crystal, -10, 21, 2, 2.1, 6.2, 2.1, false));
@@ -205,6 +238,9 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     const bowl = put(root, GEO.cyl, ember, 0, 21.4, 0, 7.6, 3.6, 7.6, false);
     extras.push(bowl);
     put(root, GEO.sphere, ember, 0, 25.2, 0, 3.6, 3.2, 3.6, false);
+    eyes(root, "#ffd0a0", 16.4, 10.4, 3.4);
+    put(root, GEO.cone, bronze, -6.4, 20.6, -1.2, 1.1, 5.2, 1.1).rotation.z = 0.5;
+    put(root, GEO.cone, bronze, 6.4, 20.6, -1.2, 1.1, 5.2, 1.1).rotation.z = -0.5;
     put(root, GEO.sphere, bronze, -11, 6.2, 0, 3.4, 3.2, 4.2);
     put(root, GEO.sphere, bronze, 11, 6.2, 0, 3.4, 3.2, 4.2);
     barY = 40;
@@ -374,28 +410,38 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     lastFlash: false,
     hitFlash: 0,
     flashMats,
-    smooth: { bob: 0, lean: 0, shield: 9, spin: 0, hop: 0, squat: 0, lantern: 0 },
+    smooth: { bob: 0, lean: 0, shield: 9, spin: 0, hop: 0, squat: 0, lantern: 0, yaw: 0, yawReady: false },
   };
 }
 
 export function updateFoe(rig: FoeRig, e: Enemy, time: number, split: boolean, dt = 1 / 60): void {
   rig.root.position.set(e.x, 0, e.y);
-  rig.root.rotation.y = facingYaw(e.facing);
+  const yaw = facingYaw(e.facing);
+  if (!rig.smooth.yawReady) {
+    rig.smooth.yaw = yaw;
+    rig.smooth.yawReady = true;
+  } else {
+    rig.smooth.yaw = dampAngle(rig.smooth.yaw, yaw, 10, dt);
+  }
+  rig.root.rotation.y = rig.smooth.yaw;
   const ratio = Math.max(0, e.hp / e.maxHp);
-  if (ratio < rig.lastHp - 0.004) rig.hitFlash = 0.16;
+  if (ratio < rig.lastHp - 0.004) rig.hitFlash = HIT_FLASH;
   if (rig.hitFlash > 0) rig.hitFlash -= dt;
-  const flashOn = rig.hitFlash > 0 || e.stunned > 0;
+  const hitAmt = rig.hitFlash > 0 ? Math.min(1, rig.hitFlash / HIT_FLASH) : 0;
+  const stunAmt = e.stunned > 0 ? 0.32 : 0;
+  const tint = Math.max(hitAmt, stunAmt);
   for (const slot of rig.flashMats) {
-    if (flashOn) {
-      slot.mat.emissive.set("#fff4d0");
-      slot.mat.emissiveIntensity = Math.max(slot.intensity, 1.6);
+    if (tint > 0) {
+      slot.mat.emissive.copy(slot.emissive).lerp(HIT_TINT, 0.45 * tint);
+      slot.mat.emissiveIntensity = slot.intensity + 0.42 * tint;
     } else {
       slot.mat.emissive.copy(slot.emissive);
       slot.mat.emissiveIntensity = slot.intensity;
     }
   }
-  const stagger = rig.hitFlash > 0 ? 1.05 : 1;
-  rig.root.scale.setScalar(((rig.root.userData.baseScale as number) ?? 2.2) * stagger);
+  const squash = hitAmt;
+  const base = (rig.root.userData.baseScale as number) ?? 2.2;
+  rig.root.scale.set(base * (1 + squash * 0.07), base * (1 - squash * 0.1), base * (1 + squash * 0.07));
   const pose = foePose(e.kind, time, e.telegraph, e.phase, e.id);
   const smooth = rig.smooth;
   smooth.bob = expDamp(smooth.bob, pose.bob, 9, dt);
