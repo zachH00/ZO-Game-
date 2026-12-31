@@ -25,7 +25,7 @@ export function toonRamp(): THREE.DataTexture {
 }
 
 const HULL_MAT = new THREE.MeshBasicMaterial({
-  color: 0x07050a,
+  color: 0x050308,
   side: THREE.BackSide,
 });
 HULL_MAT.userData.shared = true;
@@ -141,19 +141,30 @@ export function inkHero(rig: {
   weaponR: THREE.Object3D;
 }): void {
   applyToonShading(rig.root);
-  addMergedHull(rig.body, 0.82, [rig.armL, rig.armR, rig.legL, rig.legR, rig.cloak, rig.weaponL, rig.weaponR]);
-  addMergedHull(rig.armL, 0.52, [rig.weaponL]);
-  addMergedHull(rig.armR, 0.52, [rig.weaponR]);
-  addMergedHull(rig.legL, 0.52);
-  addMergedHull(rig.legR, 0.52);
-  addMergedHull(rig.cloak, 0.62);
+  addMergedHull(rig.body, 1.55, [rig.armL, rig.armR, rig.legL, rig.legR, rig.cloak, rig.weaponL, rig.weaponR]);
+  addMergedHull(rig.armL, 1.05, [rig.weaponL]);
+  addMergedHull(rig.armR, 1.05, [rig.weaponR]);
+  addMergedHull(rig.legL, 1.05);
+  addMergedHull(rig.legR, 1.05);
+  addMergedHull(rig.cloak, 1.25);
   refreshWeaponInk(rig);
   rig.root.userData.inked = true;
 }
 
 export function inkFoe(root: THREE.Object3D, core?: THREE.Object3D): void {
   applyToonShading(root);
-  addMergedHull(core ?? root, 0.95);
+  const skip: THREE.Object3D[] = [];
+  root.traverse((obj) => {
+    if (obj === root || obj === core) return;
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) {
+      if ((obj as THREE.Sprite).isSprite) skip.push(obj);
+      return;
+    }
+    const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    if (mat?.transparent || mesh.userData.noInk) skip.push(mesh);
+  });
+  addMergedHull(root, 1.55, skip);
 }
 
 export function refreshWeaponInk(rig: { weaponL: THREE.Object3D; weaponR: THREE.Object3D }): void {
@@ -166,6 +177,6 @@ export function refreshWeaponInk(rig: { weaponL: THREE.Object3D; weaponR: THREE.
     weapon.userData.inkMerged = false;
     const visibleKids = weapon.children.filter((child) => child.visible);
     if (!visibleKids.length) continue;
-    addMergedHull(weapon, 0.42);
+    addMergedHull(weapon, 0.78);
   }
 }

@@ -419,6 +419,9 @@ export class Renderer {
     tier: QualityTier;
     meshes: number;
     instanced: number;
+    visible: number;
+    hulls: number;
+    casters: number;
   } {
     const info = this.renderer.info;
     const counts = this.countMeshes();
@@ -703,7 +706,7 @@ export class Renderer {
     }
     this.hemi.color.set(look.sun);
     this.hemi.groundColor.set(look.fill);
-    this.hemi.intensity = biome === "ossuary" ? 1.12 : biome === "kiln" ? 0.92 : 1.08;
+    this.hemi.intensity = biome === "ossuary" ? 0.92 : biome === "kiln" ? 0.82 : 0.98;
     this.sun.color.set(look.sunColor);
     this.sun.intensity = biome === "ossuary" ? 1.52 : biome === "kiln" ? 1.38 : 1.68;
     const rimColor = biome === "kiln" ? 0xffc8a0 : biome === "ossuary" ? 0xb8f0ff : biome === "spire" ? 0xf0c56a : 0xd8c8ff;

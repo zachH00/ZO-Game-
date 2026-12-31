@@ -35,7 +35,7 @@ function capMaterial(mat: THREE.Material): void {
     }
     if (basic.transparent && basic.opacity > 0.62) basic.opacity = 0.62;
   }
-  if (mat.blending === THREE.AdditiveBlending) {
+  if (mat.blending === THREE.AdditiveBlending && !mat.userData.keepGlow) {
     const color = (mat as THREE.MeshBasicMaterial).color;
     const luma = color ? color.r * 0.2126 + color.g * 0.7152 + color.b * 0.0722 : 0.5;
     const cap = luma > 0.7 ? 0.34 : 0.46;
@@ -209,7 +209,7 @@ export class BlobShadows {
   private mat = new THREE.MeshBasicMaterial({
     color: 0x020104,
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.92,
     depthWrite: false,
   });
 
@@ -236,7 +236,7 @@ export class BlobShadows {
     for (let i = 0; i < n; i++) {
       const spot = spots[i]!;
       this.dummy.position.set(spot.x, 0.14, spot.z);
-      this.dummy.scale.set(spot.r * 1.38, spot.r * 1.02, 1);
+      this.dummy.scale.set(spot.r * 1.62, spot.r * 1.18, 1);
       this.dummy.rotation.set(-Math.PI / 2, 0, 0);
       this.dummy.updateMatrix();
       this.mesh.setMatrixAt(i, this.dummy.matrix);

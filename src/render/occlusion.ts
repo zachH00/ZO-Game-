@@ -56,7 +56,7 @@ export interface PillarFade {
 export function enableInstanceFade(mat: THREE.Material): void {
   if (mat.userData.instanceFade) return;
   mat.userData.instanceFade = true;
-  mat.transparent = true;
+  mat.transparent = false;
   const previous = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     previous?.call(mat, shader, renderer);
@@ -65,7 +65,10 @@ export function enableInstanceFade(mat: THREE.Material): void {
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvInstanceFade = instanceFade;");
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nvarying float vInstanceFade;")
-      .replace("#include <dithering_fragment>", "gl_FragColor.a *= vInstanceFade;\n#include <dithering_fragment>");
+      .replace(
+        "#include <dithering_fragment>",
+        "if (vInstanceFade < 0.98) {\n  float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);\n  if (dither > vInstanceFade) discard;\n}\n#include <dithering_fragment>",
+      );
   };
   mat.customProgramCacheKey = () => `${mat.type}-instance-fade`;
   mat.needsUpdate = true;

@@ -127,7 +127,7 @@ export class Worldscape {
     const floorMaps = sanctuary
       ? stoneTiles({ base: "#6a4634", grout: "#2a1810", accent: "#e8c27a", crack: "#1a100c", rune: "#ff9a4a", gold: "#e8c27a", seed: 11 })
       : biome === "ossuary"
-        ? stoneTiles({ base: "#14242c", grout: "#070e12", accent: "#9aeeff", crack: "#081418", rune: "#d8f6ff", vein: "#7ec8d8", seed: 23 })
+        ? stoneTiles({ base: "#0e1a22", grout: "#050a0e", accent: "#9aeeff", crack: "#061014", rune: "#d8f6ff", vein: "#7ec8d8", seed: 23 })
         : biome === "vault"
           ? stoneTiles({ base: "#241830", grout: "#0c0814", accent: "#e8c27a", crack: "#08060c", rune: "#e8c27a", gold: "#f0d090", seed: 31 })
           : biome === "spire"
@@ -315,8 +315,8 @@ export class Worldscape {
     buttress.castShadow = true;
     this.root.add(buttress);
 
-    if (!sanctuary) {
-      const crown = new THREE.MeshBasicMaterial({ color: this.biome === "kiln" ? "#0a0606" : "#08060c", fog: true });
+    if (!sanctuary && this.biome !== "kiln") {
+      const crown = new THREE.MeshBasicMaterial({ color: "#08060c", fog: true });
       const stacks = new THREE.InstancedMesh(GEO.box, crown, 7);
       const caps = new THREE.InstancedMesh(GEO.box, crown, 7);
       for (let i = 0; i < 7; i++) {
@@ -458,18 +458,50 @@ export class Worldscape {
       put(this.root, GEO.box, silhouette, 640, 108, vistaZ - 18, 260, 216, 30, false);
       put(this.root, GEO.circle, glow("#ff9a4a", 2, 0.55), 640, 116, vistaZ - 2, 50, 64, 1, false);
     } else if (biome === "kiln") {
-      const midSilhouette = new THREE.MeshBasicMaterial({ color: "#140a08", fog: true });
-      const farBoxes = new THREE.InstancedMesh(GEO.box, farSilhouette, 7);
-      const farStacks = new THREE.InstancedMesh(GEO.cyl, farSilhouette, 7);
+      const sky = new THREE.Mesh(
+        new THREE.PlaneGeometry(2600, 640),
+        new THREE.ShaderMaterial({
+          uniforms: {
+            uTop: { value: new THREE.Color("#2a0c08") },
+            uBot: { value: new THREE.Color("#ff6a28") },
+          },
+          vertexShader: `
+            varying vec2 vUv;
+            void main() {
+              vUv = uv;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+          `,
+          fragmentShader: `
+            uniform vec3 uTop;
+            uniform vec3 uBot;
+            varying vec2 vUv;
+            void main() {
+              float g = smoothstep(0.0, 0.72, vUv.y);
+              vec3 col = mix(uBot, uTop, g);
+              gl_FragColor = vec4(col, 1.0);
+            }
+          `,
+          depthWrite: false,
+          fog: false,
+        }),
+      );
+      sky.position.set(640, 210, farZ - 90);
+      sky.userData.noInk = true;
+      this.root.add(sky);
+      const farSilhouetteKiln = new THREE.MeshBasicMaterial({ color: "#3a1810", fog: true });
+      const midSilhouette = new THREE.MeshBasicMaterial({ color: "#1c0c08", fog: true });
+      const farBoxes = new THREE.InstancedMesh(GEO.box, farSilhouetteKiln, 7);
+      const farStacks = new THREE.InstancedMesh(GEO.cyl, farSilhouetteKiln, 7);
       for (let i = 0; i < 7; i++) {
-        const h = 188 + (i % 4) * 30;
+        const h = 228 + (i % 4) * 36;
         dummy.rotation.set(0, 0, 0);
         dummy.position.set(10 + i * 185, h * 0.42, farZ - 40);
-        dummy.scale.set(68, h, 24);
+        dummy.scale.set(78, h, 24);
         dummy.updateMatrix();
         farBoxes.setMatrixAt(i, dummy.matrix);
-        dummy.position.set(10 + i * 185, h * 0.42 + 36, farZ - 40);
-        dummy.scale.set(12, 56, 12);
+        dummy.position.set(10 + i * 185, h * 0.42 + 42, farZ - 40);
+        dummy.scale.set(14, 68, 14);
         dummy.updateMatrix();
         farStacks.setMatrixAt(i, dummy.matrix);
       }
@@ -482,7 +514,7 @@ export class Worldscape {
       const fissures = new THREE.InstancedMesh(GEO.box, glow(accent, 2, 0.62), 5);
       for (let i = 0; i < 6; i++) {
         const x = 40 + i * 220;
-        const h = 236 + (i % 3) * 32;
+        const h = 268 + (i % 3) * 38;
         dummy.rotation.set(0, 0, 0);
         dummy.position.set(x + 30, (h - 36) * 0.5, vistaZ - 28);
         dummy.scale.set(40, h - 36, 30);
@@ -538,7 +570,7 @@ export class Worldscape {
             void main() {
               float wave = sin(vUv.x * 28.0 + uTime * 1.6) * 0.5 + sin(vUv.y * 18.0 - uTime * 1.1) * 0.5;
               float band = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.55, vUv.y);
-              gl_FragColor = vec4(1.0, 0.55, 0.28, (0.16 + wave * 0.07) * band);
+              gl_FragColor = vec4(1.0, 0.55, 0.28, (0.28 + wave * 0.12) * band);
             }
           `,
           transparent: true,
@@ -546,7 +578,9 @@ export class Worldscape {
           blending: THREE.AdditiveBlending,
         }),
       );
-      haze.position.set(640, 70, minZ - 70);
+      haze.position.set(640, 86, minZ - 48);
+      haze.userData.keepGlow = true;
+      (haze.material as THREE.ShaderMaterial).userData.keepGlow = true;
       haze.userData.dynamic = true;
       haze.name = "heatHaze";
       this.root.add(haze);
