@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { escapeHtml } from "../src/escapeHtml";
+import { escapeHtml } from "../src/escape";
 import { joinCodeFromSearch } from "../src/net/invite";
 import { normalizeRoomCode } from "../src/net/protocol";
 

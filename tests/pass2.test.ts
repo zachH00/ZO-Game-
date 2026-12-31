@@ -83,6 +83,7 @@ describe("online draft pick protocol", () => {
     expect(pick?.t).toBe("draftPick");
     expect(parseNetMessage(JSON.stringify({ t: "draftPick", owner: "bram" }))).toBeNull();
     expect(parseNetMessage(JSON.stringify({ t: "draftOffer", owner: "vex", kind: "boon", picks: "nope" }))).toBeNull();
+    expect(parseNetMessage(JSON.stringify({ t: "draftOffer", owner: "bram", kind: "boon", picks: [{ id: "bram-slam", name: "Wide Shatter" }] }))).toBeNull();
   });
 
   it("rejects a pick that was not offered or is not Bram's turn", () => {
