@@ -18,19 +18,19 @@ export interface GearTier {
 }
 
 export const SWORD_TIERS: GearTier[] = [
-  { tier: 1, name: "Iron Sword", damage: 12, reach: 58, blurb: "12 dmg" },
-  { tier: 2, name: "Steel Blade", damage: 18, reach: 64, blurb: "18 dmg" },
-  { tier: 3, name: "Knight Sword", damage: 26, reach: 70, blurb: "26 dmg" },
-  { tier: 4, name: "Rune Cleaver", damage: 36, reach: 78, blurb: "36 dmg" },
-  { tier: 5, name: "Emberbrand", damage: 48, reach: 86, blurb: "48 dmg" },
+  { tier: 1, name: "Iron Sword", damage: 13, reach: 60, blurb: "13 dmg" },
+  { tier: 2, name: "Steel Blade", damage: 16, reach: 63, blurb: "16 dmg" },
+  { tier: 3, name: "Knight Sword", damage: 21, reach: 68, blurb: "21 dmg" },
+  { tier: 4, name: "Rune Cleaver", damage: 27, reach: 74, blurb: "27 dmg" },
+  { tier: 5, name: "Emberbrand", damage: 34, reach: 80, blurb: "34 dmg" },
 ];
 
 export const GUN_TIERS: GearTier[] = [
-  { tier: 1, name: "Flintlock", damage: 11, reach: 220, blurb: "11 dmg" },
-  { tier: 2, name: "Hunter Rifle", damage: 17, reach: 250, blurb: "17 dmg" },
-  { tier: 3, name: "Repeater", damage: 24, reach: 270, blurb: "24 dmg" },
-  { tier: 4, name: "Scatter Cannon", damage: 32, reach: 240, blurb: "32 dmg" },
-  { tier: 5, name: "Ember Cannon", damage: 44, reach: 290, blurb: "44 dmg" },
+  { tier: 1, name: "Flintlock", damage: 13, reach: 220, blurb: "13 dmg" },
+  { tier: 2, name: "Hunter Rifle", damage: 17, reach: 245, blurb: "17 dmg" },
+  { tier: 3, name: "Repeater", damage: 22, reach: 265, blurb: "22 dmg" },
+  { tier: 4, name: "Scatter Cannon", damage: 27, reach: 236, blurb: "27 dmg" },
+  { tier: 5, name: "Ember Cannon", damage: 33, reach: 285, blurb: "33 dmg" },
 ];
 
 export interface UpgradeChoice {
@@ -77,19 +77,32 @@ export function addXp(state: ProgressState, amount: number): ProgressState {
   return next;
 }
 
-export function levelChoices(state: ProgressState): UpgradeChoice[] {
-  const picks: UpgradeChoice[] = [];
-  if (state.swordTier < SWORD_TIERS.length) {
-    const next = swordGear(state.swordTier + 1);
-    picks.push({ id: "sword", name: next.name, stat: `${next.damage} dmg · farther slash`, icon: "sword" });
-  }
-  if (state.gunTier < GUN_TIERS.length) {
+function gearPick(state: ProgressState): UpgradeChoice | null {
+  const swordOpen = state.swordTier < SWORD_TIERS.length;
+  const gunOpen = state.gunTier < GUN_TIERS.length;
+  if (!swordOpen && !gunOpen) return null;
+  const preferGun = gunOpen && (!swordOpen || state.gunTier < state.swordTier || (state.gunTier === state.swordTier && state.level % 2 === 0));
+  if (preferGun) {
     const next = gunGear(state.gunTier + 1);
-    picks.push({ id: "gun", name: next.name, stat: `${next.damage} dmg · farther shot`, icon: "gun" });
+    return { id: "gun", name: next.name, stat: `${next.damage} dmg · farther shot`, icon: "gun" };
   }
-  picks.push({ id: "vitality", name: "+24 HP", stat: "Both heroes tougher", icon: "heart" });
-  picks.push({ id: "dash", name: "Quick Dash", stat: "Faster dash recover", icon: "dash" });
-  picks.push({ id: "power", name: "Heavy Hits", stat: "+18% damage", icon: "power" });
+  const next = swordGear(state.swordTier + 1);
+  return { id: "sword", name: next.name, stat: `${next.damage} dmg · farther slash`, icon: "sword" };
+}
+
+export function levelChoices(state: ProgressState): UpgradeChoice[] {
+  const stats: UpgradeChoice[] = [
+    { id: "vitality", name: "+24 HP", stat: "Both heroes tougher", icon: "heart" },
+    { id: "dash", name: "Quick Dash", stat: "Faster dash recover", icon: "dash" },
+    { id: "power", name: "Heavy Hits", stat: "+18% damage", icon: "power" },
+  ];
+  const picks: UpgradeChoice[] = [];
+  const gear = gearPick(state);
+  if (gear) picks.push(gear);
+  const start = Math.max(0, state.level - 2) % stats.length;
+  for (let i = 0; i < stats.length && picks.length < 3; i++) {
+    picks.push(stats[(start + i) % stats.length]!);
+  }
   return picks.slice(0, 3);
 }
 
@@ -125,4 +138,8 @@ export function xpForKill(kind: string, boss: boolean): number {
   if (boss) return 36;
   if (kind === "cinderWarden" || kind === "ironPhalanx" || kind === "hexWeaver") return 14;
   return 8;
+}
+
+export function weaponDps(damage: number, attackCd: number): number {
+  return damage / Math.max(0.05, attackCd);
 }

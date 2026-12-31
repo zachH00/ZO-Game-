@@ -619,7 +619,7 @@ export class CombatWorld {
           vx: Math.cos(p.facing + spread) * 520,
           vy: Math.sin(p.facing + spread) * 520,
           r: 5 + this.progress.gunTier,
-          damage: 11 * this.hitMul() * gearDamageMul(this.progress, "bram"),
+          damage: WEAPONS.rifle.damage * this.hitMul() * gearDamageMul(this.progress, "bram"),
           life: gun.reach / 520,
           from: "vex",
           hostile: false,
