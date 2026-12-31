@@ -15,7 +15,6 @@ import { godResist } from "./settings";
 import { Telemetry } from "./telemetry";
 import { aspectsFor, type AspectId } from "./sim/aspects";
 import { BOND_NODES, PERK_PAIRS, TRIALS, buyBond, choosePerk, favorDraft, forgeMods, freshMeta, grantPayout, loadMeta, saveMeta, toggleTrial, trialHeat, type MetaState } from "./meta";
-import { escapeHtml } from "./escape";
 import { acceptDraftPick, applySnapshot, buildSnapshot, makeRoomCode, normalizeRoomCode, partnerDriver, type NetMessage } from "./net/protocol";
 import { NetSession } from "./net/session";
 import { Renderer } from "./render/renderer";
@@ -37,7 +36,7 @@ import {
 import { thinkPartner } from "./sim/ai";
 import { adaptFloor, createDuoStats, type FloorAdapt } from "./sim/director";
 import { puzzleObjective } from "./sim/puzzles";
-import { guideTarget, keycapLabels, liveObjective, SANCTUARY_BUTTONS, TITLE_BUTTONS, titleClick } from "./ux";
+import { guideTarget, keycapLabels, liveObjective, titleClick } from "./ux";
 import type { CharId } from "./sim/types";
 import { gunGear, levelChoices, swordGear, xpToNext, type UpgradeChoice } from "./sim/progress";
 import { WEAPONS, type WeaponId } from "./sim/weapons";
@@ -240,8 +239,15 @@ export class Game {
     const shakeWrap = document.createElement("label");
     shakeWrap.id = "shakeWrap";
     shakeWrap.className = "shake-pill";
-    shakeWrap.innerHTML = `Shake<input id="shakeSlider" type="range" min="0" max="1.5" step="0.05" value="${this.lookTune.shake}">`;
-    const shakeSlider = shakeWrap.querySelector("input");
+    shakeWrap.append("Shake");
+    const shakeSlider = document.createElement("input");
+    shakeSlider.id = "shakeSlider";
+    shakeSlider.type = "range";
+    shakeSlider.min = "0";
+    shakeSlider.max = "1.5";
+    shakeSlider.step = "0.05";
+    shakeSlider.value = String(this.lookTune.shake);
+    shakeWrap.append(shakeSlider);
     shakeSlider?.addEventListener("input", () => {
       const value = Number(shakeSlider.value);
       this.settings.screenShake = value > 0;
@@ -1005,11 +1011,23 @@ export class Game {
     this.enterSanctuary();
   }
 
-  private abilitySlot(label: string, key: string, cd: number, max: number): string {
+  private abilitySlot(label: string, key: string, cd: number, max: number): HTMLDivElement {
     const ready = cd <= 0.02;
     const remain = ready ? 0 : Math.min(1, cd / Math.max(0.01, max));
     const pct = ready ? 100 : Math.max(0, 100 - remain * 100);
-    return `<div class="slot ${ready ? "ready" : ""}"><em class="sweep" style="--cd:${remain}"></em><b>${label}</b><span>${key}</span><i style="width:${pct}%"></i></div>`;
+    const slot = document.createElement("div");
+    slot.className = ready ? "slot ready" : "slot";
+    const sweep = document.createElement("em");
+    sweep.className = "sweep";
+    sweep.style.setProperty("--cd", String(remain));
+    const name = document.createElement("b");
+    name.textContent = label;
+    const bind = document.createElement("span");
+    bind.textContent = key;
+    const bar = document.createElement("i");
+    bar.style.width = `${pct}%`;
+    slot.append(sweep, name, bind, bar);
+    return slot;
   }
 
   private edge(now: Intent, prev: Intent): Intent {
@@ -1027,7 +1045,13 @@ export class Game {
     this.syncChrome();
     if (this.scene !== "combat") {
       if (this.hudKey !== `menu|${this.banterText}`) {
-        this.hud.innerHTML = this.banterText ? `<div class="banter-line">${escapeHtml(this.banterText)}</div>` : "";
+        this.hud.replaceChildren();
+        if (this.banterText) {
+          const line = document.createElement("div");
+          line.className = "banter-line";
+          line.textContent = this.banterText;
+          this.hud.append(line);
+        }
         this.hudKey = `menu|${this.banterText}`;
       }
       return;
@@ -1082,80 +1106,113 @@ export class Game {
       this.hud.innerHTML = `
       <div class="hud-top">
         <div class="portrait vex">
-          <div class="badge">${VEX_EMBLEM}</div>
+          <div class="badge" id="vexBadge"></div>
           <div>
-            <div class="name" id="vexName">Vex · ${swordName}${v.state !== "alive" ? " · DOWN" : ""}</div>
-            <div class="bar"><i id="vexHp" style="width:${(v.hp / v.maxHp) * 100}%"></i></div>
-            <div class="hpnum" id="vexHpNum">${Math.max(0, Math.ceil(v.hp))}/${v.maxHp}</div>
+            <div class="name" id="vexName"></div>
+            <div class="bar"><i id="vexHp"></i></div>
+            <div class="hpnum" id="vexHpNum"></div>
           </div>
         </div>
         <div class="mid-hud">
-          <div id="lvFloor">LV ${this.world.progress.level} · F${this.floor}</div>
-          <div class="xp-bar"><i id="xpFill" style="width:${(this.world.progress.xp / xpNeed) * 100}%"></i></div>
-          <div class="flask" id="flaskHud">Flask ${this.world.flask.charges}/${this.world.flask.maxCharges}</div>
+          <div id="lvFloor"></div>
+          <div class="xp-bar"><i id="xpFill"></i></div>
+          <div class="flask" id="flaskHud"></div>
         </div>
         <div class="portrait bram">
-          <div class="badge">${BRAM_EMBLEM}</div>
+          <div class="badge" id="bramBadge"></div>
           <div>
-            <div class="name" id="bramName">Bram · ${gunName}${b.state !== "alive" ? " · DOWN" : ""}</div>
-            <div class="bar"><i id="bramHp" style="width:${(b.hp / b.maxHp) * 100}%"></i></div>
-            <div class="hpnum" id="bramHpNum">${Math.max(0, Math.ceil(b.hp))}/${b.maxHp}</div>
+            <div class="name" id="bramName"></div>
+            <div class="bar"><i id="bramHp"></i></div>
+            <div class="hpnum" id="bramHpNum"></div>
           </div>
         </div>
       </div>
-      <div class="objective-pill" id="objectiveHud">${objective}</div>
-      ${
-        this.world.cleared && this.world.doors.length
-          ? `<div class="door-choice">${this.world.doors
-              .map((door, index) => `<button class="choice door-pick" data-door="${index}">${door.icon}</button>`)
-              .join("")}</div>`
-          : ""
-      }
-      ${puzzleLine && puzzleLine !== objective ? `<div class="puzzle-banner ${this.world.puzzle?.rewarded ? "open" : ""}">${puzzleLine}</div>` : ""}
-      ${
-        twins.length
-          ? `<div class="boss-bar twins">
-              <div class="boss-name">The Mirror Twins</div>
-              <div class="twin-tracks">
-                ${twins
-                  .map(
-                    (twin) => `<div class="twin-track ${twin.kind}"><span>${twin.kind === "solis" ? "Solis" : "Umbra"}</span><div class="boss-track"><i data-twin="${twin.kind}" style="width:${Math.max(0, (twin.hp / twin.maxHp) * 100)}%"></i></div></div>`,
-                  )
-                  .join("")}
-              </div>
-            </div>`
-          : boss
-            ? `<div class="boss-bar">
-              <div class="boss-name">${bossName}</div>
-              <div class="boss-track"><i id="bossHp" style="width:${Math.max(0, (boss.hp / boss.maxHp) * 100)}%"></i></div>
-            </div>`
-            : ""
-      }
-      ${
-        guide && screen
-          ? `<div class="guide-arrow ${guide.kind}" id="guideHud" style="left:${screen.x}px;top:${screen.y}px">${screen.onScreen ? "▼" : "➤"}</div>`
-          : ""
-      }
-      <div class="ability-bar" id="abilityHud">
-        ${this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Gun" : "Sword", "LMB", hero.attackCd, 0.38)}
-        ${this.abilitySlot("Dash", "Shift", hero.dashCd, 0.7)}
-        ${this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Blast" : "Cleave", "L", hero.abilityCd, 3.1)}
-        ${this.abilitySlot("Flask", "Space", this.world.flask.charges > 0 ? 0 : 1, 1)}
-      </div>
-      ${
-        this.showHints
-          ? `<div class="keycaps">${caps.map((cap) => `<span><kbd>${cap.key}</kbd>${cap.label}</span>`).join("")}</div>`
-          : ""
-      }
-      ${this.mode === "online" && !this.net.connected ? `<div class="link-lost">Link lost · AI partner</div>` : ""}
-      ${this.banterText ? `<div class="banter-line">${escapeHtml(this.banterText)}</div>` : ""}
+      <div class="objective-pill" id="objectiveHud"></div>
+      <div class="door-choice" id="doorChoice"></div>
+      <div class="puzzle-banner" id="puzzleBanner" hidden></div>
+      <div id="bossMount"></div>
+      <div class="guide-arrow" id="guideHud" hidden></div>
+      <div class="ability-bar" id="abilityHud"></div>
+      <div class="keycaps" id="keycaps"></div>
+      <div class="link-lost" id="linkLost" hidden>Link lost · AI partner</div>
+      <div class="banter-line" id="banterHud" hidden></div>
     `;
-      this.hud.querySelectorAll("[data-door]").forEach((el) => {
-        el.addEventListener("click", () => {
-          const index = Number((el as HTMLElement).dataset.door);
-          this.world.chooseDoor(index);
+      const vexBadge = this.hud.querySelector("#vexBadge");
+      const bramBadge = this.hud.querySelector("#bramBadge");
+      if (vexBadge) vexBadge.innerHTML = VEX_EMBLEM;
+      if (bramBadge) bramBadge.innerHTML = BRAM_EMBLEM;
+      const doors = this.hud.querySelector("#doorChoice");
+      if (doors && this.world.cleared) {
+        this.world.doors.forEach((door, index) => {
+          const button = document.createElement("button");
+          button.className = "choice door-pick";
+          button.dataset.door = String(index);
+          button.textContent = door.icon;
+          button.addEventListener("click", () => this.world.chooseDoor(index));
+          doors.append(button);
         });
-      });
+      }
+      const puzzleBanner = this.hud.querySelector<HTMLElement>("#puzzleBanner");
+      if (puzzleBanner && puzzleLine && puzzleLine !== objective) {
+        puzzleBanner.hidden = false;
+        puzzleBanner.className = this.world.puzzle?.rewarded ? "puzzle-banner open" : "puzzle-banner";
+        puzzleBanner.textContent = puzzleLine;
+      }
+      const bossMount = this.hud.querySelector("#bossMount");
+      if (bossMount && twins.length) {
+        const bar = document.createElement("div");
+        bar.className = "boss-bar twins";
+        const name = document.createElement("div");
+        name.className = "boss-name";
+        name.textContent = "The Mirror Twins";
+        const tracks = document.createElement("div");
+        tracks.className = "twin-tracks";
+        for (const twin of twins) {
+          const track = document.createElement("div");
+          track.className = twin.kind === "solis" ? "twin-track solis" : "twin-track umbra";
+          const label = document.createElement("span");
+          label.textContent = twin.kind === "solis" ? "Solis" : "Umbra";
+          const meter = document.createElement("div");
+          meter.className = "boss-track";
+          const fill = document.createElement("i");
+          fill.dataset.twin = twin.kind;
+          meter.append(fill);
+          track.append(label, meter);
+          tracks.append(track);
+        }
+        bar.append(name, tracks);
+        bossMount.append(bar);
+      } else if (bossMount && boss) {
+        const bar = document.createElement("div");
+        bar.className = "boss-bar";
+        const name = document.createElement("div");
+        name.className = "boss-name";
+        name.textContent = bossName;
+        const meter = document.createElement("div");
+        meter.className = "boss-track";
+        const fill = document.createElement("i");
+        fill.id = "bossHp";
+        meter.append(fill);
+        bar.append(name, meter);
+        bossMount.append(bar);
+      }
+      const capsRoot = this.hud.querySelector("#keycaps");
+      if (capsRoot && this.showHints) {
+        for (const cap of caps) {
+          const item = document.createElement("span");
+          const keyEl = document.createElement("kbd");
+          keyEl.textContent = cap.key;
+          item.append(keyEl, cap.label);
+          capsRoot.append(item);
+        }
+      }
+      const lost = this.hud.querySelector<HTMLElement>("#linkLost");
+      if (lost) lost.hidden = !(this.mode === "online" && !this.net.connected);
+      const banter = this.hud.querySelector<HTMLElement>("#banterHud");
+      if (banter && this.banterText) {
+        banter.hidden = false;
+        banter.textContent = this.banterText;
+      }
     }
     const setText = (id: string, text: string) => {
       const el = this.hud.querySelector(`#${id}`);
@@ -1184,7 +1241,8 @@ export class Game {
     if (guide && screen) {
       if (!guideEl) this.hudKey = "";
       else {
-        guideEl.className = `guide-arrow ${guide.kind}`;
+        guideEl.hidden = false;
+        guideEl.className = guide.kind === "revive" ? "guide-arrow revive" : guide.kind === "puzzle" ? "guide-arrow puzzle" : "guide-arrow portal";
         guideEl.style.left = `${screen.x}px`;
         guideEl.style.top = `${screen.y}px`;
         guideEl.textContent = screen.onScreen ? "▼" : "➤";
@@ -1192,12 +1250,12 @@ export class Game {
     } else if (guideEl) this.hudKey = "";
     const ability = this.hud.querySelector("#abilityHud");
     if (ability) {
-      ability.innerHTML = `
-        ${this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Gun" : "Sword", "LMB", hero.attackCd, 0.38)}
-        ${this.abilitySlot("Dash", "Shift", hero.dashCd, 0.7)}
-        ${this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Blast" : "Cleave", "L", hero.abilityCd, 3.1)}
-        ${this.abilitySlot("Flask", "Space", this.world.flask.charges > 0 ? 0 : 1, 1)}
-      `;
+      ability.replaceChildren(
+        this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Gun" : "Sword", "LMB", hero.attackCd, 0.38),
+        this.abilitySlot("Dash", "Shift", hero.dashCd, 0.7),
+        this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Blast" : "Cleave", "L", hero.abilityCd, 3.1),
+        this.abilitySlot("Flask", "Space", this.world.flask.charges > 0 ? 0 : 1, 1),
+      );
     }
   }
 
@@ -1209,21 +1267,24 @@ export class Game {
     if (this.scene === "title") {
       const code = this.previewCode || this.net.code;
       const status = this.previewStatus || this.net.detail || (this.onlineRole === "host" ? "Waiting for partner…" : "");
-      this.overlay.innerHTML = this.settingsOpen
-        ? this.settingsPanel()
-        : `
+      if (this.settingsOpen) this.overlay.replaceChildren(this.settingsPanel());
+      else {
+        this.overlay.innerHTML = `
         <div class="menu title-menu"><div class="panel title-panel">
           <h1>Vex & Bram</h1>
           <div class="title-actions">
-            <button class="primary jumbo" id="playSolo">${TITLE_BUTTONS[0].label}</button>
-            <button class="primary jumbo local" id="playLocal">${TITLE_BUTTONS[1].label}</button>
-            <button class="primary jumbo online" id="playOnline">${TITLE_BUTTONS[2].label}</button>
+            <button class="primary jumbo" id="playSolo">Play Solo</button>
+            <button class="primary jumbo local" id="playLocal">2P Local</button>
+            <button class="primary jumbo online" id="playOnline">Online Co-op</button>
             <button class="ghost jumbo" id="playSettings">Settings</button>
           </div>
-          <p class="pad-hint">${this.menuNav.usingPad ? "A confirm · B back" : "Press any button · arrows move"}</p>
+          <p class="pad-hint" id="padHint"></p>
           <p class="version-tag">v0.2 gameplay</p>
-        </div></div>
-        ${this.onlineOpen ? this.onlinePanel(code, status) : ""}`;
+        </div></div>`;
+        const hint = this.overlay.querySelector("#padHint");
+        if (hint) hint.textContent = this.menuNav.usingPad ? "A confirm · B back" : "Press any button · arrows move";
+        if (this.onlineOpen) this.overlay.append(this.onlinePanel(code, status));
+      }
       this.overlay.querySelector("#playSolo")?.addEventListener("click", () => {
         titleClick("playSolo");
         this.sfx.ui();
@@ -1258,23 +1319,23 @@ export class Game {
     if (this.scene === "sanctuary") {
       const code = this.previewCode || this.net.code;
       const status = this.previewStatus || this.net.detail || (this.onlineRole === "host" ? "Waiting for partner…" : "");
-      const hub = this.forgeOpen || this.onlineOpen || this.gearOpen
-        ? ""
-        : `<div class="menu"><div class="panel hub-panel">
+      this.overlay.replaceChildren();
+      if (!(this.forgeOpen || this.onlineOpen || this.gearOpen)) {
+        this.overlay.innerHTML = `
+        <div class="menu"><div class="panel hub-panel">
           <h2>Sanctuary</h2>
           <div class="hub-actions">
-            <button class="primary jumbo" id="descend">${SANCTUARY_BUTTONS[0]}</button>
-            <button class="ghost jumbo" id="forgeBtn">${SANCTUARY_BUTTONS[1]}</button>
-            <button class="ghost jumbo" id="onlineBtn">${SANCTUARY_BUTTONS[2]}</button>
-            <button class="ghost jumbo" id="gearBtn">${SANCTUARY_BUTTONS[3]}</button>
+            <button class="primary jumbo" id="descend">Start Run</button>
+            <button class="ghost jumbo" id="forgeBtn">Upgrades</button>
+            <button class="ghost jumbo" id="onlineBtn">Online Co-op</button>
+            <button class="ghost jumbo" id="gearBtn">Gear</button>
           </div>
           <button class="ghost back-link" id="rechoose">Title</button>
         </div></div>`;
-      this.overlay.innerHTML = `
-        ${hub}
-        ${this.forgeOpen ? this.forgePanel() : ""}
-        ${this.gearOpen ? this.gearPanel() : ""}
-        ${this.onlineOpen ? this.onlinePanel(code, status) : ""}`;
+      }
+      if (this.forgeOpen) this.overlay.append(this.forgePanel());
+      if (this.gearOpen) this.overlay.append(this.gearPanel());
+      if (this.onlineOpen) this.overlay.append(this.onlinePanel(code, status));
       this.overlay.querySelector("#descend")?.addEventListener("click", () => {
         this.forgeOpen = false;
         this.onlineOpen = false;
@@ -1343,19 +1404,26 @@ export class Game {
     if (this.scene === "level") {
       this.overlay.innerHTML = `
         <div class="menu"><div class="panel">
-          <h2>Level ${this.world.progress.level}</h2>
-          <div class="cards">
-            ${this.upgradePicks
-              .map(
-                (pick) =>
-                  `<button class="card gear" data-upgrade="${escapeHtml(pick.id)}"><em>${escapeHtml(pick.icon)}</em><strong>${escapeHtml(pick.name)}</strong><span>${escapeHtml(pick.stat)}</span></button>`,
-              )
-              .join("")}
-          </div>
+          <h2 id="levelTitle"></h2>
+          <div class="cards" id="levelCards"></div>
         </div></div>`;
-      this.overlay.querySelectorAll("[data-upgrade]").forEach((el) => {
-        el.addEventListener("click", () => this.pickUpgrade((el as HTMLElement).dataset.upgrade as UpgradeChoice["id"]));
-      });
+      const title = this.overlay.querySelector("#levelTitle");
+      if (title) title.textContent = `Level ${this.world.progress.level}`;
+      const cards = this.overlay.querySelector("#levelCards");
+      for (const pick of this.upgradePicks) {
+        const button = document.createElement("button");
+        button.className = "card gear";
+        button.dataset.upgrade = pick.id;
+        const icon = document.createElement("em");
+        icon.textContent = pick.icon;
+        const name = document.createElement("strong");
+        name.textContent = pick.name;
+        const stat = document.createElement("span");
+        stat.textContent = pick.stat;
+        button.append(icon, name, stat);
+        button.addEventListener("click", () => this.pickUpgrade(pick.id));
+        cards?.append(button);
+      }
       return;
     }
     if (this.scene === "draft" && this.onlineRole === "guest" && this.guestOffer?.kind !== "boon") {
@@ -1375,28 +1443,46 @@ export class Game {
     if (this.scene === "draft") {
       this.overlay.innerHTML = `
         <div class="menu"><div class="panel">
-          <h2>${this.draftOwner === "vex" ? "Vex" : "Bram"} pick</h2>
-          <div class="cards">
-            ${this.draftPicks
-              .map((b) => {
-                const rarity = boonRarity(b.id);
-                const need = b.tag === "duo" ? duoNeedLine(b) : "";
-                return `<button class="card ${rarity} ${boonKind(b.id)}" data-boon="${escapeHtml(b.id)}"><i class="boon-icon">${boonIcon(b.id)}</i><em>${boonKind(b.id) === "common" ? rarity : boonKind(b.id)}</em><strong>${escapeHtml(b.name)}</strong><span>${escapeHtml(b.desc)}</span>${need ? `<small>${escapeHtml(need)}</small>` : ""}</button>`;
-              })
-              .join("")}
-          </div>
+          <h2 id="draftTitle"></h2>
+          <div class="cards" id="draftCards"></div>
         </div></div>`;
-      this.overlay.querySelectorAll("[data-boon]").forEach((el) => {
-        el.addEventListener("click", () => this.pickBoon((el as HTMLElement).dataset.boon!));
-      });
+      const title = this.overlay.querySelector("#draftTitle");
+      if (title) title.textContent = `${this.draftOwner === "vex" ? "Vex" : "Bram"} pick`;
+      const cards = this.overlay.querySelector("#draftCards");
+      for (const boon of this.draftPicks) {
+        const rarity = boonRarity(boon.id);
+        const kind = boonKind(boon.id);
+        const button = document.createElement("button");
+        button.className = `card ${rarity} ${kind}`;
+        button.dataset.boon = boon.id;
+        const icon = document.createElement("i");
+        icon.className = "boon-icon";
+        icon.innerHTML = boonIcon(boon.id);
+        const em = document.createElement("em");
+        em.textContent = kind === "common" ? rarity : kind;
+        const name = document.createElement("strong");
+        name.textContent = boon.name;
+        const desc = document.createElement("span");
+        desc.textContent = boon.desc;
+        button.append(icon, em, name, desc);
+        if (boon.tag === "duo") {
+          const need = document.createElement("small");
+          need.textContent = duoNeedLine(boon);
+          button.append(need);
+        }
+        button.addEventListener("click", () => this.pickBoon(boon.id));
+        cards?.append(button);
+      }
       return;
     }
     if (this.scene === "adapt") {
       this.overlay.innerHTML = `
         <div class="menu"><div class="panel">
-          <h2>${escapeHtml(this.adapt?.telegraph ?? "Next floor")}</h2>
+          <h2 id="adaptTitle"></h2>
           <button class="primary jumbo" id="nextFloor">Continue</button>
         </div></div>`;
+      const title = this.overlay.querySelector("#adaptTitle");
+      if (title) title.textContent = this.adapt?.telegraph ?? "Next floor";
       this.overlay.querySelector("#nextFloor")?.addEventListener("click", () => this.continueAdapt());
       return;
     }
@@ -1419,96 +1505,233 @@ export class Game {
     }
   }
 
-  private forgePanel(): string {
+  private forgePanel(): HTMLDivElement {
     const heat = trialHeat(this.meta);
-    const pairRow = (id: string) => {
-      const pair = PERK_PAIRS.find((item) => item.id === id)!;
+    const sheet = document.createElement("div");
+    sheet.className = "forge-sheet";
+    const panel = document.createElement("div");
+    panel.className = "forge-panel";
+    const header = document.createElement("header");
+    const heading = document.createElement("h2");
+    heading.textContent = "Bond Forge";
+    const meta = document.createElement("p");
+    meta.className = "forge-meta";
+    meta.textContent = `Embers ${this.meta.embers} · Crowns ${this.meta.crowns} · Heat ${heat}${this.forgeNote ? ` · ${this.forgeNote}` : ""}`;
+    const close = document.createElement("button");
+    close.className = "ghost";
+    close.id = "closeForge";
+    close.textContent = "Close";
+    header.append(heading, meta, close);
+    const cols = document.createElement("div");
+    cols.className = "forge-cols";
+    const perks = document.createElement("section");
+    const perkTitle = document.createElement("h3");
+    perkTitle.textContent = "Perks";
+    perks.append(perkTitle);
+    for (const pair of PERK_PAIRS) {
       const unlocked = this.meta.unlocked.includes(pair.id);
       const side = this.meta.choice[pair.id] === "b" ? "b" : "a";
-      const cost = unlocked ? "Flip freely" : `${pair.costEmbers} Embers${pair.costCrowns ? ` · ${pair.costCrowns} Crown` : ""}`;
-      return `<article class="forge-card">
-        <p class="kicker">${pair.title}</p>
-        <div class="perk-row">
-          <button class="choice ${unlocked && side === "a" ? "selected" : ""}" data-perk="${pair.id}" data-side="a"><strong>${pair.a.name}</strong><span>${pair.a.blurb}</span></button>
-          <button class="choice ${unlocked && side === "b" ? "selected" : ""}" data-perk="${pair.id}" data-side="b"><strong>${pair.b.name}</strong><span>${pair.b.blurb}</span></button>
-        </div>
-        <em>${cost}</em>
-      </article>`;
-    };
-    const bonds = BOND_NODES.map((node) => {
+      const article = document.createElement("article");
+      article.className = "forge-card";
+      const kicker = document.createElement("p");
+      kicker.className = "kicker";
+      kicker.textContent = pair.title;
+      const row = document.createElement("div");
+      row.className = "perk-row";
+      for (const which of ["a", "b"] as const) {
+        const button = document.createElement("button");
+        button.className = unlocked && side === which ? "choice selected" : "choice";
+        button.dataset.perk = pair.id;
+        button.dataset.side = which;
+        const name = document.createElement("strong");
+        name.textContent = pair[which].name;
+        const blurb = document.createElement("span");
+        blurb.textContent = pair[which].blurb;
+        button.append(name, blurb);
+        row.append(button);
+      }
+      const cost = document.createElement("em");
+      cost.textContent = unlocked ? "Flip freely" : `${pair.costEmbers} Embers${pair.costCrowns ? ` · ${pair.costCrowns} Crown` : ""}`;
+      article.append(kicker, row, cost);
+      perks.append(article);
+    }
+    const bonds = document.createElement("section");
+    const bondTitle = document.createElement("h3");
+    bondTitle.textContent = "Bonds";
+    const bondStack = document.createElement("div");
+    bondStack.className = "forge-stack";
+    for (const node of BOND_NODES) {
       const owned = this.meta.bonds.includes(node.id);
-      return `<button class="choice ${owned ? "selected" : ""}" data-bond="${node.id}"><strong>${node.name}</strong><span>${node.blurb}</span><em>${owned ? "Forged" : `${node.costEmbers} Embers${node.costCrowns ? ` · ${node.costCrowns} Crown` : ""}`}</em></button>`;
-    }).join("");
-    const trials = TRIALS.map((trial) => {
+      const button = document.createElement("button");
+      button.className = owned ? "choice selected" : "choice";
+      button.dataset.bond = node.id;
+      const name = document.createElement("strong");
+      name.textContent = node.name;
+      const blurb = document.createElement("span");
+      blurb.textContent = node.blurb;
+      const cost = document.createElement("em");
+      cost.textContent = owned ? "Forged" : `${node.costEmbers} Embers${node.costCrowns ? ` · ${node.costCrowns} Crown` : ""}`;
+      button.append(name, blurb, cost);
+      bondStack.append(button);
+    }
+    bonds.append(bondTitle, bondStack);
+    const trials = document.createElement("section");
+    const trialTitle = document.createElement("h3");
+    trialTitle.textContent = "Trials";
+    const trialStack = document.createElement("div");
+    trialStack.className = "forge-stack";
+    for (const trial of TRIALS) {
       const on = this.meta.trials.includes(trial.id);
-      return `<button class="choice ${on ? "selected" : ""}" data-trial="${trial.id}"><strong>${trial.name}</strong><span>${trial.blurb}</span><em>Heat +${trial.heat}${on ? " · active" : ""}</em></button>`;
-    }).join("");
-    return `<div class="forge-sheet">
-      <div class="forge-panel">
-        <header>
-          <h2>Bond Forge</h2>
-          <p class="forge-meta">Embers ${this.meta.embers} · Crowns ${this.meta.crowns} · Heat ${heat}${this.forgeNote ? ` · ${this.forgeNote}` : ""}</p>
-          <button class="ghost" id="closeForge">Close</button>
-        </header>
-        <div class="forge-cols">
-          <section><h3>Perks</h3>${PERK_PAIRS.map((pair) => pairRow(pair.id)).join("")}</section>
-          <section><h3>Bonds</h3><div class="forge-stack">${bonds}</div></section>
-          <section><h3>Trials</h3><div class="forge-stack">${trials}</div><p class="heat-badge">Heat ${heat}</p></section>
-        </div>
-      </div>
-    </div>`;
+      const button = document.createElement("button");
+      button.className = on ? "choice selected" : "choice";
+      button.dataset.trial = trial.id;
+      const name = document.createElement("strong");
+      name.textContent = trial.name;
+      const blurb = document.createElement("span");
+      blurb.textContent = trial.blurb;
+      const heatLine = document.createElement("em");
+      heatLine.textContent = `Heat +${trial.heat}${on ? " · active" : ""}`;
+      button.append(name, blurb, heatLine);
+      trialStack.append(button);
+    }
+    const badge = document.createElement("p");
+    badge.className = "heat-badge";
+    badge.textContent = `Heat ${heat}`;
+    trials.append(trialTitle, trialStack, badge);
+    cols.append(perks, bonds, trials);
+    panel.append(header, cols);
+    sheet.append(panel);
+    return sheet;
   }
 
-  private gearPanel(): string {
-    const card = (id: WeaponId) => {
-      const w = WEAPONS[id];
-      const on = this.loadout[w.owner] === id;
-      return `<button class="choice ${on ? "selected" : ""}" data-weapon="${id}"><strong>${w.name}</strong><span>${w.style}</span></button>`;
+  private gearPanel(): HTMLDivElement {
+    const sheet = document.createElement("div");
+    sheet.className = "forge-sheet";
+    const panel = document.createElement("div");
+    panel.className = "online-panel gear-panel";
+    const heading = document.createElement("h2");
+    heading.textContent = "Gear";
+    panel.append(heading);
+    const addWeapons = (title: string, ids: WeaponId[]) => {
+      const label = document.createElement("h3");
+      label.textContent = title;
+      const stack = document.createElement("div");
+      stack.className = "forge-stack";
+      for (const id of ids) {
+        const weapon = WEAPONS[id];
+        const button = document.createElement("button");
+        button.className = this.loadout[weapon.owner] === id ? "choice selected" : "choice";
+        button.dataset.weapon = id;
+        const name = document.createElement("strong");
+        name.textContent = weapon.name;
+        const style = document.createElement("span");
+        style.textContent = weapon.style;
+        button.append(name, style);
+        stack.append(button);
+      }
+      panel.append(label, stack);
     };
-    return `<div class="forge-sheet">
-      <div class="online-panel gear-panel">
-        <h2>Gear</h2>
-        <h3>Vex</h3>
-        <div class="forge-stack">${(["sword", "twinblades", "glaive", "chakrams"] as WeaponId[]).map(card).join("")}</div>
-        <h3>Bram</h3>
-        <div class="forge-stack">${(["rifle", "aegis", "greathammer", "halberd"] as WeaponId[]).map(card).join("")}</div>
-        <h3>Aspects</h3>
-        <div class="forge-stack">${(["vex", "bram"] as CharId[])
-          .flatMap((owner) =>
-            aspectsFor(this.loadout[owner]).map((aspect) => {
-              const on = this.aspects[owner] === aspect.id;
-              return `<button class="choice ${on ? "selected" : ""}" data-aspect="${aspect.id}" data-owner="${owner}"><strong>${aspect.name}</strong><span>${aspect.desc}</span></button>`;
-            }),
-          )
-          .join("")}</div>
-        <button class="ghost" id="closeGear">Close</button>
-      </div>
-    </div>`;
+    addWeapons("Vex", ["sword", "twinblades", "glaive", "chakrams"]);
+    addWeapons("Bram", ["rifle", "aegis", "greathammer", "halberd"]);
+    const aspectTitle = document.createElement("h3");
+    aspectTitle.textContent = "Aspects";
+    const aspects = document.createElement("div");
+    aspects.className = "forge-stack";
+    for (const owner of ["vex", "bram"] as CharId[]) {
+      for (const aspect of aspectsFor(this.loadout[owner])) {
+        const button = document.createElement("button");
+        button.className = this.aspects[owner] === aspect.id ? "choice selected" : "choice";
+        button.dataset.aspect = aspect.id;
+        button.dataset.owner = owner;
+        const name = document.createElement("strong");
+        name.textContent = aspect.name;
+        const desc = document.createElement("span");
+        desc.textContent = aspect.desc;
+        button.append(name, desc);
+        aspects.append(button);
+      }
+    }
+    const close = document.createElement("button");
+    close.className = "ghost";
+    close.id = "closeGear";
+    close.textContent = "Close";
+    panel.append(aspectTitle, aspects, close);
+    sheet.append(panel);
+    return sheet;
   }
 
-  private settingsPanel(): string {
-    const row = (id: string, label: string, value: number, max = 1) =>
-      `<label class="setting-row"><span>${label}</span><input type="range" min="0" max="${max}" step="0.01" data-setting="${id}" value="${value}" /><b>${value.toFixed(2)}</b></label>`;
-    return `<div class="menu"><div class="panel settings-panel">
-      <h2>Settings</h2>
-      ${row("music", "Music", this.settings.music)}
-      ${row("sfx", "SFX", this.settings.sfx)}
-      ${row("ui", "UI", this.settings.ui)}
-      ${row("deadzone", "Deadzone", this.settings.deadzone, 0.45)}
-      <label class="setting-row"><span>Shake</span><input type="range" min="0" max="1.5" step="0.05" data-shake="${this.lookTune.shake}" value="${this.lookTune.shake}" /><b>${this.lookTune.shake.toFixed(2)}</b></label>
-      <button class="choice ${this.settings.screenShake ? "selected" : ""}" data-toggle="screenShake">Screen shake</button>
-      <button class="choice ${this.settings.damageNumbers ? "selected" : ""}" data-toggle="damageNumbers">Damage numbers</button>
-      <button class="choice ${this.settings.reducedMotion ? "selected" : ""}" data-toggle="reducedMotion">Reduced motion</button>
-      <button class="choice ${this.settings.colorblind ? "selected" : ""}" data-toggle="colorblind">Colorblind telegraphs</button>
-      <button class="choice ${this.settings.holdGuard ? "selected" : ""}" data-toggle="holdGuard">Hold guard</button>
-      <button class="choice ${this.settings.haptics ? "selected" : ""}" data-toggle="haptics">Haptics</button>
-      <button class="choice ${this.settings.godMode ? "selected" : ""}" data-toggle="godMode">God Mode ${Math.round(godResist(true, this.settings.godFails) * 100)}%</button>
-      <h3>Keys</h3>
-      ${Object.entries(this.settings.keys)
-        .map(([action, code]) => `<button class="choice" data-remap="${action}">${action}: ${this.remapWait === action ? "press a key" : code}</button>`)
-        .join("")}
-      <button class="ghost" id="closeSettings">Close</button>
-    </div></div>`;
+  private settingsPanel(): HTMLDivElement {
+    const menu = document.createElement("div");
+    menu.className = "menu";
+    const panel = document.createElement("div");
+    panel.className = "panel settings-panel";
+    const heading = document.createElement("h2");
+    heading.textContent = "Settings";
+    panel.append(heading);
+    const row = (id: string, label: string, value: number, max = 1) => {
+      const wrap = document.createElement("label");
+      wrap.className = "setting-row";
+      const name = document.createElement("span");
+      name.textContent = label;
+      const input = document.createElement("input");
+      input.type = "range";
+      input.min = "0";
+      input.max = String(max);
+      input.step = "0.01";
+      input.dataset.setting = id;
+      input.value = String(value);
+      const readout = document.createElement("b");
+      readout.textContent = value.toFixed(2);
+      wrap.append(name, input, readout);
+      return wrap;
+    };
+    panel.append(row("music", "Music", this.settings.music), row("sfx", "SFX", this.settings.sfx), row("ui", "UI", this.settings.ui), row("deadzone", "Deadzone", this.settings.deadzone, 0.45));
+    const shake = document.createElement("label");
+    shake.className = "setting-row";
+    const shakeName = document.createElement("span");
+    shakeName.textContent = "Shake";
+    const shakeInput = document.createElement("input");
+    shakeInput.type = "range";
+    shakeInput.min = "0";
+    shakeInput.max = "1.5";
+    shakeInput.step = "0.05";
+    shakeInput.dataset.shake = String(this.lookTune.shake);
+    shakeInput.value = String(this.lookTune.shake);
+    const shakeRead = document.createElement("b");
+    shakeRead.textContent = this.lookTune.shake.toFixed(2);
+    shake.append(shakeName, shakeInput, shakeRead);
+    panel.append(shake);
+    const toggle = (key: string, label: string, on: boolean) => {
+      const button = document.createElement("button");
+      button.className = on ? "choice selected" : "choice";
+      button.dataset.toggle = key;
+      button.textContent = label;
+      panel.append(button);
+    };
+    toggle("screenShake", "Screen shake", this.settings.screenShake);
+    toggle("damageNumbers", "Damage numbers", this.settings.damageNumbers);
+    toggle("reducedMotion", "Reduced motion", this.settings.reducedMotion);
+    toggle("colorblind", "Colorblind telegraphs", this.settings.colorblind);
+    toggle("holdGuard", "Hold guard", this.settings.holdGuard);
+    toggle("haptics", "Haptics", this.settings.haptics);
+    toggle("godMode", `God Mode ${Math.round(godResist(true, this.settings.godFails) * 100)}%`, this.settings.godMode);
+    const keysTitle = document.createElement("h3");
+    keysTitle.textContent = "Keys";
+    panel.append(keysTitle);
+    for (const [action, code] of Object.entries(this.settings.keys)) {
+      const button = document.createElement("button");
+      button.className = "choice";
+      button.dataset.remap = action;
+      button.textContent = `${action}: ${this.remapWait === action ? "press a key" : code}`;
+      panel.append(button);
+    }
+    const close = document.createElement("button");
+    close.className = "ghost";
+    close.id = "closeSettings";
+    close.textContent = "Close";
+    panel.append(close);
+    menu.append(panel);
+    return menu;
   }
 
   private bindSettings(): void {
@@ -1560,41 +1783,99 @@ export class Game {
     });
   }
 
-  private onlinePanel(code: string, status: string): string {
+  private onlinePanel(code: string, status: string): HTMLDivElement {
     const room = this.onlineTab === "room";
-    return `<div class="forge-sheet">
-      <div class="online-panel">
-        <h2>Online Co-op</h2>
-        <div class="row">
-          <button class="choice ${room ? "selected" : ""}" id="tabRoom">Host / Join</button>
-          <button class="choice ${room ? "" : "selected"}" id="tabSdp">SDP fallback</button>
-          <button class="ghost" id="closeOnline">Close</button>
-        </div>
-        ${
-          room
-            ? `<div class="room-code" id="roomCode">${escapeHtml(code || "------")}</div>
-               <p class="status-line">${escapeHtml(status || "Host or join")}</p>
-               <div class="row">
-                 <button class="primary" id="hostRoom">Host Room</button>
-                 <button class="ghost" id="copyCode">Copy</button>
-                 <button class="ghost" id="copyInvite">Copy invite link</button>
-                 <button class="ghost" id="shareInvite">Share invite</button>
-               </div>
-               <form class="join-row" id="joinForm">
-                 <input id="joinCode" maxlength="6" placeholder="6-character code" autocomplete="off" />
-                 <button class="primary" type="submit">Join as Bram</button>
-               </form>`
-            : `<label>Offer<textarea id="sdpOffer">${escapeHtml(this.sdpOffer)}</textarea></label>
-               <label>Answer<textarea id="sdpAnswer">${escapeHtml(this.sdpAnswer)}</textarea></label>
-               <div class="row">
-                 <button class="primary" id="makeOffer">Create offer</button>
-                 <button class="ghost" id="makeAnswer">Create answer</button>
-                 <button class="ghost" id="takeAnswer">Apply answer</button>
-               </div>
-               <p class="status-line">${escapeHtml(status)}</p>`
-        }
-      </div>
-    </div>`;
+    const sheet = document.createElement("div");
+    sheet.className = "forge-sheet";
+    const panel = document.createElement("div");
+    panel.className = "online-panel";
+    const heading = document.createElement("h2");
+    heading.textContent = "Online Co-op";
+    const tabs = document.createElement("div");
+    tabs.className = "row";
+    const tabRoom = document.createElement("button");
+    tabRoom.className = room ? "choice selected" : "choice";
+    tabRoom.id = "tabRoom";
+    tabRoom.textContent = "Host / Join";
+    const tabSdp = document.createElement("button");
+    tabSdp.className = room ? "choice" : "choice selected";
+    tabSdp.id = "tabSdp";
+    tabSdp.textContent = "SDP fallback";
+    const close = document.createElement("button");
+    close.className = "ghost";
+    close.id = "closeOnline";
+    close.textContent = "Close";
+    tabs.append(tabRoom, tabSdp, close);
+    panel.append(heading, tabs);
+    if (room) {
+      const roomCode = document.createElement("div");
+      roomCode.className = "room-code";
+      roomCode.id = "roomCode";
+      roomCode.textContent = code || "------";
+      const line = document.createElement("p");
+      line.className = "status-line";
+      line.textContent = status || "Host or join";
+      const actions = document.createElement("div");
+      actions.className = "row";
+      for (const [id, label, primary] of [
+        ["hostRoom", "Host Room", true],
+        ["copyCode", "Copy", false],
+        ["copyInvite", "Copy invite link", false],
+        ["shareInvite", "Share invite", false],
+      ] as const) {
+        const button = document.createElement("button");
+        button.id = id;
+        button.className = primary ? "primary" : "ghost";
+        button.textContent = label;
+        actions.append(button);
+      }
+      const form = document.createElement("form");
+      form.className = "join-row";
+      form.id = "joinForm";
+      const input = document.createElement("input");
+      input.id = "joinCode";
+      input.maxLength = 6;
+      input.placeholder = "6-character code";
+      input.autocomplete = "off";
+      const join = document.createElement("button");
+      join.className = "primary";
+      join.type = "submit";
+      join.textContent = "Join as Bram";
+      form.append(input, join);
+      panel.append(roomCode, line, actions, form);
+    } else {
+      const offerLabel = document.createElement("label");
+      offerLabel.append("Offer");
+      const offer = document.createElement("textarea");
+      offer.id = "sdpOffer";
+      offer.value = this.sdpOffer;
+      offerLabel.append(offer);
+      const answerLabel = document.createElement("label");
+      answerLabel.append("Answer");
+      const answer = document.createElement("textarea");
+      answer.id = "sdpAnswer";
+      answer.value = this.sdpAnswer;
+      answerLabel.append(answer);
+      const actions = document.createElement("div");
+      actions.className = "row";
+      for (const [id, label, primary] of [
+        ["makeOffer", "Create offer", true],
+        ["makeAnswer", "Create answer", false],
+        ["takeAnswer", "Apply answer", false],
+      ] as const) {
+        const button = document.createElement("button");
+        button.id = id;
+        button.className = primary ? "primary" : "ghost";
+        button.textContent = label;
+        actions.append(button);
+      }
+      const line = document.createElement("p");
+      line.className = "status-line";
+      line.textContent = status;
+      panel.append(offerLabel, answerLabel, actions, line);
+    }
+    sheet.append(panel);
+    return sheet;
   }
 
   private bindForge(): void {

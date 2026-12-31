@@ -16,6 +16,8 @@ describe("invite links", () => {
     expect(inviteUrl("KILN42", "https://vex.example")).toBe("https://vex.example/?join=KILN42");
     expect(joinCodeFromSearch("?join=kiln42")).toBe("KILN42");
     expect(joinCodeFromSearch("?join=no")).toBeNull();
+    expect(joinCodeFromSearch("?join=KILN4!")).toBeNull();
+    expect(joinCodeFromSearch("?join=<script>")).toBeNull();
   });
 });
 

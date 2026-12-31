@@ -10,15 +10,17 @@ export class DebugPanel {
     this.root = document.createElement("div");
     this.root.id = "debugPanel";
     this.root.hidden = true;
-    this.root.innerHTML = `
-      <strong>Look tune · F9</strong>
-      ${slider("exposure", "Exposure", 0.4, 2.2, 0.01, 1)}
-      ${slider("bloom", "Bloom", 0, 2.5, 0.01, 1)}
-      ${slider("grade", "Grade", 0, 2, 0.01, 1)}
-      ${slider("fog", "Fog", 0, 2.5, 0.01, 1)}
-      ${slider("rim", "Rim", 0, 3, 0.01, 1)}
-      ${slider("shake", "Shake", 0, 1.5, 0.01, 1)}
-    `;
+    const title = document.createElement("strong");
+    title.textContent = "Look tune · F9";
+    this.root.append(
+      title,
+      slider("exposure", "Exposure", 0.4, 2.2, 0.01, 1),
+      slider("bloom", "Bloom", 0, 2.5, 0.01, 1),
+      slider("grade", "Grade", 0, 2, 0.01, 1),
+      slider("fog", "Fog", 0, 2.5, 0.01, 1),
+      slider("rim", "Rim", 0, 3, 0.01, 1),
+      slider("shake", "Shake", 0, 1.5, 0.01, 1),
+    );
     parent.append(this.root);
     this.root.addEventListener("input", (e) => {
       const input = e.target as HTMLInputElement;
@@ -49,6 +51,16 @@ export class DebugPanel {
   }
 }
 
-function slider(key: string, label: string, min: number, max: number, step: number, value: number): string {
-  return `<label>${label}<input data-key="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"></label>`;
+function slider(key: string, label: string, min: number, max: number, step: number, value: number): HTMLLabelElement {
+  const wrap = document.createElement("label");
+  wrap.append(label);
+  const input = document.createElement("input");
+  input.dataset.key = key;
+  input.type = "range";
+  input.min = String(min);
+  input.max = String(max);
+  input.step = String(step);
+  input.value = String(value);
+  wrap.append(input);
+  return wrap;
 }

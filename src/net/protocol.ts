@@ -16,8 +16,8 @@ export function peerIdFor(code: string): string {
 }
 
 export function normalizeRoomCode(raw: string): string | null {
-  const code = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-  if (code.length !== 6) return null;
+  const code = raw.trim().toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code)) return null;
   return code;
 }
 
