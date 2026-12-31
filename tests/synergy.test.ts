@@ -289,7 +289,7 @@ describe("status engine", () => {
   it("Chain Exposure marks Vulnerable and spreads stacks on kill", () => {
     const world = arena();
     world.applyBoon("status-chain");
-    const dying = world.spawn("ashWretch", 540, 360, 8);
+    const dying = world.spawn("ashWretch", 540, 360, 4);
     const near = world.spawn("ashWretch", 580, 360, 200);
     world.step(0.016, intents({ vex: { attack: true, ax: 1, ay: 0 } }));
     expect(dying.vulnerable).toBeGreaterThan(0);

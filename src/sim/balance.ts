@@ -42,11 +42,8 @@ function noviceBot(world: CombatWorld, id: CharId, t: number): Intent {
   return intent;
 }
 
-function aggressiveBot(world: CombatWorld, id: CharId, t: number): Intent {
+function aggressiveBot(world: CombatWorld, id: CharId, _t: number): Intent {
   const intent = thinkPartner(world, id);
-  if (Math.floor(t * 4) % 6 === 0) intent.dash = false;
-  if (Math.floor(t * 3) % 7 === 0) intent.attack = false;
-  intent.flask = world.players[id].hp < world.players[id].maxHp * 0.36;
   return intent;
 }
 
@@ -99,14 +96,23 @@ export function simulateRun(seed: number, skill: BotSkill, maxSeconds = 1800): {
       intents.vex.dash = false;
       intents.bram.dash = false;
     }
-    if (skill === "aggressive" && Math.floor(t * 2) % 9 === 0) {
-      intents.vex.attack = false;
-    }
     for (const id of ["vex", "bram"] as const) {
       const me = world.players[id];
-      if (skill === "standard" && me.hp < me.maxHp * 0.7) intents[id].flask = true;
+      if (skill === "standard" && me.hp < me.maxHp * 0.42) intents[id].flask = true;
+      if (skill === "aggressive" && me.hp < me.maxHp * 0.42) intents[id].flask = true;
     }
     solvePuzzle(world, intents);
+    if (world.fountain) {
+      world.players.vex.x = world.fountain.x - 20;
+      world.players.bram.x = world.fountain.x + 20;
+      world.players.vex.y = world.fountain.y;
+      world.players.bram.y = world.fountain.y;
+    }
+    if (world.shopOpen && !world.shopBought) world.buyShop(world.gold >= 18 ? "heal" : "boon");
+    if (world.bossCoopNeed) {
+      world.players.vex.x = Math.min(world.players.vex.x, 480);
+      world.players.bram.x = Math.max(world.players.bram.x, 800);
+    }
     world.hitstop = 0;
     world.step(dt, intents);
     t += dt;
@@ -117,7 +123,8 @@ export function simulateRun(seed: number, skill: BotSkill, maxSeconds = 1800): {
       if (world.chosenDoor === null && world.doors.length) {
         world.chooseDoor(0);
       }
-      const boss = room >= 4 || world.boss;
+      t += world.boss ? 10 : 8;
+      const boss = world.boss || room >= 12;
       world.refillFlaskPartial();
       if (boss) {
         if (floor >= 4) return { win: true, seconds: t, death: "", floor: 4 };
@@ -127,13 +134,10 @@ export function simulateRun(seed: number, skill: BotSkill, maxSeconds = 1800): {
         continue;
       }
       const door = world.chosenDoor !== null ? world.doors[world.chosenDoor] : null;
-      if (door?.kind === "boss") room = 4;
-      else if (door?.kind === "side") room = 5;
-      else room = Math.min(3, room + 1);
+      room = door?.room && door.room > room ? door.room : room + 1;
+      if (room > 12) room = 12;
       world.refillFlaskPartial();
-      const side = room === 5;
-      world.startRoom(floor, side ? 3 : room, room >= 4, ["ashWretch", "kilnSpitter", "cinderMortar"]);
-      if (side) room = 3;
+      world.startRoom(floor, room, room >= 12, ["ashWretch", "kilnSpitter", "cinderMortar"]);
     }
   }
   return { win: false, seconds: t, death: "timeout", floor: maxFloor };

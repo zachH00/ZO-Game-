@@ -81,11 +81,12 @@ export function thinkPartner(world: CombatWorld, id: CharId): Intent {
       if (d > 70) {
         intent.mx = n.x;
         intent.my = n.y;
+        if (d > 120) intent.dash = me.dashCd <= 0;
       } else if (d < 42) {
         intent.mx = -n.x;
         intent.my = -n.y;
       }
-      if (d < 64) intent.attack = true;
+      if (d < 78) intent.attack = true;
       const threat = world.projectiles.find((p) => p.hostile && dist(p, me) < 70);
       if (threat || d < 30) intent.dash = me.dashCd <= 0;
       if (world.players.bram.abilityCd <= 0.2 && d < 180) intent.ability = true;
@@ -101,8 +102,9 @@ export function thinkPartner(world: CombatWorld, id: CharId): Intent {
       if (d > 48) {
         intent.mx = n.x;
         intent.my = n.y;
+        if (d > 130) intent.dash = me.dashCd <= 0;
       }
-      if (d < 56) intent.attack = true;
+      if (d < 72) intent.attack = true;
       const incoming = world.projectiles.find((p) => p.hostile && dist(p, me) < 120);
       if (incoming) {
         intent.ax = incoming.x - me.x;
@@ -132,6 +134,13 @@ export function thinkPartner(world: CombatWorld, id: CharId): Intent {
     const n = norm(ally.x - me.x, ally.y - me.y);
     intent.mx = n.x * 0.7 + intent.mx * 0.3;
     intent.my = n.y * 0.7 + intent.my * 0.3;
+  }
+
+  const block = world.pillars.find((pillar) => Math.hypot(pillar.x - me.x, pillar.y - me.y) < pillar.r + 36);
+  if (block && (intent.mx !== 0 || intent.my !== 0)) {
+    const side = id === "vex" ? 1 : -1;
+    intent.mx += side * 0.8;
+    intent.my += (me.y < block.y ? -1 : 1) * 0.9;
   }
 
   return intent;

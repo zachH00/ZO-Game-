@@ -22,6 +22,7 @@ export class Sfx {
   private nextBeat = 0;
   private bedTimer: number | null = null;
   private groove: FloorGroove = FLOOR_GROOVES[0]!;
+  private intensity = 0;
 
   applySettings(settings: GameSettings): void {
     this.musicVol = settings.music;
@@ -54,6 +55,10 @@ export class Sfx {
     if (this.muted) this.stopBed();
     else this.kickBed();
     return this.muted;
+  }
+
+  setIntensity(value: number): void {
+    this.intensity = Math.max(0, Math.min(1, value));
   }
 
   setBed(scene: string, floor: number, boss: boolean): void {
@@ -248,6 +253,8 @@ export class Sfx {
     this.bedVoice(note, t, beat * 0.92, gain, "triangle");
     if (this.bedStep % 2 === 0) this.bedVoice(this.groove.bass, t, beat * 1.7, gain * 1.15, "sine");
     if (this.bedBoss && this.bedStep % 4 === 0) this.bedVoice(note * 2, t, beat * 0.4, gain * 0.45, "sawtooth");
+    if (FEATURES.adaptiveMusic && this.intensity > 0.35 && this.bedStep % 2 === 1) this.bedVoice(note * 1.5, t, beat * 0.35, gain * this.intensity * 0.4, "square");
+    if (FEATURES.adaptiveMusic && this.intensity > 0.7) this.bedVoice(this.groove.bass * 2, t, beat * 0.25, gain * 0.25, "sawtooth");
     this.bedStep += 1;
     this.nextBeat = t + beat;
     const wait = Math.max(20, (this.nextBeat - ctx.currentTime - 0.06) * 1000);
