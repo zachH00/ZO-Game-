@@ -15,7 +15,7 @@ export function capGlow(root: THREE.Object3D): void {
 function capMaterial(mat: THREE.Material): void {
   if (mat.userData.bloomSource) return;
   const std = mat as THREE.MeshStandardMaterial;
-  if (std.isMeshStandardMaterial || (mat as THREE.MeshLambertMaterial).isMeshLambertMaterial) {
+  if (std.isMeshStandardMaterial || (mat as THREE.MeshToonMaterial).isMeshToonMaterial || (mat as THREE.MeshLambertMaterial).isMeshLambertMaterial) {
     let next = Math.min(std.emissiveIntensity, GLOW_CAP);
     const luma = emissiveLuma(std);
     if (luma > 0.82) next = Math.min(next, 0.92);
@@ -35,7 +35,7 @@ function capMaterial(mat: THREE.Material): void {
     }
     if (basic.transparent && basic.opacity > 0.62) basic.opacity = 0.62;
   }
-  if (mat.blending === THREE.AdditiveBlending) {
+  if (mat.blending === THREE.AdditiveBlending && !mat.userData.keepGlow) {
     const color = (mat as THREE.MeshBasicMaterial).color;
     const luma = color ? color.r * 0.2126 + color.g * 0.7152 + color.b * 0.0722 : 0.5;
     const cap = luma > 0.7 ? 0.34 : 0.46;
@@ -58,11 +58,11 @@ export function tameAbilityRings(root: THREE.Object3D): void {
     }
     if (mat.opacity > 0.58) mat.opacity = 0.58;
     const std = mat as THREE.MeshStandardMaterial;
-    if (std.isMeshStandardMaterial && std.emissiveIntensity > 1.8) std.emissiveIntensity = 1.8;
+    if ((std.isMeshStandardMaterial || (mat as THREE.MeshToonMaterial).isMeshToonMaterial) && std.emissiveIntensity > 1.8) std.emissiveIntensity = 1.8;
   });
 }
 
-function emissiveLuma(mat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial): number {
+function emissiveLuma(mat: THREE.MeshStandardMaterial | THREE.MeshToonMaterial | THREE.MeshLambertMaterial): number {
   if (!mat.emissive) return 0;
   return mat.emissive.r * 0.2126 + mat.emissive.g * 0.7152 + mat.emissive.b * 0.0722;
 }
@@ -122,7 +122,7 @@ export function trimOverdraw(root: THREE.Object3D, tier: "low" | "medium" | "hig
       if (!mat) return;
       const basic = mat as THREE.MeshBasicMaterial;
       const large = isLargePlane(mesh);
-      if (large && mat.transparent) {
+      if (large && mat.transparent && !mesh.userData.keepGlow && !mat.userData.keepGlow) {
         if (mesh.userData.baseVisible === undefined) mesh.userData.baseVisible = mesh.visible;
         const hide = tier === "low" && basic.opacity <= 0.9 && !basic.map;
         mesh.visible = !!mesh.userData.baseVisible && !hide;
@@ -203,18 +203,26 @@ function toLambert(std: THREE.MeshStandardMaterial): THREE.MeshLambertMaterial {
 
 export class BlobShadows {
   readonly root = new THREE.Group();
-  private pool: THREE.Mesh[] = [];
-  private geo = new THREE.CircleGeometry(1, 18);
+  private mesh: THREE.InstancedMesh;
+  private dummy = new THREE.Object3D();
+  private geo = new THREE.CircleGeometry(1, 22);
+  private map = blobTexture();
   private mat = new THREE.MeshBasicMaterial({
-    color: 0x050308,
+    color: 0x020104,
+    map: this.map,
     transparent: true,
-    opacity: 0.42,
+    opacity: 1,
     depthWrite: false,
   });
 
   constructor() {
     this.root.name = "blobShadows";
     this.geo.userData.shared = true;
+    this.mesh = new THREE.InstancedMesh(this.geo, this.mat, 24);
+    this.mesh.renderOrder = -2;
+    this.mesh.frustumCulled = false;
+    this.mesh.count = 0;
+    this.root.add(this.mesh);
   }
 
   setEnabled(on: boolean): void {
@@ -223,28 +231,39 @@ export class BlobShadows {
 
   sync(spots: { x: number; z: number; r: number }[]): void {
     if (!this.root.visible) {
-      for (const blob of this.pool) blob.visible = false;
+      this.mesh.count = 0;
       return;
     }
-    while (this.pool.length < spots.length) {
-      const mesh = new THREE.Mesh(this.geo, this.mat);
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.renderOrder = -2;
-      this.pool.push(mesh);
-      this.root.add(mesh);
+    const n = Math.min(spots.length, 24);
+    for (let i = 0; i < n; i++) {
+      const spot = spots[i]!;
+      this.dummy.position.set(spot.x, 0.14, spot.z);
+      this.dummy.scale.set(spot.r * 4.15, spot.r * 3.15, 1);
+      this.dummy.rotation.set(-Math.PI / 2, 0, 0);
+      this.dummy.updateMatrix();
+      this.mesh.setMatrixAt(i, this.dummy.matrix);
     }
-    for (let i = 0; i < this.pool.length; i++) {
-      const blob = this.pool[i]!;
-      const spot = spots[i];
-      if (!spot) {
-        blob.visible = false;
-        continue;
-      }
-      blob.visible = true;
-      blob.position.set(spot.x, 0.12, spot.z);
-      blob.scale.setScalar(spot.r);
-    }
+    this.mesh.count = n;
+    this.mesh.instanceMatrix.needsUpdate = true;
   }
+}
+
+function blobTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const g = canvas.getContext("2d")!;
+  const gradient = g.createRadialGradient(32, 32, 4, 32, 32, 30);
+  gradient.addColorStop(0, "rgba(0,0,0,1)");
+  gradient.addColorStop(0.42, "rgba(0,0,0,1)");
+  gradient.addColorStop(0.7, "rgba(0,0,0,0.88)");
+  gradient.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = gradient;
+  g.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.userData.shared = true;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 function materialsOf(obj: THREE.Object3D): THREE.Material[] {

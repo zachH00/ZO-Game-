@@ -24,6 +24,8 @@ import { traumaShake } from "../juice";
 import { applyFresnelRim, setRimStrength } from "./rim";
 import { DecalPool } from "./decals";
 import { DEFAULT_TUNE, type LookTune } from "./look";
+import { inkFoe, inkHero } from "./ink";
+import { collectOccluders, fadeOccluders, fadePillars, type Occluder } from "./occlusion";
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
@@ -75,6 +77,12 @@ const GradeShader = {
       float vig = smoothstep(1.35, 0.35, dot(vc, vc));
       c *= mix(1.0, vig, vignette);
       c += vec3(1.0, 0.92, 0.82) * flash;
+      vec2 px = vec2(1.0 / 1280.0, 1.0 / 720.0);
+      float l0 = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      float lx = dot(texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb, vec3(0.2126, 0.7152, 0.0722));
+      float ly = dot(texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb, vec3(0.2126, 0.7152, 0.0722));
+      float edge = smoothstep(0.06, 0.22, abs(l0 - lx) + abs(l0 - ly));
+      c *= 1.0 - edge * 0.64;
       c += (hash(vUv * vec2(1280.0, 720.0)) - 0.5) * grain;
       gl_FragColor = vec4(c, src.a);
     }
@@ -82,11 +90,11 @@ const GradeShader = {
 };
 
 const GRADE: Record<keyof typeof BIOMES, { lift: [number, number, number]; gain: [number, number, number]; sat: number; contrast: number; exposure: number; bloom: number; rim: number }> = {
-  sanctuary: { lift: [0.008, 0.005, 0.01], gain: [1.03, 1.0, 0.97], sat: 1.05, contrast: 1.1, exposure: 1.0, bloom: 0.09, rim: 1.55 },
-  kiln: { lift: [0.01, 0.005, 0.004], gain: [1.03, 0.99, 0.95], sat: 1.06, contrast: 1.12, exposure: 0.98, bloom: 0.09, rim: 1.58 },
-  ossuary: { lift: [0.003, 0.008, 0.014], gain: [0.97, 1.02, 1.06], sat: 1.04, contrast: 1.09, exposure: 1.0, bloom: 0.085, rim: 1.7 },
-  vault: { lift: [0.006, 0.004, 0.012], gain: [1.01, 0.98, 1.05], sat: 1.05, contrast: 1.1, exposure: 0.99, bloom: 0.08, rim: 1.62 },
-  spire: { lift: [0.008, 0.006, 0.014], gain: [1.02, 1.0, 1.05], sat: 1.05, contrast: 1.1, exposure: 1.0, bloom: 0.085, rim: 1.72 },
+  sanctuary: { lift: [0.004, 0.003, 0.006], gain: [1.02, 0.99, 0.96], sat: 1.08, contrast: 1.14, exposure: 0.96, bloom: 0.09, rim: 1.62 },
+  kiln: { lift: [0.008, 0.004, 0.003], gain: [1.03, 0.98, 0.94], sat: 1.12, contrast: 1.18, exposure: 1.0, bloom: 0.12, rim: 1.86 },
+  ossuary: { lift: [0.002, 0.006, 0.012], gain: [0.96, 1.02, 1.07], sat: 1.06, contrast: 1.14, exposure: 0.96, bloom: 0.085, rim: 1.76 },
+  vault: { lift: [0.003, 0.002, 0.01], gain: [1.0, 0.97, 1.06], sat: 1.07, contrast: 1.16, exposure: 0.94, bloom: 0.085, rim: 1.7 },
+  spire: { lift: [0.004, 0.004, 0.012], gain: [1.01, 0.99, 1.06], sat: 1.07, contrast: 1.15, exposure: 0.95, bloom: 0.085, rim: 1.78 },
 };
 
 export class Renderer {
@@ -152,6 +160,7 @@ export class Renderer {
   private canvas: HTMLCanvasElement;
   private quality: QualitySettings = settingsFor("high");
   private pointLights: THREE.PointLight[] = [];
+  private occluders: Occluder[] = [];
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -343,6 +352,14 @@ export class Renderer {
     this.decals.tick(dt);
     this.budgetLights(640, 400);
     this.syncBlobsSanctuary();
+    fadeOccluders(this.occluders, this.camera, [
+      { x: this.hubVex.root.position.x, z: this.hubVex.root.position.z },
+      { x: this.hubBram.root.position.x, z: this.hubBram.root.position.z },
+    ], dt);
+    fadePillars(this.worldscape.pillarFade, this.camera, [
+      { x: this.hubVex.root.position.x, z: this.hubVex.root.position.z },
+      { x: this.hubBram.root.position.x, z: this.hubBram.root.position.z },
+    ], dt);
     capGlow(this.scene);
     this.present();
     this.schedulePrefetch();
@@ -378,6 +395,14 @@ export class Renderer {
     this.decals.tick(dt);
     this.budgetLights(lookX, lookZ);
     this.syncBlobsCombat(world);
+    fadeOccluders(this.occluders, this.camera, [
+      { x: world.players.vex.x, z: world.players.vex.y },
+      { x: world.players.bram.x, z: world.players.bram.y },
+    ], dt);
+    fadePillars(this.worldscape.pillarFade, this.camera, [
+      { x: world.players.vex.x, z: world.players.vex.y },
+      { x: world.players.bram.x, z: world.players.bram.y },
+    ], dt);
     tameAbilityRings(this.fx.root);
     tameAbilityRings(this.actors);
     capGlow(this.scene);
@@ -400,6 +425,9 @@ export class Renderer {
     tier: QualityTier;
     meshes: number;
     instanced: number;
+    visible: number;
+    hulls: number;
+    casters: number;
   } {
     const info = this.renderer.info;
     const counts = this.countMeshes();
@@ -418,6 +446,9 @@ export class Renderer {
       tier: this.quality.tier,
       meshes: counts.meshes,
       instanced: counts.instanced,
+      visible: counts.visible,
+      hulls: counts.hulls,
+      casters: counts.casters,
     };
   }
 
@@ -450,6 +481,7 @@ export class Renderer {
     if (!next) {
       next = this.scapeCache.size === 0 ? this.worldscape : new Worldscape();
       next.rebuild(biome, pillars, sanctuary);
+      next.occluders = collectOccluders(next.root);
       this.batchWorld(next);
       this.polishScape(next);
       this.scapeCache.set(cacheKey, next);
@@ -461,6 +493,7 @@ export class Renderer {
       this.scene.add(next.root, next.lights);
     }
     this.afterSceneBuild();
+    this.occluders = next.occluders;
     this.decals.clear();
     this.lastHit.clear();
   }
@@ -478,6 +511,11 @@ export class Renderer {
     if (scape.motes) dynamic.push(scape.motes);
     if (scape.atmosphere) dynamic.push(scape.atmosphere.root);
     for (const shaft of scape.shafts) dynamic.push(shaft);
+    scape.root.traverse((obj) => {
+      if (!obj.userData.occluder) return;
+      dynamic.push(obj);
+      batchStaticMeshes(obj);
+    });
     shareMaterials(scape.root);
     batchStaticMeshes(scape.root, dynamic);
   }
@@ -498,17 +536,17 @@ export class Renderer {
 
   private syncBlobsSanctuary(): void {
     this.blobs.sync([
-      { x: this.hubVex.root.position.x, z: this.hubVex.root.position.z, r: 16 },
-      { x: this.hubBram.root.position.x, z: this.hubBram.root.position.z, r: 16 },
+      { x: this.hubVex.root.position.x, z: this.hubVex.root.position.z, r: 24 },
+      { x: this.hubBram.root.position.x, z: this.hubBram.root.position.z, r: 30 },
     ]);
   }
 
   private syncBlobsCombat(world: CombatWorldType): void {
     const spots = [
-      { x: world.players.vex.x, z: world.players.vex.y, r: 15 },
-      { x: world.players.bram.x, z: world.players.bram.y, r: 16 },
+      { x: world.players.vex.x, z: world.players.vex.y, r: 24 },
+      { x: world.players.bram.x, z: world.players.bram.y, r: 30 },
     ];
-    for (const enemy of world.enemies) spots.push({ x: enemy.x, z: enemy.y, r: Math.max(12, enemy.radius * 0.7) });
+    for (const enemy of world.enemies) spots.push({ x: enemy.x, z: enemy.y, r: Math.max(20, enemy.radius * 1.08) });
     this.blobs.sync(spots);
   }
 
@@ -536,6 +574,7 @@ export class Renderer {
         if (!this.scapeCache.has(cacheKey)) {
           const scape = new Worldscape();
           scape.rebuild(next.biome, next.pillars, next.sanctuary);
+          scape.occluders = collectOccluders(scape.root);
           this.batchWorld(scape);
           this.polishScape(scape);
           this.scapeCache.set(cacheKey, scape);
@@ -582,30 +621,46 @@ export class Renderer {
   }
 
   private batchHero(rig: HeroRig): void {
-    const skip: THREE.Object3D[] = [rig.cloak, ...rig.scarf, rig.slash, rig.weaponL, rig.weaponR];
+    const skip: THREE.Object3D[] = [rig.cloak, ...rig.scarf, rig.slash, rig.weaponL, rig.weaponR, rig.armL, rig.armR, rig.legL, rig.legR];
+    const tailMesh = rig.root.userData.tailMesh as THREE.Object3D | undefined;
+    if (tailMesh) skip.push(tailMesh);
     if (rig.slashB) skip.push(rig.slashB);
     if (rig.shield) skip.push(rig.shield);
     for (const part of skip) markDynamic(part);
     shareMaterials(rig.root);
-    batchStaticMeshes(rig.body, skip);
-    batchStaticMeshes(rig.armL);
-    batchStaticMeshes(rig.armR);
-    batchStaticMeshes(rig.legL);
-    batchStaticMeshes(rig.legR);
+    batchStaticMeshes(rig.body, skip, true);
+    batchStaticMeshes(rig.armL, [rig.weaponL], true);
+    batchStaticMeshes(rig.armR, [rig.weaponR], true);
+    batchStaticMeshes(rig.legL, [], true);
+    batchStaticMeshes(rig.legR, [], true);
     for (const parts of Object.values(rig.kits)) {
-      for (const part of parts ?? []) batchStaticMeshes(part);
+      for (const part of parts ?? []) batchStaticMeshes(part, [], true);
+    }
+    inkHero(rig);
+    shareMaterials(rig.root);
+    batchStaticMeshes(rig.body, skip, true);
+    batchStaticMeshes(rig.armL, [rig.weaponL], true);
+    batchStaticMeshes(rig.armR, [rig.weaponR], true);
+    batchStaticMeshes(rig.legL, [], true);
+    batchStaticMeshes(rig.legR, [], true);
+    for (const parts of Object.values(rig.kits)) {
+      for (const part of parts ?? []) batchStaticMeshes(part, [], true);
     }
   }
 
-  private batchFoe(rig: FoeRig): void {
-    markDynamic(rig.core);
+  private batchFoe(rig: FoeRig, kind?: string): void {
+    if (kind === "kilnHeart") markDynamic(rig.core);
     markDynamic(rig.mark);
     markDynamic(rig.telegraph);
     markDynamic(rig.telegraphCone);
     markDynamic(rig.hp);
     for (const extra of rig.extras) markDynamic(extra);
     shareMaterials(rig.root);
-    batchStaticMeshes(rig.root);
+    batchStaticMeshes(rig.root, [], true);
+    inkFoe(rig.root, rig.core);
+    shareMaterials(rig.root);
+    batchStaticMeshes(rig.root, [], true);
+    rig.flashBound = false;
   }
 
   private collectLights(): void {
@@ -627,8 +682,8 @@ export class Renderer {
       }
       mesh.getWorldScale(this.lightWorld);
       const mag = Math.max(this.lightWorld.x, this.lightWorld.y, this.lightWorld.z);
-      const small = this.quality.pruneSmallShadows && mag < 7;
-      mesh.castShadow = !!mesh.userData.wantShadow && !small;
+      const small = this.quality.pruneSmallShadows && mag < 10;
+      mesh.castShadow = !!mesh.userData.wantShadow && !small && !mesh.userData.inkHull;
     });
     this.sun.castShadow = this.quality.shadows;
     this.actors.traverse((obj) => {
@@ -670,9 +725,9 @@ export class Renderer {
     }
     this.hemi.color.set(look.sun);
     this.hemi.groundColor.set(look.fill);
-    this.hemi.intensity = biome === "ossuary" ? 1.22 : biome === "kiln" ? 1.08 : 1.18;
+    this.hemi.intensity = biome === "ossuary" ? 0.92 : biome === "kiln" ? 1.0 : 0.98;
     this.sun.color.set(look.sunColor);
-    this.sun.intensity = biome === "ossuary" ? 1.62 : biome === "kiln" ? 1.52 : 1.78;
+    this.sun.intensity = biome === "ossuary" ? 1.52 : biome === "kiln" ? 1.54 : 1.68;
     const rimColor = biome === "kiln" ? 0xffc8a0 : biome === "ossuary" ? 0xb8f0ff : biome === "spire" ? 0xf0c56a : 0xd8c8ff;
     this.rim.color.set(rimColor);
     this.rim.intensity = grade.rim * this.tune.rim;
@@ -696,7 +751,7 @@ export class Renderer {
     if (gain) gain.value.set(...grade.gain);
     if (sat) sat.value = grade.sat;
     if (contrast) contrast.value = grade.contrast;
-    if (vignette) vignette.value = this.quality.tier === "low" ? 0.16 : 0.28;
+    if (vignette) vignette.value = this.quality.tier === "low" ? 0.2 : 0.36;
     if (gradeAmt) gradeAmt.value = this.tune.grade;
     if (this.quality.rim) setRimStrength(this.actors, 0.62 * this.tune.rim);
     else setRimStrength(this.actors, 0);
@@ -705,10 +760,10 @@ export class Renderer {
   private frameCamera(x: number, z: number, sep: number, shake: number, dt: number, sanctuary: boolean, boss = false, dirX = 0, dirY = 0): void {
     const dist = sanctuary ? 560 : boss ? 860 : THREE.MathUtils.clamp(360 + sep * 0.28, 390, 560);
     const height = sanctuary ? 196 : boss ? dist * 0.54 : dist * 0.54;
-    const back = sanctuary ? 560 : boss ? dist * 0.8 : dist * 0.74;
+    const back = sanctuary ? 560 : boss ? dist * 0.8 : dist * 0.78;
     const sway = sanctuary ? Math.sin(performance.now() / 2400) * 18 : 0;
     this.camPosTarget.set(x + sway, height, z + back);
-    this.camLookTarget.set(x, sanctuary ? 42 : boss ? 34 : 18, z - (boss ? 28 : 10));
+    this.camLookTarget.set(x, sanctuary ? 42 : boss ? 38 : 34, z - (boss ? 42 : 28));
     const follow = sanctuary ? 3.4 : boss ? 3.8 : 4.6;
     const k = 1 - Math.exp(-dt * follow);
     this.camPos.lerp(this.camPosTarget, k);
@@ -742,7 +797,7 @@ export class Renderer {
       let rig = this.foes.get(e.id);
       if (!rig) {
         rig = createFoe(e.kind);
-        this.batchFoe(rig);
+        this.batchFoe(rig, e.kind);
         if (this.quality.rim) applyFresnelRim(rig.root, 0xffe0c8, 0.38 * this.tune.rim);
         this.foes.set(e.id, rig);
         this.actors.add(rig.root);
@@ -848,14 +903,28 @@ export class Renderer {
     this.sceneTarget = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType });
   }
 
-  countMeshes(): { meshes: number; instanced: number } {
+  countMeshes(): { meshes: number; instanced: number; visible: number; hulls: number; casters: number } {
     let meshes = 0;
     let instanced = 0;
+    let visible = 0;
+    let hulls = 0;
+    let casters = 0;
     this.scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
       if ((obj as THREE.InstancedMesh).isInstancedMesh) instanced += 1;
-      else if ((obj as THREE.Mesh).isMesh) meshes += 1;
+      else if (mesh.isMesh) meshes += 1;
+      else return;
+      if (!mesh.visible) return;
+      let node: THREE.Object3D | null = mesh;
+      while (node) {
+        if (!node.visible) return;
+        node = node.parent;
+      }
+      visible += 1;
+      if (mesh.userData.inkHull) hulls += 1;
+      if (mesh.castShadow) casters += 1;
     });
-    return { meshes, instanced };
+    return { meshes, instanced, visible, hulls, casters };
   }
 }
 

@@ -30,7 +30,7 @@ export function setRimStrength(root: THREE.Object3D, strength: number): void {
 
 function injectRim(mat: THREE.Material, color: THREE.ColorRepresentation, strength: number): void {
   const std = mat as THREE.MeshStandardMaterial;
-  if (!std.isMeshStandardMaterial) return;
+  if (!std.isMeshStandardMaterial && !(mat as THREE.MeshToonMaterial).isMeshToonMaterial) return;
   if (mat.userData[RIM_KEY]) {
     const shader = mat.userData[RIM_KEY] as { uniforms: { rimStrength: { value: number }; rimColor: { value: THREE.Color } } };
     shader.uniforms.rimStrength.value = strength;

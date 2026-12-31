@@ -15,7 +15,7 @@ export interface AtmosphereRig {
 
 export function buildAtmosphere(
   biome: BiomeId,
-  accent: string,
+  _accent: string,
   mote: string,
   density: number,
   foliageAmt: number,
@@ -28,7 +28,7 @@ export function buildAtmosphere(
 
   const moteMap = moteSprite(mote);
   extras.push(moteMap);
-  const count = Math.max(24, Math.floor((biome === "sanctuary" ? 110 : 170) * density));
+  const count = Math.max(24, Math.floor((biome === "sanctuary" ? 110 : biome === "kiln" ? 220 : 170) * density));
   const positions = new Float32Array(count * 3);
   const seeds = new Float32Array(count);
   for (let i = 0; i < count; i++) {
@@ -45,7 +45,7 @@ export function buildAtmosphere(
       uTime: { value: 0 },
       uMap: { value: moteMap },
       uSize: { value: biome === "ossuary" ? 7.2 : 6.4 },
-      uOpacity: { value: biome === "sanctuary" ? 0.62 : 0.55 },
+      uOpacity: { value: biome === "sanctuary" ? 0.62 : biome === "kiln" ? 0.88 : 0.55 },
     },
       vertexShader: `
       attribute float aSeed;
@@ -133,7 +133,7 @@ export function buildAtmosphere(
     });
     root.add(foliage);
 
-    const debrisCount = Math.max(8, Math.floor(28 * foliageAmt));
+    const debrisCount = Math.max(4, Math.floor(10 * foliageAmt));
     const debris = new THREE.InstancedMesh(
       new THREE.DodecahedronGeometry(1.4, 0),
       new THREE.MeshStandardMaterial({ color: biome === "ossuary" ? "#8ab8c4" : "#4a3428", roughness: 0.8, metalness: 0.08 }),
@@ -155,18 +155,24 @@ export function buildAtmosphere(
     root.add(debris);
   }
 
-  if (godRays) {
+  if (godRays && (biome === "kiln" || biome === "vault")) {
     const rayMat = new THREE.ShaderMaterial({
       uniforms: {
-        uColor: { value: new THREE.Color(accent) },
+        uColor: { value: new THREE.Color(biome === "vault" ? "#ffe6b0" : "#ffc878") },
         uTime: { value: 0 },
-        uOpacity: { value: 0.17 },
+        uOpacity: { value: biome === "vault" ? 0.88 : 0.92 },
       },
       vertexShader: `
         varying vec2 vUv;
+        varying vec3 vPos;
         void main() {
           vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          vec4 local = vec4(position, 1.0);
+          #ifdef USE_INSTANCING
+            local = instanceMatrix * local;
+          #endif
+          vPos = local.xyz;
+          gl_Position = projectionMatrix * modelViewMatrix * local;
         }
       `,
       fragmentShader: `
@@ -174,11 +180,16 @@ export function buildAtmosphere(
         uniform float uTime;
         uniform float uOpacity;
         varying vec2 vUv;
+        varying vec3 vPos;
         void main() {
-          float shaft = smoothstep(0.0, 0.35, vUv.x) * smoothstep(1.0, 0.65, vUv.x);
-          float fade = smoothstep(0.0, 0.18, vUv.y) * smoothstep(1.0, 0.55, vUv.y);
-          float pulse = 0.82 + 0.18 * sin(uTime * 0.7 + vUv.y * 4.0);
-          gl_FragColor = vec4(uColor, shaft * fade * uOpacity * pulse);
+          float taper = mix(0.16, 0.78, 1.0 - vUv.y);
+          float radial = 1.0 - abs(vUv.x - 0.5) * 2.0 / max(0.08, taper);
+          float shaft = pow(max(0.0, radial), 1.45);
+          float core = pow(max(0.0, radial), 3.8);
+          float fade = smoothstep(0.0, 0.06, vUv.y) * smoothstep(1.0, 0.22, vUv.y);
+          float haze = 0.78 + 0.22 * sin(uTime * 0.7 + vUv.y * 7.0 + vPos.x * 0.015);
+          vec3 col = uColor * (0.78 + core * 0.62);
+          gl_FragColor = vec4(col, (shaft * 0.7 + core * 0.3) * fade * uOpacity * haze);
         }
       `,
       transparent: true,
@@ -186,14 +197,27 @@ export function buildAtmosphere(
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
     });
+    rayMat.userData.keepGlow = true;
+    const coneGeo = new THREE.PlaneGeometry(210, 520);
+    coneGeo.userData.shared = true;
+    const rayMesh = new THREE.InstancedMesh(coneGeo, rayMat, 8);
+    rayMesh.frustumCulled = false;
+    rayMesh.userData.noInk = true;
+    rayMesh.userData.keepGlow = true;
+    rayMesh.renderOrder = 2;
     for (let i = 0; i < 4; i++) {
-      const shaft = new THREE.Mesh(new THREE.PlaneGeometry(46, 240), rayMat);
-      shaft.position.set(240 + i * 270, 120, minZ + 30);
-      shaft.rotation.x = 0.18;
-      shaft.rotation.z = (i - 1.5) * 0.04;
-      root.add(shaft);
-      shafts.push(shaft);
+      dummy.position.set(180 + i * 300, 176, minZ + 56 + (i % 2) * 36);
+      dummy.rotation.set(-0.34, 0, (i - 1.5) * 0.07);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      rayMesh.setMatrixAt(i, dummy.matrix);
+      dummy.rotation.set(-0.34, Math.PI / 2, (i - 1.5) * 0.05);
+      dummy.updateMatrix();
+      rayMesh.setMatrixAt(i + 4, dummy.matrix);
     }
+    rayMesh.instanceMatrix.needsUpdate = true;
+    root.add(rayMesh);
+    shafts.push(rayMesh);
   }
 
   const tick = (time: number) => {

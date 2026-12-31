@@ -4,7 +4,7 @@ import { facingYaw } from "./coords";
 import type { Player } from "../sim/types";
 import type { WeaponId } from "../sim/weapons";
 import { dampAngle, expDamp, heroPose, swingDuration } from "./motion";
-import { contactShadowTexture } from "./textures";
+import { refreshWeaponInk } from "./ink";
 
 export interface HeroRig {
   root: THREE.Group;
@@ -46,14 +46,6 @@ export interface HeroSmooth {
   yawReady: boolean;
 }
 
-const SHADOW_MAT = new THREE.MeshBasicMaterial({
-  map: typeof document !== "undefined" ? contactShadowTexture() : null,
-  color: "#000000",
-  transparent: true,
-  opacity: 0.92,
-  depthWrite: false,
-});
-SHADOW_MAT.userData.shared = true;
 const BROW_MAT = std({ color: "#2a1a14", roughness: 0.7 });
 const EYE_WHITE = std({ color: "#f7f1ea", roughness: 0.28 });
 const LIP_MAT = std({ color: "#8a4a42", roughness: 0.55 });
@@ -81,6 +73,54 @@ function limb(parent: THREE.Object3D, mat: THREE.Material, y: number, r: number,
   return put(parent, GEO.capsule, mat, 0, y, 0, r, len, r);
 }
 
+function clothTails(
+  body: THREE.Group,
+  colors: string[],
+  count: number,
+  origin: { x: number; y: number; z: number; w: number; h: number; step: number },
+): { tails: THREE.Object3D[]; mesh: THREE.InstancedMesh } {
+  const mat = cloth(colors[0]!, 0.18);
+  (mat as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
+  const mesh = new THREE.InstancedMesh(GEO.plane, mat, count);
+  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
+  mesh.frustumCulled = false;
+  mesh.userData.dynamic = true;
+  mesh.castShadow = false;
+  const tails: THREE.Object3D[] = [];
+  const dummy = new THREE.Object3D();
+  const tint = new THREE.Color();
+  for (let i = 0; i < count; i++) {
+    const tail = new THREE.Object3D();
+    tail.position.set(origin.x + i * origin.step, origin.y - i * 0.15, origin.z);
+    tail.rotation.x = 0.4;
+    tail.scale.set(origin.w, origin.h + i * 0.45, 1);
+    body.add(tail);
+    tails.push(tail);
+    tint.set(colors[i % colors.length]!);
+    mesh.setColorAt(i, tint);
+    dummy.position.copy(tail.position);
+    dummy.rotation.copy(tail.rotation);
+    dummy.scale.copy(tail.scale);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  body.add(mesh);
+  return { tails, mesh };
+}
+
+function syncClothTails(rig: HeroRig): void {
+  const mesh = rig.root.userData.tailMesh as THREE.InstancedMesh | undefined;
+  if (!mesh) return;
+  for (let i = 0; i < rig.scarf.length; i++) {
+    const tail = rig.scarf[i]!;
+    tail.updateMatrix();
+    mesh.setMatrixAt(i, tail.matrix);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+}
+
 function slashRibbon(color: string, radius: number): THREE.Mesh {
   const m = new THREE.Mesh(new THREE.TorusGeometry(radius, 1.05, 6, 22, Math.PI * 1.2), glow(color, 2.4, 0.72));
   m.rotation.x = -Math.PI / 2.15;
@@ -89,10 +129,6 @@ function slashRibbon(color: string, radius: number): THREE.Mesh {
   return m;
 }
 
-function addShadow(root: THREE.Group, sx: number, sz: number): void {
-  const shadow = put(root, GEO.circle, SHADOW_MAT, 0, 0.4, 0, sx, sz, 1, false);
-  shadow.rotation.x = -Math.PI / 2;
-}
 
 function humanHead(
   body: THREE.Group,
@@ -105,29 +141,38 @@ function humanHead(
   const brow = BROW_MAT;
   const white = EYE_WHITE;
   const lip = LIP_MAT;
-  put(body, GEO.cyl, skin, 0, 28.1, 0.2, 1.7, 2.6, 1.7);
-  put(body, GEO.sphereHi, skin, 0, 33.15, 0.45, 4.35, 5.05, 4.35);
-  put(body, GEO.sphere, skin, 0, 31.85, 4.35, 0.82, 1.05, 1.25);
-  put(body, GEO.sphere, white, -1.45, 33.55, 3.85, 0.72, 0.52, 0.28);
-  put(body, GEO.sphere, white, 1.45, 33.55, 3.85, 0.72, 0.52, 0.28);
-  put(body, GEO.sphere, eye, -1.45, 33.5, 4.08, 0.34, 0.36, 0.18);
-  put(body, GEO.sphere, eye, 1.45, 33.5, 4.08, 0.34, 0.36, 0.18);
-  const browL = put(body, GEO.box, brow, -1.45, 34.35, 3.95, 1.35, 0.28, 0.28);
-  const browR = put(body, GEO.box, brow, 1.45, 34.35, 3.95, 1.35, 0.28, 0.28);
-  browL.rotation.z = 0.18;
-  browR.rotation.z = -0.18;
-  put(body, GEO.box, lip, 0, 30.85, 4.05, 1.35, 0.26, 0.2);
+  put(body, GEO.cyl, skin, 0, 28.4, 0.15, 1.55, 2.8, 1.55);
+  put(body, GEO.sphereHi, skin, 0, 33.35, 0.35, 4.05, 4.85, 4.15);
+  put(body, GEO.sphere, skin, 0, 31.95, 4.15, 0.72, 0.95, 1.15);
+  put(body, GEO.sphere, white, -1.35, 33.7, 3.7, 0.78, 0.58, 0.3);
+  put(body, GEO.sphere, white, 1.35, 33.7, 3.7, 0.78, 0.58, 0.3);
+  put(body, GEO.sphere, eye, -1.35, 33.62, 3.95, 0.38, 0.4, 0.2);
+  put(body, GEO.sphere, eye, 1.35, 33.62, 3.95, 0.38, 0.4, 0.2);
+  const browL = put(body, GEO.box, brow, -1.35, 34.5, 3.8, 1.45, 0.26, 0.26);
+  const browR = put(body, GEO.box, brow, 1.35, 34.5, 3.8, 1.45, 0.26, 0.26);
+  browL.rotation.z = 0.22;
+  browR.rotation.z = -0.22;
+  put(body, GEO.box, lip, 0, 30.95, 3.95, 1.25, 0.22, 0.18);
   if (helm) {
-    put(body, GEO.sphere, helm, 0, 34.55, -0.2, 4.85, 3.55, 4.85);
-    put(body, GEO.cyl, helm, 0, 33.15, 2.15, 4.15, 0.85, 2.6);
-    put(body, GEO.box, helm, 0, 34.85, 3.55, 5.2, 0.42, 0.55);
-    if (crest) put(body, GEO.box, crest, 0, 37.35, -0.35, 0.75, 2.8, 3.6);
+    put(body, GEO.box, helm, 0, 35.9, -0.15, 11.4, 5.6, 10.2);
+    put(body, GEO.box, helm, 0, 33.15, 4.15, 10.6, 1.55, 2.35);
+    put(body, GEO.box, BROW_MAT, 0, 33.55, 5.15, 7.6, 0.72, 0.36);
+    put(body, GEO.box, helm, -5.55, 33.4, 0.2, 1.45, 4.4, 5.1);
+    put(body, GEO.box, helm, 5.55, 33.4, 0.2, 1.45, 4.4, 5.1);
+    put(body, GEO.box, helm, 0, 38.55, -0.35, 9.4, 1.15, 8.4);
+    put(body, GEO.box, helm, 0, 34.2, -4.85, 8.6, 4.2, 1.35);
+    if (crest) {
+      put(body, GEO.box, crest, 0, 39.55, -0.1, 10.2, 0.48, 8.4);
+      put(body, GEO.box, crest, 0, 41.7, -0.15, 1.45, 5.4, 7.1);
+      put(body, GEO.cone, crest, 0, 45.1, -0.15, 0.92, 3.1, 0.92);
+    }
   } else {
-    put(body, GEO.sphere, hair, 0, 35.35, -0.5, 4.7, 3.15, 4.65);
-    put(body, GEO.sphere, hair, -3.15, 32.85, -0.75, 1.75, 3.05, 2.55);
-    put(body, GEO.sphere, hair, 3.15, 32.85, -0.75, 1.75, 3.05, 2.55);
-    put(body, GEO.sphere, hair, 0, 33.15, -3.25, 3.15, 2.85, 2.45);
-    put(body, GEO.capsule, hair, 0, 30.4, -3.55, 1.45, 4.8, 1.45);
+    put(body, GEO.cone, hair, -0.35, 39.4, -0.55, 2.15, 10.4, 2.05).rotation.z = 0.22;
+    put(body, GEO.cone, hair, -3.85, 34.6, -0.25, 1.15, 8.2, 1.15).rotation.z = 0.72;
+    put(body, GEO.cone, hair, 3.45, 34.8, -0.35, 1.05, 7.4, 1.05).rotation.z = -0.66;
+    put(body, GEO.cone, hair, 0.15, 34.6, -4.15, 1.85, 9.2, 1.55).rotation.x = 0.72;
+    put(body, GEO.capsule, hair, 0.1, 28.4, -4.55, 0.82, 8.6, 0.82);
+    put(body, GEO.cone, hair, 1.95, 37.4, 1.55, 0.92, 5.4, 0.72).rotation.x = -0.62;
   }
 }
 
@@ -141,30 +186,36 @@ function layeredTorso(
   wide: number,
   heavy: boolean,
 ): void {
-  put(body, GEO.capsule, clothMat, 0, 16.6, 0, wide * 0.48, heavy ? 7.4 : 8.2, wide * 0.4);
-  put(body, GEO.capsule, clothMat, 0, 22.4, 0.15, wide * 0.7, heavy ? 8.4 : 8.8, wide * 0.52);
-  put(body, GEO.box, plate, 0, 22.2, 2.15, wide * 1.15, heavy ? 5.6 : 4.8, 1.15);
-  put(body, GEO.cyl, leather, 0, 13.8, 0.15, wide * 0.58, 2.2, wide * 0.44);
-  put(body, GEO.box, trim, 0, 13.9, wide * 0.36, wide * 0.48, 0.62, 0.48);
-  const left = put(body, GEO.box, pauldron, -wide * 0.98, 24.55, 0.15, heavy ? 3.5 : 2.9, heavy ? 1.05 : 0.85, heavy ? 4.1 : 3.5);
-  const right = put(body, GEO.box, pauldron, wide * 0.98, 24.55, 0.15, heavy ? 3.5 : 2.9, heavy ? 1.05 : 0.85, heavy ? 4.1 : 3.5);
-  left.rotation.z = 0.48;
+  put(body, GEO.capsule, clothMat, 0, heavy ? 15.6 : 17.4, 0, wide * (heavy ? 0.58 : 0.36), heavy ? 6.6 : 9.4, wide * (heavy ? 0.48 : 0.28));
+  put(body, GEO.capsule, clothMat, 0, heavy ? 22.2 : 23.4, 0.12, wide * (heavy ? 0.82 : 0.5), heavy ? 7.6 : 9.6, wide * (heavy ? 0.58 : 0.34));
+  put(body, GEO.box, plate, 0, heavy ? 22.1 : 23.1, 2.15, wide * (heavy ? 1.38 : 0.78), heavy ? 6.6 : 5.6, 1.15);
+  put(body, GEO.cyl, leather, 0, 13.4, 0.12, wide * (heavy ? 0.68 : 0.42), 2.25, wide * (heavy ? 0.5 : 0.3));
+  put(body, GEO.box, trim, 0, 13.55, wide * 0.34, wide * 0.46, 0.58, 0.44);
+  const left = put(body, GEO.box, pauldron, -wide * (heavy ? 1.12 : 0.98), 24.9, 0.1, heavy ? 5.15 : 2.15, heavy ? 1.55 : 0.62, heavy ? 5.35 : 3.55);
+  const right = put(body, GEO.box, pauldron, wide * (heavy ? 1.12 : 0.98), 24.9, 0.1, heavy ? 5.15 : 2.15, heavy ? 1.55 : 0.62, heavy ? 5.35 : 3.55);
+  left.rotation.z = heavy ? 0.12 : 0.72;
   left.rotation.x = -0.16;
-  right.rotation.z = -0.48;
+  right.rotation.z = heavy ? -0.12 : -0.72;
   right.rotation.x = -0.16;
-  put(body, GEO.box, trim, -wide * 0.98, 24.85, 0.15, heavy ? 3.7 : 3.05, 0.28, heavy ? 4.25 : 3.65).rotation.z = 0.48;
-  put(body, GEO.box, trim, wide * 0.98, 24.85, 0.15, heavy ? 3.7 : 3.05, 0.28, heavy ? 4.25 : 3.65).rotation.z = -0.48;
-  put(body, GEO.box, trim, 0, 25.15, 1.55, wide * 0.55, 0.55, 0.7);
-  if (!heavy) put(body, GEO.cone, clothMat, 0, 12.4, 0.2, wide * 0.7, 5.2, wide * 0.48);
+  put(body, GEO.box, trim, -wide * (heavy ? 1.12 : 0.98), 25.35, 0.1, heavy ? 5.35 : 2.35, 0.28, heavy ? 5.5 : 3.7).rotation.z = heavy ? 0.12 : 0.72;
+  put(body, GEO.box, trim, wide * (heavy ? 1.12 : 0.98), 25.35, 0.1, heavy ? 5.35 : 2.35, 0.28, heavy ? 5.5 : 3.7).rotation.z = heavy ? -0.12 : -0.72;
+  put(body, GEO.box, trim, 0, 25.55, 1.55, wide * 0.52, 0.52, 0.66);
+  if (heavy) {
+    put(body, GEO.box, plate, 0, 18.1, 2.55, wide * 1.05, 2.7, 0.78);
+    put(body, GEO.box, plate, 0, 12.6, 0.2, wide * 1.18, 3.4, wide * 0.72);
+  } else {
+    put(body, GEO.cone, clothMat, 0, 27.1, 0.35, wide * 0.36, 4.1, wide * 0.28);
+    put(body, GEO.cone, clothMat, 0, 10.8, 0.12, wide * 0.52, 7.6, wide * 0.32);
+  }
 }
 
 function makeSword(len: number, blade: THREE.Material, grip: THREE.Material, guard: THREE.Material): THREE.Group {
   const g = new THREE.Group();
-  put(g, GEO.sphere, guard, 0, 0, 0.2, 0.7, 0.7, 0.7, false);
-  put(g, GEO.cyl, grip, 0, 0, 2.1, 0.48, 3.6, 0.48, false);
-  put(g, GEO.box, guard, 0, 0, 4.15, 5.8, 0.55, 1.05, false);
-  put(g, GEO.box, blade, 0, 0, 4.4 + len * 0.48, 1.05, 0.22, len, false);
-  const tip = put(g, GEO.cone, blade, 0, 0, 4.4 + len, 0.62, 2.8, 0.22, false);
+  put(g, GEO.sphere, guard, 0, 0, 0.2, 0.62, 0.62, 0.62, false);
+  put(g, GEO.cyl, grip, 0, 0, 2.1, 0.38, 3.6, 0.38, false);
+  put(g, GEO.box, guard, 0, 0, 4.15, 4.4, 0.38, 0.72, false);
+  put(g, GEO.box, blade, 0, 0, 4.4 + len * 0.48, 0.62, 0.16, len, false);
+  const tip = put(g, GEO.cone, blade, 0, 0, 4.4 + len, 0.38, 3.1, 0.16, false);
   tip.rotation.x = Math.PI / 2;
   return g;
 }
@@ -212,48 +263,34 @@ export function createVex(): HeroRig {
   const skin = skinMat("#e0ae86");
   const hair = std({ color: "#24160f", roughness: 0.82 });
   const eye = std({ color: "#163044", roughness: 0.22, metalness: 0.18 });
-  const tunic = cloth("#2f7f96", 0.16);
-  const plate = metal("#8aa0aa", 0.28);
-  const trim = metal("#e0b45c", 0.24);
-  const leather = cloth("#3a2a22", 0.04);
-  const boot = cloth("#2a221c", 0.03);
+  const tunic = cloth("#1f96a8", 0.24);
+  const plate = metal("#7aa8b0", 0.28);
+  const trim = metal("#d8c48a", 0.18);
+  const leather = cloth("#243038", 0.04);
+  const boot = cloth("#1a2428", 0.03);
 
-  layeredTorso(body, tunic, plate, trim, leather, metal("#3d8ea0", 0.32), 6.1, false);
+  layeredTorso(body, tunic, plate, trim, leather, metal("#2aa0b0", 0.32), 4.15, false);
   humanHead(body, skin, hair, eye);
 
-  const cloak = put(body, GEO.cone, cloth("#1a6274", 0.18), 0.2, 17.4, -3.8, 7.8, 21.5, 2.6);
+  put(body, GEO.cone, cloth("#146878", 0.16), 0, 27.6, 0.45, 2.85, 5.2, 2.35);
+  const cloak = put(body, GEO.cone, cloth("#146878", 0.18), 0.1, 13.4, -5.1, 3.15, 42.5, 0.95);
   cloak.rotation.x = 0.28;
 
-  const scarf: THREE.Object3D[] = [];
-  for (let i = 0; i < 6; i++) {
-    const tail = put(
-      body,
-      GEO.plane,
-      cloth(i % 2 ? "#4aa0b4" : "#e0b45c", 0.18),
-      -2.4 + (i % 3) * 1.6,
-      24.6 - i * 0.15,
-      -4.9,
-      1.7,
-      9.5 + i * 0.4,
-      1,
-      false,
-    );
-    tail.rotation.x = 0.42;
-    (tail.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
-    scarf.push(tail);
-  }
+  const scarfKit = clothTails(body, ["#d8f4f8", "#3cb4c4"], 6, { x: -2.2, y: 24.8, z: -5.05, w: 1.55, h: 11.2, step: 0.85 });
+  const scarf = scarfKit.tails;
+  root.userData.tailMesh = scarfKit.mesh;
 
-  const left = makeArm(body, -6.15, tunic, plate, skin, 1.85);
-  const right = makeArm(body, 6.15, tunic, plate, skin, 1.85);
-  const legL = makeLeg(body, -2.35, leather, plate, boot, 1.95, true);
-  const legR = makeLeg(body, 2.35, leather, plate, boot, 1.95, true);
+  const left = makeArm(body, -4.85, tunic, plate, skin, 1.38);
+  const right = makeArm(body, 4.85, tunic, plate, skin, 1.38);
+  const legL = makeLeg(body, -1.85, leather, plate, boot, 1.42, true);
+  const legR = makeLeg(body, 1.85, leather, plate, boot, 1.42, true);
 
   const slash = slashRibbon("#d8f4ff", 18);
   const slashB = slashRibbon("#ffe7a3", 16);
   slashB.rotation.z = 0.7;
+  slashB.visible = false;
   root.add(slash, slashB);
-  addShadow(root, 18, 12);
-  root.scale.setScalar(3.22);
+  root.scale.set(2.92, 3.68, 2.92);
 
   const rig: HeroRig = {
     root,
@@ -345,39 +382,35 @@ export function createBram(): HeroRig {
   const skin = skinMat("#c99268");
   const hair = std({ color: "#1c1410", roughness: 0.84 });
   const eye = std({ color: "#1a2030", roughness: 0.22, metalness: 0.18 });
-  const coat = cloth("#8a4a28", 0.12);
-  const plate = metal("#8a8176", 0.28);
-  const trim = metal("#ecc56a", 0.22);
-  const leather = cloth("#3d2a1c", 0.04);
-  const boot = cloth("#241c16", 0.03);
-  const helm = metal("#6a645c", 0.26);
+  const coat = cloth("#c42228", 0.2);
+  const plate = metal("#8a7068", 0.28);
+  const trim = metal("#e8c27a", 0.18);
+  const leather = cloth("#3a1814", 0.04);
+  const boot = cloth("#241210", 0.03);
+  const helm = metal("#6a4038", 0.26);
 
-  layeredTorso(body, coat, plate, trim, leather, metal("#a33a22", 0.3), 7.3, true);
+  layeredTorso(body, coat, plate, trim, leather, metal("#d42828", 0.28), 11.2, true);
   humanHead(body, skin, hair, eye, helm, trim);
+  put(body, GEO.box, leather, 0, 16.8, 0.15, 12.4, 1.35, 8.6);
 
-  const cape = put(body, GEO.cone, cloth("#b43c1c", 0.16), 0, 17.2, -4.6, 9.8, 25.5, 2.8);
-  cape.rotation.x = 0.24;
-  const capeTails: THREE.Object3D[] = [];
-  for (let i = 0; i < 4; i++) {
-    const tail = put(body, GEO.plane, cloth(i % 2 ? "#9a3018" : "#c44a24", 0.14), -3.2 + i * 2.1, 16.4, -6.4, 2.4, 14 + i * 0.6, 1, false);
-    tail.rotation.x = 0.38;
-    (tail.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
-    capeTails.push(tail);
-  }
+  const cape = put(body, GEO.box, cloth("#c41e24", 0.16), 0, 13.8, -7.1, 26.4, 24.6, 1.85);
+  cape.rotation.x = 0.12;
+  const capeKit = clothTails(body, ["#e03030", "#9a181c"], 4, { x: -4.2, y: 15.6, z: -7.15, w: 3.05, h: 14.2, step: 2.7 });
+  const capeTails = capeKit.tails;
+  root.userData.tailMesh = capeKit.mesh;
 
-  const left = makeArm(body, -7.5, plate, plate, skin, 2.15);
-  const right = makeArm(body, 7.5, plate, plate, skin, 2.15);
+  const left = makeArm(body, -9.15, plate, plate, skin, 2.72);
+  const right = makeArm(body, 9.15, plate, plate, skin, 2.72);
   left.weapon.position.set(-0.4, -9.5, 2.1);
-  const legL = makeLeg(body, -3.05, leather, plate, boot, 2.35, true);
-  const legR = makeLeg(body, 3.05, leather, plate, boot, 2.35, true);
+  const legL = makeLeg(body, -3.85, leather, plate, boot, 2.95, true);
+  const legR = makeLeg(body, 3.85, leather, plate, boot, 2.95, true);
 
   const slash = new THREE.Mesh(new THREE.TorusGeometry(20, 1.25, 6, 20, Math.PI * 0.95), glow("#f0b35a", 2.1, 0.58));
   slash.rotation.x = -Math.PI / 2.2;
   slash.position.set(4, 12, 10);
   slash.visible = false;
   root.add(slash);
-  addShadow(root, 22, 14);
-  root.scale.setScalar(3.28);
+  root.scale.set(3.68, 2.74, 3.52);
 
   const rig: HeroRig = {
     root,
@@ -473,6 +506,7 @@ export function applyWeapon(rig: HeroRig, weapon: WeaponId, tier = 1): void {
       part.visible = i === Math.max(0, Math.min(parts.length - 1, tier - 1));
     });
   }
+  if (rig.root.userData.inked) refreshWeaponInk(rig);
 }
 
 export function updateHero(rig: HeroRig, p: Player, time: number, dt: number, weapon?: WeaponId, evolved = false, tier = 1): void {
@@ -526,7 +560,7 @@ export function updateHero(rig: HeroRig, p: Player, time: number, dt: number, we
   dampHero(rig, pose, dt);
 
   if (rig.shield) {
-    const mat = rig.shield.material as THREE.MeshStandardMaterial;
+    const mat = rig.shield.material as THREE.MeshStandardMaterial | THREE.MeshToonMaterial;
     const up = p.shieldUp || p.parryWindow > 0;
     mat.opacity = up ? 0.95 : 0.78;
     mat.emissiveIntensity = p.parryWindow > 0 ? 3.8 : up ? 2.5 : 1.2;
@@ -537,12 +571,14 @@ export function updateHero(rig: HeroRig, p: Player, time: number, dt: number, we
   const squash = p.hurtFlash > 0 ? Math.min(1, p.hurtFlash / 0.08) : 0;
   const dash = p.dashTimer > 0 ? Math.min(1, p.dashTimer / 0.14) : 0;
   const land = speed < 8 && rig.smooth.bob < -0.02 ? 0.08 : 0;
-  const base = p.id === "bram" ? 3.28 : 3.22;
   const grow = (p.iframe > 0 ? 1.02 : 1) * (1 + squash * 0.05);
+  const sx = p.id === "bram" ? 3.68 : 2.92;
+  const sy = p.id === "bram" ? 2.74 : 3.68;
+  const sz = p.id === "bram" ? 3.52 : 2.92;
   rig.root.scale.set(
-    base * grow * (1 + dash * 0.1 + land),
-    base * grow * (1 - squash * 0.1 - dash * 0.08 - land * 0.7),
-    base * grow * (1 + dash * 0.14),
+    sx * grow * (1 + dash * 0.1 + land),
+    sy * grow * (1 - squash * 0.1 - dash * 0.08 - land * 0.7),
+    sz * grow * (1 + dash * 0.14),
   );
 }
 
@@ -574,6 +610,7 @@ export function dampHero(rig: HeroRig, pose: ReturnType<typeof heroPose>, dt: nu
     seg.rotation.x = next;
     lead = next;
   }
+  syncClothTails(rig);
   rig.legL.rotation.x = expDamp(rig.legL.rotation.x, pose.stride * 0.68 + pose.drop * 0.04, 13, dt);
   rig.legR.rotation.x = expDamp(rig.legR.rotation.x, -pose.stride * 0.68 + pose.drop * 0.04, 13, dt);
   rig.armL.rotation.x = s.armLX;
@@ -583,12 +620,8 @@ export function dampHero(rig: HeroRig, pose: ReturnType<typeof heroPose>, dt: nu
   const show = s.slash > 0.08;
   rig.slash.visible = show;
   rig.slash.rotation.z = s.slash * 1.4;
-  (rig.slash.material as THREE.MeshStandardMaterial).opacity = Math.min(0.9, s.slash * 0.7);
-  if (rig.slashB) {
-    rig.slashB.visible = show;
-    rig.slashB.rotation.z = 0.8 - s.slash;
-    (rig.slashB.material as THREE.MeshStandardMaterial).opacity = Math.min(0.8, s.slash * 0.55);
-  }
+  (rig.slash.material as THREE.MeshStandardMaterial).opacity = Math.min(0.82, s.slash * 0.68);
+  if (rig.slashB) rig.slashB.visible = false;
 }
 
 export function idleHero(rig: HeroRig, id: "vex" | "bram", weapon: WeaponId, time: number, dt: number, tier = 1): void {
