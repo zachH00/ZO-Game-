@@ -4,6 +4,7 @@ export interface LookTune {
   grade: number;
   fog: number;
   rim: number;
+  shake: number;
 }
 
 export const DEFAULT_TUNE: LookTune = {
@@ -12,6 +13,7 @@ export const DEFAULT_TUNE: LookTune = {
   grade: 1,
   fog: 1,
   rim: 1,
+  shake: 1,
 };
 
 export function clampTune(tune: LookTune): LookTune {
@@ -21,6 +23,7 @@ export function clampTune(tune: LookTune): LookTune {
     grade: clamp(tune.grade, 0, 2),
     fog: clamp(tune.fog, 0, 2.5),
     rim: clamp(tune.rim, 0, 3),
+    shake: clamp(tune.shake, 0, 1.5),
   };
 }
 

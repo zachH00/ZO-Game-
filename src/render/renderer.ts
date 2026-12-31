@@ -19,7 +19,8 @@ import { settingsFor, type QualitySettings, type QualityTier } from "./quality";
 import { batchStaticMeshes, markDynamic, sceneCacheKey, shareMaterials } from "./batch";
 import { applyMaterialCost, BlobShadows, capGlow, softenFloorMaps, tameAbilityRings, trimOverdraw } from "./polish";
 import { BiomeEnvironment } from "./env";
-import { SSAOPass } from "./ssao";
+import { N8AOPass } from "n8ao";
+import { traumaShake } from "../juice";
 import { applyFresnelRim, setRimStrength } from "./rim";
 import { DecalPool } from "./decals";
 import { DEFAULT_TUNE, type LookTune } from "./look";
@@ -37,6 +38,8 @@ const GradeShader = {
     vignette: { value: 0.28 },
     flash: { value: 0 },
     gradeAmt: { value: 1 },
+    grain: { value: 0.035 },
+    time: { value: 0 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -54,7 +57,12 @@ const GradeShader = {
     uniform float vignette;
     uniform float flash;
     uniform float gradeAmt;
+    uniform float grain;
+    uniform float time;
     varying vec2 vUv;
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7)) + time) * 43758.5453);
+    }
     void main() {
       vec4 src = texture2D(tDiffuse, vUv);
       vec3 c = src.rgb;
@@ -67,17 +75,18 @@ const GradeShader = {
       float vig = smoothstep(1.35, 0.35, dot(vc, vc));
       c *= mix(1.0, vig, vignette);
       c += vec3(1.0, 0.92, 0.82) * flash;
+      c += (hash(vUv * vec2(1280.0, 720.0)) - 0.5) * grain;
       gl_FragColor = vec4(c, src.a);
     }
   `,
 };
 
 const GRADE: Record<keyof typeof BIOMES, { lift: [number, number, number]; gain: [number, number, number]; sat: number; contrast: number; exposure: number; bloom: number; rim: number }> = {
-  sanctuary: { lift: [0.018, 0.012, 0.02], gain: [1.06, 1.0, 0.94], sat: 1.1, contrast: 1.07, exposure: 1.04, bloom: 0.055, rim: 1.55 },
-  kiln: { lift: [0.03, 0.012, 0.008], gain: [1.08, 0.98, 0.9], sat: 1.1, contrast: 1.07, exposure: 1.05, bloom: 0.06, rim: 1.48 },
-  ossuary: { lift: [0.01, 0.02, 0.03], gain: [0.94, 1.04, 1.1], sat: 1.06, contrast: 1.05, exposure: 1.03, bloom: 0.055, rim: 1.7 },
-  vault: { lift: [0.016, 0.01, 0.028], gain: [1.02, 0.96, 1.08], sat: 1.08, contrast: 1.07, exposure: 1.02, bloom: 0.05, rim: 1.6 },
-  spire: { lift: [0.02, 0.016, 0.03], gain: [1.05, 1.0, 1.08], sat: 1.1, contrast: 1.08, exposure: 1.03, bloom: 0.065, rim: 1.72 },
+  sanctuary: { lift: [0.01, 0.006, 0.012], gain: [1.04, 1.0, 0.96], sat: 1.06, contrast: 1.08, exposure: 1.02, bloom: 0.14, rim: 1.55 },
+  kiln: { lift: [0.016, 0.006, 0.004], gain: [1.06, 0.98, 0.92], sat: 1.08, contrast: 1.1, exposure: 1.03, bloom: 0.16, rim: 1.52 },
+  ossuary: { lift: [0.004, 0.01, 0.016], gain: [0.96, 1.03, 1.08], sat: 1.04, contrast: 1.07, exposure: 1.01, bloom: 0.14, rim: 1.7 },
+  vault: { lift: [0.008, 0.005, 0.014], gain: [1.02, 0.97, 1.06], sat: 1.05, contrast: 1.08, exposure: 1.0, bloom: 0.13, rim: 1.62 },
+  spire: { lift: [0.01, 0.008, 0.016], gain: [1.03, 1.0, 1.06], sat: 1.06, contrast: 1.09, exposure: 1.01, bloom: 0.15, rim: 1.72 },
 };
 
 export class Renderer {
@@ -99,13 +108,12 @@ export class Renderer {
   private blobs = new BlobShadows();
   private prefetching = false;
   private prefetchQueued = false;
-  private ssao: SSAOPass;
+  private renderPass: RenderPass;
+  private n8ao: N8AOPass;
   private env: BiomeEnvironment;
   private decals = new DecalPool();
   private tune: LookTune = { ...DEFAULT_TUNE };
   private lookBiome: keyof typeof BIOMES = "sanctuary";
-  private shakeX = 0;
-  private shakeY = 0;
   private flash = 0;
   private lastHit = new Map<number, number>();
   private lastDash: Record<"vex" | "bram", number> = { vex: 0, bram: 0 };
@@ -199,18 +207,23 @@ export class Renderer {
     applyFresnelRim(this.actors, 0xffe0c8, 0.42);
     this.renderer.info.autoReset = false;
 
-    const depth = new THREE.DepthTexture(1, 1);
-    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: depth });
-    this.composer = new EffectComposer(this.renderer, rt);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.ssao = new SSAOPass(640, 360);
-    this.ssao.depthTexture = depth;
-    this.composer.addPass(this.ssao);
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), 0.16, 0.32, 0.82);
+    this.composer = new EffectComposer(this.renderer);
+    this.renderPass = new RenderPass(this.scene, this.camera);
+    this.composer.addPass(this.renderPass);
+    this.n8ao = new N8AOPass(this.scene, this.camera, 640, 360);
+    this.n8ao.configuration.gammaCorrection = false;
+    this.n8ao.configuration.halfRes = true;
+    this.n8ao.configuration.aoRadius = 14;
+    this.n8ao.configuration.distanceFalloff = 1.15;
+    this.n8ao.configuration.intensity = 2.3;
+    this.n8ao.setQualityMode("Medium");
+    this.n8ao.enabled = false;
+    this.composer.addPass(this.n8ao);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), 0.16, 0.32, 1.0);
     this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
-    this.composer.addPass(new OutputPass());
     this.fxaa = new FXAAPass();
     this.composer.addPass(this.fxaa);
     this.blitMat = new THREE.ShaderMaterial({
@@ -236,7 +249,8 @@ export class Renderer {
     this.sun.castShadow = settings.shadows;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.sun.shadow.radius = settings.shadowSoft ? 3.4 : 1;
-    this.ssao.enabled = settings.ssao;
+    this.n8ao.enabled = settings.ssao;
+    this.renderPass.enabled = !settings.ssao;
     this.decals.enabled = settings.decals;
     for (const scape of this.scapeCache.values()) scape.setAtmosphere(settings);
     if (!this.scapeCache.size) this.worldscape.setAtmosphere(settings);
@@ -272,9 +286,7 @@ export class Renderer {
     const postDpr = Math.max(0.35, dpr * this.quality.postScale);
     this.composer.setPixelRatio(postDpr);
     this.composer.setSize(w, h);
-    this.ssao.setSize(Math.max(1, Math.floor(w * dpr)), Math.max(1, Math.floor(h * dpr)));
-    this.ssao.uniforms.cameraNear.value = this.camera.near;
-    this.ssao.uniforms.cameraFar.value = this.camera.far;
+    this.n8ao.setSize(Math.max(1, Math.floor(w * postDpr)), Math.max(1, Math.floor(h * postDpr)));
     const bloomW = Math.max(1, Math.floor(w * dpr * this.quality.bloomScale));
     const bloomH = Math.max(1, Math.floor(h * dpr * this.quality.bloomScale));
     this.bloom.setSize(bloomW, bloomH);
@@ -667,9 +679,13 @@ export class Renderer {
     this.fill.intensity = 9;
     this.renderer.setClearColor(look.fog, 1);
     this.renderer.toneMappingExposure = grade.exposure * this.tune.exposure;
-    this.bloom.strength = this.quality.bloom ? Math.max(0.12, grade.bloom * 2.2) * this.tune.bloom : 0;
-    this.bloom.radius = 0.28;
+    this.bloom.strength = this.quality.bloom ? grade.bloom * this.tune.bloom : 0;
+    this.bloom.radius = 0.32;
     this.bloom.threshold = 1.0;
+    const grain = this.grade.uniforms.grain;
+    const time = this.grade.uniforms.time;
+    if (grain) grain.value = this.quality.tier === "low" ? 0.012 : 0.032;
+    if (time) time.value = performance.now() / 1000;
     const lift = this.grade.uniforms.lift;
     const gain = this.grade.uniforms.gain;
     const sat = this.grade.uniforms.sat;
@@ -697,13 +713,12 @@ export class Renderer {
     const k = 1 - Math.exp(-dt * follow);
     this.camPos.lerp(this.camPosTarget, k);
     this.camTarget.lerp(this.camLookTarget, k);
-    const damp = Math.exp(-dt * 9);
-    this.shakeX = this.shakeX * damp + dirX * shake * 0.08;
-    this.shakeY = this.shakeY * damp + dirY * shake * 0.08;
-    const weight = shake * 0.34;
-    const wobble = Math.sin(performance.now() * 0.048) * weight * 0.16;
-    const jx = this.shakeX * 0.55 + wobble;
-    const jz = this.shakeY * 0.55 - wobble * 0.6;
+    const amp = traumaShake(shake) * this.tune.shake;
+    const t = performance.now() / 1000;
+    const nx = Math.sin(t * 37.1) * Math.sin(t * 19.7);
+    const ny = Math.cos(t * 31.3) * Math.sin(t * 23.9);
+    const jx = (nx * 16 + dirX * 7) * amp;
+    const jz = (ny * 12 - dirY * 5) * amp;
     this.camera.position.set(this.camPos.x + jx, this.camPos.y, this.camPos.z + jz);
     this.camera.lookAt(this.camTarget);
     this.sun.position.set(x - 220, 640, z - 280);
@@ -782,7 +797,8 @@ export class Renderer {
     this.renderer.info.reset();
     const flash = this.grade.uniforms.flash;
     if (flash) flash.value = this.flash;
-    this.ssao.enabled = this.quality.ssao;
+    this.n8ao.enabled = this.quality.ssao;
+    this.renderPass.enabled = !this.quality.ssao;
     this.bloom.enabled = this.useBloom;
     if (this.useBloom || this.fxaa.enabled || this.quality.ssao) {
       if (this.quality.postScale < 0.99) this.presentHalfPost();

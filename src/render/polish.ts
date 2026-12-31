@@ -13,6 +13,7 @@ export function capGlow(root: THREE.Object3D): void {
 }
 
 function capMaterial(mat: THREE.Material): void {
+  if (mat.userData.bloomSource) return;
   const std = mat as THREE.MeshStandardMaterial;
   if (std.isMeshStandardMaterial || (mat as THREE.MeshLambertMaterial).isMeshLambertMaterial) {
     let next = Math.min(std.emissiveIntensity, GLOW_CAP);

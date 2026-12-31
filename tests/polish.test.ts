@@ -12,4 +12,12 @@ describe("renderer polish", () => {
     expect(once).toBeLessThanOrEqual(1.12);
     expect(mat.emissiveIntensity).toBe(once);
   });
+
+  it("leaves marked light sources and abilities bright enough to bloom", () => {
+    const mat = new THREE.MeshStandardMaterial({ color: "#ffb060", emissive: "#ffb060", emissiveIntensity: 3.2 });
+    mat.userData.bloomSource = true;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
+    capGlow(mesh);
+    expect(mat.emissiveIntensity).toBe(3.2);
+  });
 });

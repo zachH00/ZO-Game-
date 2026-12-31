@@ -17,6 +17,7 @@ export class DebugPanel {
       ${slider("grade", "Grade", 0, 2, 0.01, 1)}
       ${slider("fog", "Fog", 0, 2.5, 0.01, 1)}
       ${slider("rim", "Rim", 0, 3, 0.01, 1)}
+      ${slider("shake", "Shake", 0, 1.5, 0.01, 1)}
     `;
     parent.append(this.root);
     this.root.addEventListener("input", (e) => {

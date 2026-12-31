@@ -657,7 +657,7 @@ export class Game {
     }
     if (this.scene !== "combat") this.buildOpen = false;
 
-    if (this.scene === "combat") this.renderer.drawWorld(this.world, this.world.shake);
+    if (this.scene === "combat") this.renderer.drawWorld(this.world, this.world.trauma);
     else this.renderer.drawSanctuaryBackdrop(this.scene === "sanctuary" ? 1 : 0.82);
     this.paintHud();
     this.input.endFrame();

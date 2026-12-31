@@ -146,7 +146,7 @@ Cues are keyed by family: Ember Twinblades, Sunfire Glaive, Cinder Chakrams, Aeg
 
 A quiet procedural bed plays the Sanctuary motif in the hub and a different low groove on floors 1–4. Boss rooms push the tempo and the level a little.
 
-Heavy crits, Shatter, and boss phase breaks freeze the sim for 40–90ms. The camera kick is directional and damped, scaled by how hard the hit was. Press F9 for a hidden look-tune panel (exposure, bloom, grade, fog, rim).
+Light hits freeze the sim for about 35ms, heavy hits about 70ms, and crits about 90ms, never past 120ms. Camera shake uses a trauma curve and can be scaled from the F9 look panel, along with exposure, bloom, grade, fog, and rim.
 
 Vex runs light, leaning into the dash, with a six-segment scarf that follows itself. Bram stays heavy: shorter stride, shoulder sway, and a segmented cape. Weapon swings are readable — alternating twinblade cuts and a cross-rend, glaive arcs and a whirlwind finisher, a chakram throw and recall, an Aegis bash and a hunker while the guard is up, a greathammer windup into a smash, and a halberd thrust or ward sweep. Elites telegraph in the body: the Phalanx lowers its shield before the charge, the Hex-Weaver rises and spins, the Mortar squats and hops, the Chain-Binder swings its lantern forward, and bosses lean into the next phase.
 
