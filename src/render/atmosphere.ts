@@ -179,8 +179,8 @@ export function buildAtmosphere(
         varying vec3 vPos;
         void main() {
           float radial = 1.0 - abs(vUv.x - 0.5) * 2.0;
-          float shaft = pow(max(0.0, radial), 1.05);
-          float fade = smoothstep(0.0, 0.08, vUv.y) * smoothstep(1.0, 0.28, vUv.y);
+          float shaft = pow(max(0.0, radial), 1.55);
+          float fade = smoothstep(0.0, 0.16, vUv.y) * smoothstep(1.0, 0.34, vUv.y);
           float haze = 0.82 + 0.18 * sin(uTime * 0.8 + vUv.y * 6.0 + vPos.x * 0.02);
           gl_FragColor = vec4(uColor, shaft * fade * uOpacity * haze);
         }
@@ -194,16 +194,18 @@ export function buildAtmosphere(
     rayMat.userData.bloomSource = true;
     const coneGeo = new THREE.ConeGeometry(58, 320, 16, 1, true);
     coneGeo.userData.shared = true;
+    const rayMesh = new THREE.InstancedMesh(coneGeo, rayMat, 3);
+    rayMesh.frustumCulled = false;
+    rayMesh.userData.noInk = true;
     for (let i = 0; i < 3; i++) {
-      const shaft = new THREE.Mesh(coneGeo, rayMat);
-      shaft.position.set(240 + i * 380, 128, minZ + 70 + i * 28);
-      shaft.rotation.x = Math.PI;
-      shaft.rotation.z = (i - 1) * 0.16;
-      shaft.scale.set(1.7, 1.25, 1.7);
-      shaft.userData.noInk = true;
-      root.add(shaft);
-      shafts.push(shaft);
+      dummy.position.set(240 + i * 380, 128, minZ + 70 + i * 28);
+      dummy.rotation.set(Math.PI, 0, (i - 1) * 0.16);
+      dummy.scale.set(1.7, 1.25, 1.7);
+      dummy.updateMatrix();
+      rayMesh.setMatrixAt(i, dummy.matrix);
     }
+    root.add(rayMesh);
+    shafts.push(rayMesh);
   }
 
   const tick = (time: number) => {

@@ -77,6 +77,12 @@ const GradeShader = {
       float vig = smoothstep(1.35, 0.35, dot(vc, vc));
       c *= mix(1.0, vig, vignette);
       c += vec3(1.0, 0.92, 0.82) * flash;
+      vec2 px = vec2(1.0 / 1280.0, 1.0 / 720.0);
+      float l0 = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      float lx = dot(texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb, vec3(0.2126, 0.7152, 0.0722));
+      float ly = dot(texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb, vec3(0.2126, 0.7152, 0.0722));
+      float edge = smoothstep(0.16, 0.38, abs(l0 - lx) + abs(l0 - ly));
+      c *= 1.0 - edge * 0.42;
       c += (hash(vUv * vec2(1280.0, 720.0)) - 0.5) * grain;
       gl_FragColor = vec4(c, src.a);
     }

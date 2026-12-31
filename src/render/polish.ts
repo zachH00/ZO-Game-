@@ -205,11 +205,13 @@ export class BlobShadows {
   readonly root = new THREE.Group();
   private mesh: THREE.InstancedMesh;
   private dummy = new THREE.Object3D();
-  private geo = new THREE.CircleGeometry(1, 18);
+  private geo = new THREE.CircleGeometry(1, 22);
+  private map = blobTexture();
   private mat = new THREE.MeshBasicMaterial({
     color: 0x020104,
+    map: this.map,
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.94,
     depthWrite: false,
   });
 
@@ -244,6 +246,23 @@ export class BlobShadows {
     this.mesh.count = n;
     this.mesh.instanceMatrix.needsUpdate = true;
   }
+}
+
+function blobTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const g = canvas.getContext("2d")!;
+  const gradient = g.createRadialGradient(32, 32, 4, 32, 32, 30);
+  gradient.addColorStop(0, "rgba(0,0,0,0.95)");
+  gradient.addColorStop(0.45, "rgba(0,0,0,0.62)");
+  gradient.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = gradient;
+  g.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.userData.shared = true;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 function materialsOf(obj: THREE.Object3D): THREE.Material[] {

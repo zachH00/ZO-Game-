@@ -7,12 +7,12 @@ let RAMP: THREE.DataTexture | null = null;
 export function toonRamp(): THREE.DataTexture {
   if (RAMP) return RAMP;
   const data = new Uint8Array([
-    28, 18, 22, 255,
-    28, 18, 22, 255,
-    132, 104, 96, 255,
-    132, 104, 96, 255,
-    232, 214, 196, 255,
-    255, 248, 236, 255,
+    18, 12, 16, 255,
+    18, 12, 16, 255,
+    118, 92, 84, 255,
+    118, 92, 84, 255,
+    236, 214, 190, 255,
+    255, 246, 230, 255,
   ]);
   const tex = new THREE.DataTexture(data, 6, 1, THREE.RGBAFormat);
   tex.minFilter = THREE.NearestFilter;
@@ -141,12 +141,7 @@ export function inkHero(rig: {
   weaponR: THREE.Object3D;
 }): void {
   applyToonShading(rig.root);
-  addMergedHull(rig.body, 1.55, [rig.armL, rig.armR, rig.legL, rig.legR, rig.cloak, rig.weaponL, rig.weaponR]);
-  addMergedHull(rig.armL, 1.05, [rig.weaponL]);
-  addMergedHull(rig.armR, 1.05, [rig.weaponR]);
-  addMergedHull(rig.legL, 1.05);
-  addMergedHull(rig.legR, 1.05);
-  addMergedHull(rig.cloak, 1.25);
+  addMergedHull(rig.body, 1.7, [rig.weaponL, rig.weaponR]);
   refreshWeaponInk(rig);
   rig.root.userData.inked = true;
 }

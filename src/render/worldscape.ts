@@ -136,7 +136,7 @@ export class Worldscape {
     const wallMaps = sanctuary
       ? wallStone("#6a4a38", "#ffb070", "#241810")
       : biome === "ossuary"
-        ? wallStone("#2a5864", "#d8f6ff", "#102830")
+        ? wallStone("#1a3844", "#d8f6ff", "#081820")
         : biome === "vault"
           ? wallStone("#2c2240", "#e8c27a", "#100c16")
           : biome === "spire"
@@ -159,7 +159,7 @@ export class Worldscape {
       map: wallMaps.map,
       roughnessMap: wallMaps.roughnessMap,
       normalMap: wallMaps.normalMap,
-      color: biome === "kiln" ? "#2a1814" : biome === "ossuary" ? "#8aa8b0" : "#ffffff",
+      color: biome === "kiln" ? "#2a1814" : biome === "ossuary" ? "#6a8890" : "#ffffff",
       roughness: biome === "ossuary" ? 0.32 : 0.76,
       metalness: biome === "ossuary" ? 0.18 : 0.12,
       envMapIntensity: 0.7,
@@ -237,7 +237,7 @@ export class Worldscape {
     this.addRimProps(biome, look.accent, wallMat, iron);
     this.addVista(biome, look.accent, wallMat, iron, minZ);
     this.minZ = minZ;
-    this.addShafts(look.accent, minZ);
+    if (biome !== "kiln" && biome !== "vault") this.addShafts(look.accent, minZ);
     if (biome === "spire") this.addSpireObelisks();
     if (sanctuary) this.addSanctuary(wallMat, iron, look.accent);
 
