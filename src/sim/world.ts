@@ -5,6 +5,7 @@ import { BOSS, CHARGE, DAMAGE_NUMBERS, ENCOUNTER, FEATURES, INPUT_BUFFER, PING }
 import { neutralForge, type ForgeMods } from "../meta";
 import { applyMark, clamp, createEnemy, createPlayer, dist, norm, shatterSlam, tickMarks } from "./combat";
 import { ELITE_LABEL, planEncounter, spawnPoint, type EliteMod } from "./encounters";
+import { floorRule, pickTemplate } from "./rooms";
 import { reserveSlots, separateEnemies, steerToSlot } from "./spacing";
 import { AttackTokens } from "./tokens";
 import type { AspectId } from "./aspects";
@@ -173,6 +174,10 @@ export class CombatWorld {
   phaseLock = 0;
   lastBossHit = -10;
   reviveBuff = 0;
+  roomSeed = 1;
+  sideReward: { x: number; y: number; taken: boolean } | null = null;
+  floorRuleName = "magma";
+  ruleClock = 0;
   private tokens = new AttackTokens();
   weapons: Record<CharId, WeaponId> = { vex: "twinblades", bram: "aegis" };
   evolved: Record<CharId, string | null> = { vex: null, bram: null };
@@ -245,11 +250,21 @@ export class CombatWorld {
       p.vy = 0;
     }
     this.layoutPillars(floor);
+    this.applyRoomTemplate(floor, room);
     if (!boss && room === 2) {
       this.beginPuzzle(floor);
       return;
     }
     this.spawnEncounter(floor, room, boss, bias);
+  }
+
+  private applyRoomTemplate(floor: number, room: number): void {
+    if (!FEATURES.rooms) return;
+    const template = pickTemplate(floor, room, this.roomSeed);
+    this.pillars = template.pillars.map((p) => ({ ...p, h: 70 }));
+    this.sideReward = { x: template.sideReward.x, y: template.sideReward.y, taken: false };
+    this.floorRuleName = floorRule(floor);
+    this.ruleClock = 1.2;
   }
 
   private beginPuzzle(floor: number): void {
@@ -549,6 +564,8 @@ export class CombatWorld {
     }
     if (rev.permadeath) this.lastKiller = this.lastKiller || "bleed";
     this.updatePuzzle(dt);
+    this.tickFloorRule(dt);
+    this.tickSideReward();
     this.updateTwins(dt);
     if (this.chainBind) {
       this.chainBind.life -= dt;
@@ -2125,6 +2142,52 @@ export class CombatWorld {
           this.float(640, 360, "CIRCUIT CLOSED", "#ffe7a3");
         }
       }
+    } else if (puzzle.kind === "dualLane") {
+      const left = vex.state === "alive" && vex.x < 420;
+      const right = bram.state === "alive" && bram.x > 860;
+      if (left && right) puzzle.hold += dt;
+      else puzzle.hold = 0;
+      if (puzzle.hold >= 0.4) {
+        puzzle.solved = true;
+        this.float(640, 360, "LANES CROSSED", "#ffe7a3");
+      }
+    } else if (puzzle.kind === "gapChain") {
+      const hold = bram.state === "alive" && bram.shieldUp && nearPoint(bram, { x: 640, y: 360 }, 70);
+      const cross = vex.state === "alive" && vex.x > 900;
+      if (hold && cross) {
+        puzzle.solved = true;
+        this.float(640, 360, "GAP HELD", "#ffe7a3");
+      }
+    } else if (puzzle.kind === "abilityGate") {
+      if (vex.attackCd > 0.1) puzzle.step = Math.max(puzzle.step, 1);
+      if (puzzle.step >= 1 && this.beamTimer > 0) {
+        puzzle.solved = true;
+        this.float(640, 360, "GATE OPEN", "#ffe7a3");
+      }
+    } else if (puzzle.kind === "chainLink") {
+      if (puzzle.step === 0 && nearPoint(vex, { x: 320, y: 360 }, 40)) puzzle.step = 1;
+      if (puzzle.step === 1 && nearPoint(bram, { x: 640, y: 280 }, 40)) puzzle.step = 2;
+      if (puzzle.step === 2 && nearPoint(vex, { x: 960, y: 360 }, 40)) {
+        puzzle.solved = true;
+        this.float(640, 360, "CHAIN DONE", "#ffe7a3");
+      }
+    } else if (puzzle.kind === "coopBoost") {
+      const boost = bram.state === "alive" && bram.shieldUp && nearPoint(bram, vex, 50);
+      if (boost && vex.y < 260) {
+        puzzle.solved = true;
+        this.float(640, 240, "LEDGE REACHED", "#ffe7a3");
+      }
+    } else if (puzzle.kind === "rotateArena") {
+      puzzle.spin += dt;
+      const safe = Math.floor(puzzle.spin) % 2 === 0;
+      const vexSafe = safe ? vex.x < 640 : vex.x >= 640;
+      const bramSafe = safe ? bram.x >= 640 : bram.x < 640;
+      if (vexSafe && bramSafe) puzzle.hold += dt;
+      else puzzle.hold = 0;
+      if (puzzle.hold >= 1.2) {
+        puzzle.solved = true;
+        this.float(640, 360, "WEDGE HELD", "#ffe7a3");
+      }
     } else if (puzzle.kind === "sigil") {
       puzzle.vexOn = vex.state === "alive" && nearPoint(vex, puzzle.plates.vex, 36);
       puzzle.bramOn = bram.state === "alive" && nearPoint(bram, puzzle.plates.bram, 36);
@@ -2427,6 +2490,39 @@ export class CombatWorld {
         this.float(ossuary.x, ossuary.y - 24, "REKNIT", "#ff8a6a");
         this.anchors = [];
       }
+    }
+  }
+
+  private tickFloorRule(dt: number): void {
+    if (!FEATURES.rooms || this.puzzle) return;
+    this.ruleClock -= dt;
+    if (this.ruleClock > 0) return;
+    this.ruleClock = 2.4;
+    const rule = this.floorRuleName;
+    if (rule === "magma") {
+      this.hazards.push({ x: 180, y: 160 + ((this.time * 40) % 360), r: 28, telegraph: 0.55, active: 0, damage: 8 + this.floor });
+    } else if (rule === "collapse") {
+      this.hazards.push({ x: 400 + ((Math.floor(this.time) * 80) % 480), y: 360, r: 48, telegraph: 0.7, active: 0, damage: 10 + this.floor });
+    } else if (rule === "plates") {
+      const both = nearPoint(this.players.vex, { x: 360, y: 500 }, 40) && nearPoint(this.players.bram, { x: 920, y: 500 }, 40);
+      if (!both) this.hazards.push({ x: 640, y: 300, r: 40, telegraph: 0.55, active: 0, damage: 7 + this.floor });
+    } else if (rule === "gust") {
+      const dir = Math.sin(this.time) > 0 ? 1 : -1;
+      for (const p of [this.players.vex, this.players.bram]) {
+        if (p.state === "alive") p.x = clamp(p.x + dir * 18, ARENA.minX, ARENA.maxX);
+      }
+    }
+  }
+
+  private tickSideReward(): void {
+    const spot = this.sideReward;
+    if (!spot || spot.taken) return;
+    const vexNear = nearPoint(this.players.vex, spot, 36);
+    const bramNear = nearPoint(this.players.bram, spot, 36);
+    if (vexNear && bramNear) {
+      spot.taken = true;
+      this.flask.charges = Math.min(this.flask.maxCharges, this.flask.charges + 1);
+      this.float(spot.x, spot.y - 16, "SIDE CACHE", "#ffe7a3");
     }
   }
 

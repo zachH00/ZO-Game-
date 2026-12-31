@@ -68,6 +68,18 @@ button:focus-visible,
   margin: 10px 0 0;
 }
 
+.banter-line {
+  position: absolute;
+  left: 50%;
+  bottom: 148px;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border: 1px solid #c9a15a;
+  background: rgba(8, 6, 12, 0.82);
+  color: #f4ead8;
+  pointer-events: none;
+}
+
 .setting-row {
   display: grid;
   grid-template-columns: 110px 1fr 48px;

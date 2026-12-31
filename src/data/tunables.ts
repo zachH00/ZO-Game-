@@ -18,6 +18,12 @@ export const FEATURES = {
   damageNumbers: true,
   audioBuses: true,
   settings: true,
+  invite: true,
+  banter: true,
+  rooms: true,
+  prediction: true,
+  unreliableSnap: true,
+  telemetry: true,
 } as const;
 
 export const NET = {
