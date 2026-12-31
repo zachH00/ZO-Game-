@@ -48,7 +48,8 @@ body {
 #overlay .panel,
 #overlay button,
 #overlay .card,
-#hud button {
+#hud button,
+#app > button {
   pointer-events: auto;
 }
 
@@ -522,6 +523,17 @@ button.ghost:hover,
   position: absolute;
   right: 18px;
   bottom: 48px;
+}
+
+.gfx-pill {
+  position: absolute;
+  right: 18px;
+  bottom: 88px;
+  z-index: 8;
+  letter-spacing: 0.12em;
+  font-size: 12px;
+  font-weight: 700;
+  min-width: 64px;
 }
 
 .sound-pill {

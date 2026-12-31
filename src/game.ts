@@ -5,6 +5,18 @@ import { BOND_NODES, PERK_PAIRS, TRIALS, buyBond, choosePerk, favorDraft, forgeM
 import { applySnapshot, buildSnapshot, makeRoomCode, normalizeRoomCode, partnerDriver, type NetMessage } from "./net/protocol";
 import { NetSession } from "./net/session";
 import { Renderer } from "./render/renderer";
+import {
+  freshAutoScale,
+  graphicsLabel,
+  loadGraphicsMode,
+  nextGraphicsMode,
+  saveGraphicsMode,
+  settingsFor,
+  stepAutoQuality,
+  tierForMode,
+  type AutoScaleState,
+  type GraphicsMode,
+} from "./render/quality";
 import { thinkPartner } from "./sim/ai";
 import { adaptFloor, createDuoStats, type FloorAdapt } from "./sim/director";
 import { puzzleObjective } from "./sim/puzzles";
@@ -90,6 +102,11 @@ export class Game {
   private sdpOffer = "";
   private sdpAnswer = "";
   private forgeNote = "";
+  private graphicsMode: GraphicsMode = loadGraphicsMode(localStorage);
+  private autoScale: AutoScaleState = freshAutoScale("high");
+  private hudKey = "";
+  private gfxBtn: HTMLButtonElement | null = null;
+  private muteBtn: HTMLButtonElement | null = null;
 
   constructor(canvas: HTMLCanvasElement, overlay: HTMLElement, hud: HTMLElement) {
     this.renderer = new Renderer(canvas);
@@ -97,6 +114,8 @@ export class Game {
     this.canvas = canvas;
     this.overlay = overlay;
     this.hud = hud;
+    this.mountChrome();
+    this.applyGraphics();
     this.renderer.resize(canvas);
     window.addEventListener("resize", () => this.renderer.resize(canvas));
     canvas.addEventListener("mousemove", (e) => {
@@ -120,7 +139,67 @@ export class Game {
   }
 
   getDebug() {
-    return { scene: this.scene, fps: this.fps, floor: this.floor, room: this.room, enemies: this.world.enemies.length, lastKiller: this.lastKiller };
+    return {
+      scene: this.scene,
+      fps: this.fps,
+      floor: this.floor,
+      room: this.room,
+      enemies: this.world.enemies.length,
+      lastKiller: this.lastKiller,
+      graphics: this.graphicsMode,
+      quality: this.renderer.getQuality().tier,
+      perf: this.renderer.perfInfo(),
+    };
+  }
+
+  cycleGraphics(): void {
+    this.graphicsMode = nextGraphicsMode(this.graphicsMode);
+    saveGraphicsMode(this.graphicsMode, localStorage);
+    if (this.graphicsMode === "auto") this.autoScale = freshAutoScale(this.autoScale.tier);
+    this.applyGraphics();
+  }
+
+  setGraphics(mode: GraphicsMode): void {
+    this.graphicsMode = mode;
+    saveGraphicsMode(mode, localStorage);
+    this.applyGraphics();
+  }
+
+  private applyGraphics(): void {
+    const tier = tierForMode(this.graphicsMode, this.autoScale.tier);
+    this.renderer.applyQuality(settingsFor(tier));
+    if (this.gfxBtn) this.gfxBtn.textContent = graphicsLabel(this.graphicsMode);
+  }
+
+  private mountChrome(): void {
+    const app = this.canvas.parentElement;
+    if (!app) return;
+    const mute = document.createElement("button");
+    mute.id = "muteBtn";
+    mute.className = "ghost mute sound-pill on";
+    mute.addEventListener("click", () => {
+      this.sfx.unlock();
+      this.sfx.toggle();
+      this.syncChrome();
+    });
+    const gfx = document.createElement("button");
+    gfx.id = "gfxBtn";
+    gfx.className = "ghost gfx-pill";
+    gfx.addEventListener("click", () => this.cycleGraphics());
+    app.append(mute, gfx);
+    this.muteBtn = mute;
+    this.gfxBtn = gfx;
+    this.syncChrome();
+  }
+
+  private syncChrome(): void {
+    if (this.muteBtn) {
+      const label = this.sfx.muted ? "MUTED" : this.sfx.unlocked ? "SOUND ON" : "CLICK FOR SOUND";
+      this.muteBtn.textContent = label;
+      this.muteBtn.classList.toggle("off", this.sfx.muted);
+      this.muteBtn.classList.toggle("on", !this.sfx.muted);
+    }
+    if (this.gfxBtn) this.gfxBtn.textContent = graphicsLabel(this.graphicsMode);
   }
 
   debugEnter(floor: number, boss = false): void {
@@ -496,18 +575,27 @@ export class Game {
   }
 
   private frame(now: number): void {
-    const dt = Math.min(0.033, (now - this.last) / 1000);
+    const elapsed = Math.max(0.0001, (now - this.last) / 1000);
+    const dt = Math.min(0.033, elapsed);
     this.last = now;
     this.frames += 1;
-    this.fpsClock += dt;
+    this.fpsClock += elapsed;
     if (this.fpsClock >= 0.5) {
       this.fps = this.frames / this.fpsClock;
       this.frames = 0;
       this.fpsClock = 0;
     }
+    if (this.graphicsMode === "auto") {
+      const prev = this.autoScale.tier;
+      this.autoScale = stepAutoQuality(this.autoScale, elapsed * 1000, elapsed * 1000);
+      if (this.autoScale.tier !== prev) this.applyGraphics();
+    }
 
     this.sfx.resumeIfNeeded();
-    if (this.input.consume("KeyM")) this.sfx.toggle();
+    if (this.input.consume("KeyM")) {
+      this.sfx.toggle();
+      this.syncChrome();
+    }
     if (this.input.consume("KeyH")) this.showHints = !this.showHints;
     this.sfx.setBed(this.scene, this.floor, this.world.boss);
     if (this.scene === "combat" && this.world.progress.pending > 0) this.openLevelUp();
@@ -721,18 +809,13 @@ export class Game {
     };
   }
 
-  private soundPill(): string {
-    const label = this.sfx.muted ? "MUTED" : this.sfx.unlocked ? "SOUND ON" : "CLICK FOR SOUND";
-    return `<button class="ghost mute sound-pill ${this.sfx.muted ? "off" : "on"}" id="muteBtn">${label}</button>`;
-  }
-
   private paintHud(): void {
+    this.syncChrome();
     if (this.scene !== "combat") {
-      this.hud.innerHTML = this.soundPill();
-      this.hud.querySelector("#muteBtn")?.addEventListener("click", () => {
-        this.sfx.unlock();
-        this.sfx.toggle();
-      });
+      if (this.hudKey !== "menu") {
+        this.hud.innerHTML = "";
+        this.hudKey = "menu";
+      }
       return;
     }
     const v = this.world.players.vex;
@@ -760,31 +843,46 @@ export class Game {
       hero: this.mode === "solo" ? this.controlled : this.onlineRole === "guest" ? "bram" : "vex",
       guest: this.onlineRole === "guest",
     });
-    this.hud.innerHTML = `
+    const key = [
+      "combat",
+      this.showHints ? 1 : 0,
+      this.mode,
+      this.controlled,
+      this.onlineRole,
+      this.net.connected ? 1 : 0,
+      swordName,
+      gunName,
+      twins.length ? "twins" : boss ? boss.kind : "none",
+      puzzleLine && puzzleLine !== objective ? puzzleLine : "",
+      this.world.puzzle?.rewarded ? 1 : 0,
+    ].join("|");
+    if (this.hudKey !== key) {
+      this.hudKey = key;
+      this.hud.innerHTML = `
       <div class="hud-top">
         <div class="portrait vex">
           <div class="badge">${VEX_EMBLEM}</div>
           <div>
-            <div class="name">Vex · ${swordName}${v.state !== "alive" ? " · DOWN" : ""}</div>
-            <div class="bar"><i style="width:${(v.hp / v.maxHp) * 100}%"></i></div>
-            <div class="hpnum">${Math.max(0, Math.ceil(v.hp))}/${v.maxHp}</div>
+            <div class="name" id="vexName">Vex · ${swordName}${v.state !== "alive" ? " · DOWN" : ""}</div>
+            <div class="bar"><i id="vexHp" style="width:${(v.hp / v.maxHp) * 100}%"></i></div>
+            <div class="hpnum" id="vexHpNum">${Math.max(0, Math.ceil(v.hp))}/${v.maxHp}</div>
           </div>
         </div>
         <div class="mid-hud">
-          <div>LV ${this.world.progress.level} · F${this.floor}</div>
-          <div class="xp-bar"><i style="width:${(this.world.progress.xp / xpNeed) * 100}%"></i></div>
-          <div class="flask">Flask ${this.world.flask.charges}/${this.world.flask.maxCharges}</div>
+          <div id="lvFloor">LV ${this.world.progress.level} · F${this.floor}</div>
+          <div class="xp-bar"><i id="xpFill" style="width:${(this.world.progress.xp / xpNeed) * 100}%"></i></div>
+          <div class="flask" id="flaskHud">Flask ${this.world.flask.charges}/${this.world.flask.maxCharges}</div>
         </div>
         <div class="portrait bram">
           <div class="badge">${BRAM_EMBLEM}</div>
           <div>
-            <div class="name">Bram · ${gunName}${b.state !== "alive" ? " · DOWN" : ""}</div>
-            <div class="bar"><i style="width:${(b.hp / b.maxHp) * 100}%"></i></div>
-            <div class="hpnum">${Math.max(0, Math.ceil(b.hp))}/${b.maxHp}</div>
+            <div class="name" id="bramName">Bram · ${gunName}${b.state !== "alive" ? " · DOWN" : ""}</div>
+            <div class="bar"><i id="bramHp" style="width:${(b.hp / b.maxHp) * 100}%"></i></div>
+            <div class="hpnum" id="bramHpNum">${Math.max(0, Math.ceil(b.hp))}/${b.maxHp}</div>
           </div>
         </div>
       </div>
-      <div class="objective-pill">${objective}</div>
+      <div class="objective-pill" id="objectiveHud">${objective}</div>
       ${puzzleLine && puzzleLine !== objective ? `<div class="puzzle-banner ${this.world.puzzle?.rewarded ? "open" : ""}">${puzzleLine}</div>` : ""}
       ${
         twins.length
@@ -793,7 +891,7 @@ export class Game {
               <div class="twin-tracks">
                 ${twins
                   .map(
-                    (twin) => `<div class="twin-track ${twin.kind}"><span>${twin.kind === "solis" ? "Solis" : "Umbra"}</span><div class="boss-track"><i style="width:${Math.max(0, (twin.hp / twin.maxHp) * 100)}%"></i></div></div>`,
+                    (twin) => `<div class="twin-track ${twin.kind}"><span>${twin.kind === "solis" ? "Solis" : "Umbra"}</span><div class="boss-track"><i data-twin="${twin.kind}" style="width:${Math.max(0, (twin.hp / twin.maxHp) * 100)}%"></i></div></div>`,
                   )
                   .join("")}
               </div>
@@ -801,16 +899,16 @@ export class Game {
           : boss
             ? `<div class="boss-bar">
               <div class="boss-name">${bossName}</div>
-              <div class="boss-track"><i style="width:${Math.max(0, (boss.hp / boss.maxHp) * 100)}%"></i></div>
+              <div class="boss-track"><i id="bossHp" style="width:${Math.max(0, (boss.hp / boss.maxHp) * 100)}%"></i></div>
             </div>`
             : ""
       }
       ${
         guide && screen
-          ? `<div class="guide-arrow ${guide.kind}" style="left:${screen.x}px;top:${screen.y}px">${screen.onScreen ? "▼" : "➤"}</div>`
+          ? `<div class="guide-arrow ${guide.kind}" id="guideHud" style="left:${screen.x}px;top:${screen.y}px">${screen.onScreen ? "▼" : "➤"}</div>`
           : ""
       }
-      <div class="ability-bar">
+      <div class="ability-bar" id="abilityHud">
         ${this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Gun" : "Sword", "LMB", hero.attackCd, 0.38)}
         ${this.abilitySlot("Dash", "Shift", hero.dashCd, 0.7)}
         ${this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Blast" : "Cleave", "L", hero.abilityCd, 3.1)}
@@ -822,12 +920,50 @@ export class Game {
           : ""
       }
       ${this.mode === "online" && !this.net.connected ? `<div class="link-lost">Link lost · AI partner</div>` : ""}
-      ${this.soundPill()}
     `;
-    this.hud.querySelector("#muteBtn")?.addEventListener("click", () => {
-      this.sfx.unlock();
-      this.sfx.toggle();
-    });
+    }
+    const setText = (id: string, text: string) => {
+      const el = this.hud.querySelector(`#${id}`);
+      if (el && el.textContent !== text) el.textContent = text;
+    };
+    const setWidth = (id: string, pct: number) => {
+      const el = this.hud.querySelector<HTMLElement>(`#${id}`);
+      if (el) el.style.width = `${pct}%`;
+    };
+    setText("vexName", `Vex · ${swordName}${v.state !== "alive" ? " · DOWN" : ""}`);
+    setText("bramName", `Bram · ${gunName}${b.state !== "alive" ? " · DOWN" : ""}`);
+    setText("vexHpNum", `${Math.max(0, Math.ceil(v.hp))}/${v.maxHp}`);
+    setText("bramHpNum", `${Math.max(0, Math.ceil(b.hp))}/${b.maxHp}`);
+    setText("lvFloor", `LV ${this.world.progress.level} · F${this.floor}`);
+    setText("flaskHud", `Flask ${this.world.flask.charges}/${this.world.flask.maxCharges}`);
+    setText("objectiveHud", objective);
+    setWidth("vexHp", (v.hp / v.maxHp) * 100);
+    setWidth("bramHp", (b.hp / b.maxHp) * 100);
+    setWidth("xpFill", (this.world.progress.xp / xpNeed) * 100);
+    if (boss) setWidth("bossHp", Math.max(0, (boss.hp / boss.maxHp) * 100));
+    for (const twin of twins) {
+      const el = this.hud.querySelector<HTMLElement>(`[data-twin="${twin.kind}"]`);
+      if (el) el.style.width = `${Math.max(0, (twin.hp / twin.maxHp) * 100)}%`;
+    }
+    const guideEl = this.hud.querySelector<HTMLElement>("#guideHud");
+    if (guide && screen) {
+      if (!guideEl) this.hudKey = "";
+      else {
+        guideEl.className = `guide-arrow ${guide.kind}`;
+        guideEl.style.left = `${screen.x}px`;
+        guideEl.style.top = `${screen.y}px`;
+        guideEl.textContent = screen.onScreen ? "▼" : "➤";
+      }
+    } else if (guideEl) this.hudKey = "";
+    const ability = this.hud.querySelector("#abilityHud");
+    if (ability) {
+      ability.innerHTML = `
+        ${this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Gun" : "Sword", "LMB", hero.attackCd, 0.38)}
+        ${this.abilitySlot("Dash", "Shift", hero.dashCd, 0.7)}
+        ${this.abilitySlot(this.controlled === "bram" && this.mode === "solo" ? "Blast" : "Cleave", "L", hero.abilityCd, 3.1)}
+        ${this.abilitySlot("Flask", "Space", this.world.flask.charges > 0 ? 0 : 1, 1)}
+      `;
+    }
   }
 
   private renderMenus(): void {

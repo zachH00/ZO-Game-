@@ -20,6 +20,10 @@ export interface FoeRig {
   smooth: { bob: number; lean: number; shield: number; spin: number; hop: number; squat: number; lantern: number };
 }
 
+function bossBar(kind: Enemy["kind"]): boolean {
+  return kind === "kilnHeart" || kind === "ossuaryHeart" || kind === "sovereign" || kind === "cinderWarden" || kind === "solis" || kind === "umbra";
+}
+
 function markRing(): THREE.Mesh {
   const m = new THREE.Mesh(GEO.torus, glow("#6cf0ff", 2.2, 0.9));
   m.rotation.x = Math.PI / 2;
@@ -49,24 +53,21 @@ function telegraphCone(): THREE.Mesh {
 
 function makeHpSprite(): { sprite: THREE.Sprite; canvas: HTMLCanvasElement } {
   const canvas = document.createElement("canvas");
-  canvas.width = 192;
-  canvas.height = 44;
+  canvas.width = 96;
+  canvas.height = 20;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthTest: false }));
-  sprite.scale.set(42, 10.2, 1);
+  sprite.scale.set(24, 4.6, 1);
   sprite.center.set(0.5, 0.5);
   return { sprite, canvas };
 }
 
 function paintHp(canvas: HTMLCanvasElement, ratio: number, flash: boolean, enemy?: { burn: number; frost: number; marked: boolean; vulnerable: number }): void {
   const g = canvas.getContext("2d")!;
-  g.clearRect(0, 0, 192, 44);
-  g.fillStyle = "rgba(10,6,12,0.86)";
-  g.fillRect(10, 2, 172, 13);
-  g.strokeStyle = flash ? "#fff4d0" : "rgba(232,194,122,0.7)";
-  g.lineWidth = 2;
-  g.strokeRect(11, 3, 170, 11);
-  g.fillStyle = flash ? "#ffe7a3" : "#ff6b4a";
-  g.fillRect(13, 5, Math.max(0, 166 * ratio), 7);
+  g.clearRect(0, 0, 96, 20);
+  g.fillStyle = "rgba(8,6,10,0.94)";
+  g.fillRect(3, 6, 90, 8);
+  g.fillStyle = flash ? "#f0d48a" : ratio < 0.35 ? "#e24a3a" : "#d9783a";
+  g.fillRect(4, 7, Math.max(0, 88 * ratio), 6);
   void enemy;
 }
 
@@ -372,8 +373,9 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
   const cone = telegraphCone();
   const { sprite, canvas } = makeHpSprite();
   sprite.position.y = barY;
-  const boss = kind === "kilnHeart" || kind === "ossuaryHeart" || kind === "sovereign" || kind === "cinderWarden" || kind === "solis" || kind === "umbra";
-  sprite.visible = !boss;
+  const boss = bossBar(kind);
+  sprite.visible = false;
+  sprite.position.y = Math.max(28, barY - 4);
   root.add(mark, telegraph, cone, sprite);
   const shadow = put(root, GEO.circle, new THREE.MeshBasicMaterial({ color: "#000", transparent: true, opacity: 0.35 }), 0, 0.35, 0, 14, 8, 1, false);
   shadow.rotation.x = -Math.PI / 2;
@@ -448,7 +450,9 @@ export function updateFoe(rig: FoeRig, e: Enemy, time: number, split: boolean, d
 
   const flash = e.stunned > 0 || rig.hitFlash > 0;
   const statusKey = `${e.burn}|${e.frost}|${e.marked}|${e.vulnerable}`;
-  if (Math.abs(ratio - rig.lastHp) > 0.01 || flash !== rig.lastFlash || rig.root.userData.statusKey !== statusKey) {
+  const showHp = !bossBar(e.kind) && (ratio < 0.995 || flash);
+  rig.hp.visible = showHp;
+  if (showHp && (Math.abs(ratio - rig.lastHp) > 0.01 || flash !== rig.lastFlash || rig.root.userData.statusKey !== statusKey)) {
     paintHp(rig.hpCanvas, ratio, flash, e);
     rig.root.userData.statusKey = statusKey;
     const mat = rig.hp.material as THREE.SpriteMaterial;
