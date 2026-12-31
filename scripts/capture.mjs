@@ -57,6 +57,7 @@ await new Promise((r) => setTimeout(r, 800));
 const report = [];
 for (const scene of scenes) {
   await page.evaluate((setup) => {
+    const g = window.__ZO_GAME__;
     eval(setup);
   }, scene.setup);
   await new Promise((r) => setTimeout(r, 2800));
