@@ -330,8 +330,22 @@ function isOwner(value: unknown): value is "vex" | "bram" {
   return value === "vex" || value === "bram";
 }
 
-function isDraftCards(value: unknown): value is DraftPickCard[] {
-  return Array.isArray(value) && value.every((card) => card && typeof card === "object" && typeof (card as DraftPickCard).id === "string" && typeof (card as DraftPickCard).name === "string");
+const MAX_CARD_FIELD = 160;
+
+function isCardField(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= MAX_CARD_FIELD;
+}
+
+function readDraftCards(value: unknown): DraftPickCard[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 8) return null;
+  const picks: DraftPickCard[] = [];
+  for (const card of value) {
+    if (!card || typeof card !== "object") return null;
+    const item = card as Partial<DraftPickCard>;
+    if (!isCardField(item.id) || !isCardField(item.name) || !isCardField(item.desc)) return null;
+    picks.push({ id: item.id, name: item.name, desc: item.desc });
+  }
+  return picks;
 }
 
 export function acceptDraftPick(opts: { owner: "vex" | "bram"; turn: "vex" | "bram"; offered: string[]; id: string }): boolean {
@@ -351,10 +365,12 @@ export function parseNetMessage(raw: string): NetMessage | null {
       return { t: "input", seq: value.seq, intent: { ...emptyIntent(), ...value.intent }, presses };
     }
     if (value.t === "snap" && value.snap && typeof value.snap === "object" && value.snap.players) return { t: "snap", snap: value.snap };
-    if (value.t === "draftOffer" && isOwner(value.owner) && (value.kind === "boon" || value.kind === "level") && isDraftCards(value.picks)) {
-      return { t: "draftOffer", owner: value.owner, kind: value.kind, picks: value.picks };
+    if (value.t === "draftOffer" && isOwner(value.owner) && (value.kind === "boon" || value.kind === "level")) {
+      const picks = readDraftCards(value.picks);
+      if (!picks) return null;
+      return { t: "draftOffer", owner: value.owner, kind: value.kind, picks };
     }
-    if (value.t === "draftPick" && isOwner(value.owner) && typeof value.id === "string" && value.id.length > 0) {
+    if (value.t === "draftPick" && isOwner(value.owner) && isCardField(value.id)) {
       return { t: "draftPick", owner: value.owner, id: value.id };
     }
     if (value.t === "ping" && typeof value.x === "number" && typeof value.y === "number") return { t: "ping", x: value.x, y: value.y };

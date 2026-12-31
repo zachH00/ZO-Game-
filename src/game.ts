@@ -15,6 +15,7 @@ import { godResist } from "./settings";
 import { Telemetry } from "./telemetry";
 import { aspectsFor, type AspectId } from "./sim/aspects";
 import { BOND_NODES, PERK_PAIRS, TRIALS, buyBond, choosePerk, favorDraft, forgeMods, freshMeta, grantPayout, loadMeta, saveMeta, toggleTrial, trialHeat, type MetaState } from "./meta";
+import { escapeHtml } from "./escape";
 import { acceptDraftPick, applySnapshot, buildSnapshot, makeRoomCode, normalizeRoomCode, partnerDriver, type NetMessage } from "./net/protocol";
 import { NetSession } from "./net/session";
 import { Renderer } from "./render/renderer";
@@ -1026,7 +1027,7 @@ export class Game {
     this.syncChrome();
     if (this.scene !== "combat") {
       if (this.hudKey !== `menu|${this.banterText}`) {
-        this.hud.innerHTML = this.banterText ? `<div class="banter-line">${this.banterText}</div>` : "";
+        this.hud.innerHTML = this.banterText ? `<div class="banter-line">${escapeHtml(this.banterText)}</div>` : "";
         this.hudKey = `menu|${this.banterText}`;
       }
       return;
@@ -1147,7 +1148,7 @@ export class Game {
           : ""
       }
       ${this.mode === "online" && !this.net.connected ? `<div class="link-lost">Link lost · AI partner</div>` : ""}
-      ${this.banterText ? `<div class="banter-line">${this.banterText}</div>` : ""}
+      ${this.banterText ? `<div class="banter-line">${escapeHtml(this.banterText)}</div>` : ""}
     `;
       this.hud.querySelectorAll("[data-door]").forEach((el) => {
         el.addEventListener("click", () => {
@@ -1347,7 +1348,7 @@ export class Game {
             ${this.upgradePicks
               .map(
                 (pick) =>
-                  `<button class="card gear" data-upgrade="${pick.id}"><em>${pick.icon}</em><strong>${pick.name}</strong><span>${pick.stat}</span></button>`,
+                  `<button class="card gear" data-upgrade="${escapeHtml(pick.id)}"><em>${escapeHtml(pick.icon)}</em><strong>${escapeHtml(pick.name)}</strong><span>${escapeHtml(pick.stat)}</span></button>`,
               )
               .join("")}
           </div>
@@ -1380,7 +1381,7 @@ export class Game {
               .map((b) => {
                 const rarity = boonRarity(b.id);
                 const need = b.tag === "duo" ? duoNeedLine(b) : "";
-                return `<button class="card ${rarity} ${boonKind(b.id)}" data-boon="${b.id}"><i class="boon-icon">${boonIcon(b.id)}</i><em>${boonKind(b.id) === "common" ? rarity : boonKind(b.id)}</em><strong>${b.name}</strong><span>${b.desc}</span>${need ? `<small>${need}</small>` : ""}</button>`;
+                return `<button class="card ${rarity} ${boonKind(b.id)}" data-boon="${escapeHtml(b.id)}"><i class="boon-icon">${boonIcon(b.id)}</i><em>${boonKind(b.id) === "common" ? rarity : boonKind(b.id)}</em><strong>${escapeHtml(b.name)}</strong><span>${escapeHtml(b.desc)}</span>${need ? `<small>${escapeHtml(need)}</small>` : ""}</button>`;
               })
               .join("")}
           </div>
@@ -1393,7 +1394,7 @@ export class Game {
     if (this.scene === "adapt") {
       this.overlay.innerHTML = `
         <div class="menu"><div class="panel">
-          <h2>${this.adapt?.telegraph ?? "Next floor"}</h2>
+          <h2>${escapeHtml(this.adapt?.telegraph ?? "Next floor")}</h2>
           <button class="primary jumbo" id="nextFloor">Continue</button>
         </div></div>`;
       this.overlay.querySelector("#nextFloor")?.addEventListener("click", () => this.continueAdapt());
@@ -1571,8 +1572,8 @@ export class Game {
         </div>
         ${
           room
-            ? `<div class="room-code" id="roomCode">${code || "------"}</div>
-               <p class="status-line">${status || "Host or join"}</p>
+            ? `<div class="room-code" id="roomCode">${escapeHtml(code || "------")}</div>
+               <p class="status-line">${escapeHtml(status || "Host or join")}</p>
                <div class="row">
                  <button class="primary" id="hostRoom">Host Room</button>
                  <button class="ghost" id="copyCode">Copy</button>
@@ -1583,14 +1584,14 @@ export class Game {
                  <input id="joinCode" maxlength="6" placeholder="6-character code" autocomplete="off" />
                  <button class="primary" type="submit">Join as Bram</button>
                </form>`
-            : `<label>Offer<textarea id="sdpOffer">${this.sdpOffer}</textarea></label>
-               <label>Answer<textarea id="sdpAnswer">${this.sdpAnswer}</textarea></label>
+            : `<label>Offer<textarea id="sdpOffer">${escapeHtml(this.sdpOffer)}</textarea></label>
+               <label>Answer<textarea id="sdpAnswer">${escapeHtml(this.sdpAnswer)}</textarea></label>
                <div class="row">
                  <button class="primary" id="makeOffer">Create offer</button>
                  <button class="ghost" id="makeAnswer">Create answer</button>
                  <button class="ghost" id="takeAnswer">Apply answer</button>
                </div>
-               <p class="status-line">${status}</p>`
+               <p class="status-line">${escapeHtml(status)}</p>`
         }
       </div>
     </div>`;
