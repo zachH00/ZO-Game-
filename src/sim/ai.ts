@@ -24,6 +24,11 @@ export function thinkPartner(world: CombatWorld, id: CharId): Intent {
     return intent;
   }
 
+  if (world.ping && world.ping.life > 0) {
+    steer(intent, me, world.ping.x, world.ping.y, 22);
+    return intent;
+  }
+
   const puzzleIntent = thinkPuzzle(world, id);
   if (puzzleIntent) return puzzleIntent;
 

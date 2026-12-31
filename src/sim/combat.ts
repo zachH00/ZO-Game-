@@ -33,6 +33,13 @@ export function createEnemy(opts: {
     shielded: opts.kind === "shieldedRusher",
     phase: 1,
     pattern: 0,
+    surroundSlot: -1,
+    surroundHero: null,
+    tokenHero: null,
+    tokenKind: null,
+    tokenCost: 0,
+    elite: null,
+    recover: 0,
   };
 }
 
@@ -63,6 +70,11 @@ export function createPlayer(
     shieldUp: false,
     parryWindow: 0,
     hurtFlash: 0,
+    dashBuf: 0,
+    abilityBuf: 0,
+    attackBuf: 0,
+    chargeHold: 0,
+    attackHeld: false,
   };
 }
 

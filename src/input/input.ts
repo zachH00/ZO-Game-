@@ -9,10 +9,11 @@ export interface Intent {
   flask: boolean;
   shield: boolean;
   pulse: boolean;
+  ping: boolean;
 }
 
 export function emptyIntent(): Intent {
-  return { mx: 0, my: 0, ax: 0, ay: 0, attack: false, dash: false, ability: false, flask: false, shield: false, pulse: false };
+  return { mx: 0, my: 0, ax: 0, ay: 0, attack: false, dash: false, ability: false, flask: false, shield: false, pulse: false, ping: false };
 }
 
 export class Input {
@@ -88,6 +89,7 @@ export class Input {
     intent.flask = this.keys.has("Space") || this.keys.has("KeyE");
     intent.shield = intent.dash;
     intent.pulse = this.keys.has("KeyR");
+    intent.ping = this.keys.has("KeyG");
 
     const pad = this.pollPads()[0];
     if (pad) {
@@ -109,6 +111,7 @@ export class Input {
       intent.flask = intent.flask || flask;
       intent.shield = intent.shield || dash;
       intent.pulse = intent.pulse || this.pressed(pad, 5);
+      intent.ping = intent.ping || this.pressed(pad, 11);
     }
     return intent;
   }
@@ -127,6 +130,7 @@ export class Input {
     intent.flask = this.keys.has("NumpadDecimal") || this.keys.has("ShiftRight") || this.keys.has("NumpadEnter");
     intent.shield = this.keys.has("KeyU") || this.keys.has("Numpad0") || this.keys.has("Numpad2");
     intent.pulse = this.keys.has("KeyO") || this.keys.has("Numpad3");
+    intent.ping = this.keys.has("Numpad7");
     intent.ability = this.keys.has("KeyI") || this.keys.has("Numpad1");
     intent.attack = this.keys.has("Numpad5") || this.keys.has("Numpad6") || this.keys.has("KeyP");
 
@@ -146,6 +150,7 @@ export class Input {
       intent.flask = intent.flask || this.pressed(usePad, 3);
       intent.shield = intent.shield || this.pressed(usePad, 1) || this.pressed(usePad, 4);
       intent.pulse = intent.pulse || this.pressed(usePad, 5);
+      intent.ping = intent.ping || this.pressed(usePad, 11);
     }
     return intent;
   }

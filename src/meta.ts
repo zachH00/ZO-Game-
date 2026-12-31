@@ -258,12 +258,20 @@ export function loadMeta(storage: StorageLike): MetaState {
   }
 }
 
-export function favorDraft(picks: Boon[], favor: "relic" | "hammer" | null, weapon?: string): Boon[] {
+export function favorDraft(picks: Boon[], favor: "relic" | "hammer" | null, weapon?: string, owned?: Set<string>): Boon[] {
   if (!favor || picks.length < 3) return picks;
   const next = picks.slice();
   if (favor === "relic") {
     if (next.some((boon) => boonKind(boon.id) === "relic" || boonKind(boon.id) === "duo")) return next;
-    const swap = BOONS.find((boon) => (boonKind(boon.id) === "relic" || boonKind(boon.id) === "duo") && !next.some((pick) => pick.id === boon.id));
+    const held = owned ?? new Set<string>();
+    const swap = BOONS.find((boon) => {
+      if (next.some((pick) => pick.id === boon.id)) return false;
+      if (boonKind(boon.id) === "relic") return true;
+      if (boonKind(boon.id) !== "duo") return false;
+      const vexNeed = boon.requiresVex ?? [];
+      const bramNeed = boon.requiresBram ?? [];
+      return vexNeed.some((id) => held.has(id)) && bramNeed.some((id) => held.has(id));
+    });
     if (swap) next[2] = swap;
     return next;
   }

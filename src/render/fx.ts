@@ -599,8 +599,9 @@ export class CombatFx {
       const sprite = this.floaters[i]!;
       sprite.visible = true;
       const fade = Math.max(0, Math.min(1, f.life / 0.7));
-      const pop = 1.15 + (1 - fade) * 0.28;
-      sprite.position.set(f.x, 36 + (1 - fade) * 16, f.y);
+      const pop = (f.size ?? 1) * (1.15 + (1 - fade) * 0.28);
+      const rise = f.rise === false ? 0 : (1 - fade) * 16;
+      sprite.position.set(f.x, 36 + rise, f.y);
       let canvas = sprite.userData.canvas as HTMLCanvasElement | undefined;
       if (!canvas) {
         canvas = document.createElement("canvas");
@@ -782,5 +783,5 @@ export class CombatFx {
 }
 
 function markTone(f: { text: string; color: string }): boolean {
-  return f.text === "MARK" || f.color === "#6cf0ff";
+  return f.text === "MARK";
 }

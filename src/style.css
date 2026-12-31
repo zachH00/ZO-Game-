@@ -53,6 +53,38 @@ body {
   pointer-events: auto;
 }
 
+.nav-focus,
+button:focus-visible,
+.card:focus-visible {
+  outline: 3px solid #ffe7a3;
+  outline-offset: 3px;
+  transform: scale(1.03);
+}
+
+.pad-hint,
+.version-tag {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 10px 0 0;
+}
+
+.setting-row {
+  display: grid;
+  grid-template-columns: 110px 1fr 48px;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0;
+  color: var(--text);
+}
+
+.settings-panel {
+  width: min(520px, 90vw);
+}
+
+.settings-panel input[type="range"] {
+  width: 100%;
+}
+
 .menu {
   position: absolute;
   inset: 0;

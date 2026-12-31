@@ -8,6 +8,8 @@ export interface Boon {
   tag?: "duo" | "weapon" | "hammer" | "evolution" | "modifier" | "status";
   weapon?: string;
   requires?: string;
+  requiresVex?: string[];
+  requiresBram?: string[];
 }
 
 export type BoonKind = "hammer" | "evolution" | "duo" | "modifier" | "status" | "relic" | "common";
@@ -42,9 +44,13 @@ export const BOONS: Boon[] = [
   { id: "weapon-chakram", owner: "vex", name: "Echo Discs", desc: "Returning discs hit harder", tag: "weapon", weapon: "chakrams" },
   { id: "weapon-frost", owner: "bram", name: "Rime Heart", desc: "Chill lasts longer", tag: "weapon", weapon: "greathammer" },
   { id: "weapon-halberd", owner: "bram", name: "Lance Psalm", desc: "Thrusts Mark harder", tag: "weapon", weapon: "halberd" },
-  { id: "duo-spark", owner: "shared", name: "Shatter-Spark", desc: "Chilled hits explode", tag: "duo" },
-  { id: "duo-ricochet", owner: "shared", name: "Chain Hymn", desc: "Tether chain reaches farther", tag: "duo" },
-  { id: "duo-bulwark", owner: "shared", name: "Solar Vow", desc: "Dome strikes shockwave", tag: "duo" },
+  { id: "duo-spark", owner: "shared", name: "Shatter-Spark", desc: "Chilled hits explode", tag: "duo", requiresVex: ["vex-edge", "vex-rapid"], requiresBram: ["bram-burst", "weapon-frost"] },
+  { id: "duo-ricochet", owner: "shared", name: "Chain Hymn", desc: "Tether chain reaches farther", tag: "duo", requiresVex: ["vex-mark"], requiresBram: ["bram-beam"] },
+  { id: "duo-bulwark", owner: "shared", name: "Solar Vow", desc: "Dome strikes shockwave", tag: "duo", requiresVex: ["vex-anchor"], requiresBram: ["bram-parry"] },
+  { id: "duo-tempo", owner: "shared", name: "Twin Tempo", desc: "Dash refreshes partner dash", tag: "duo", requiresVex: ["vex-swift"], requiresBram: ["bram-swift"] },
+  { id: "duo-ember", owner: "shared", name: "Shared Ember", desc: "Revive buffs both heroes", tag: "duo", requiresVex: ["vex-heart"], requiresBram: ["bram-heart"] },
+  { id: "duo-crossfire", owner: "shared", name: "Crossfire Brand", desc: "Shots through swing split", tag: "duo", requiresVex: ["vex-mark"], requiresBram: ["bram-slam"] },
+  { id: "duo-step", owner: "shared", name: "Bulwark Step", desc: "Dash through guard waves", tag: "duo", requiresVex: ["vex-dash"], requiresBram: ["bram-parry"] },
   { id: "hammer-twinblades", owner: "vex", name: "Phantom Flurry", desc: "Every 3rd hit twins", tag: "hammer", weapon: "twinblades" },
   { id: "hammer-glaive", owner: "vex", name: "Blazing Orbit", desc: "Swings leave fire ring", tag: "hammer", weapon: "glaive" },
   { id: "hammer-chakrams", owner: "vex", name: "Split-Disc", desc: "Returning discs split", tag: "hammer", weapon: "chakrams" },
@@ -67,11 +73,31 @@ export const BOONS: Boon[] = [
   { id: "status-chain", owner: "shared", name: "Chain Exposure", desc: "Mark spreads Vulnerable", tag: "status" },
 ];
 
+export function duoEligible(boon: Boon, owned: Set<string>): boolean {
+  if (boon.tag !== "duo") return true;
+  const vexNeed = boon.requiresVex ?? [];
+  const bramNeed = boon.requiresBram ?? [];
+  if (!vexNeed.length && !bramNeed.length) return true;
+  return vexNeed.some((id) => owned.has(id)) && bramNeed.some((id) => owned.has(id));
+}
+
+export function duoReady(owned: Set<string>): boolean {
+  return BOONS.some((boon) => boon.tag === "duo" && duoEligible(boon, owned));
+}
+
+export function duoNeedLine(boon: Boon): string {
+  const names = [...(boon.requiresVex ?? []), ...(boon.requiresBram ?? [])]
+    .map((id) => BOONS.find((item) => item.id === id)?.name ?? id)
+    .slice(0, 2);
+  return names.length ? `Needs: ${names.join(" + ")}` : "";
+}
+
 export function draftChoices(
   owner: "vex" | "bram",
   taken: Set<string>,
   weapons?: { vex: string; bram: string },
   owned?: Set<string>,
+  rng: () => number = Math.random,
 ): Boon[] {
   const held = owned ?? taken;
   const pool = BOONS.filter((b) => {
@@ -82,24 +108,28 @@ export function draftChoices(
       const wielding = b.owner === "bram" ? weapons.bram : weapons.vex;
       if (wielding !== b.weapon || !held.has(b.requires)) return false;
     }
+    if (b.tag === "duo" && !duoEligible(b, held)) return false;
     return true;
   });
   const preferred = pool.filter((b) => {
-    if (b.tag === "duo") return true;
     if (b.weapon && weapons && (b.weapon === weapons.vex || b.weapon === weapons.bram)) return true;
     return false;
   });
   const picks: Boon[] = [];
   const take = (from: Boon[]) => {
     if (!from.length || picks.length >= 3) return;
-    const i = Math.floor(Math.random() * from.length);
+    const i = Math.floor(rng() * from.length);
     const boon = from.splice(i, 1)[0]!;
     if (!picks.includes(boon)) picks.push(boon);
   };
-  const fav = [...preferred];
-  const rest = pool.filter((b) => !preferred.includes(b));
+  const duos = pool.filter((b) => b.tag === "duo");
+  if (duos.length && rng() < 0.6) take(duos);
+  const fav = preferred.filter((b) => !picks.includes(b));
+  const rest = pool.filter((b) => !preferred.includes(b) && !picks.includes(b) && b.tag !== "duo");
   if (fav.length) take(fav);
-  while (picks.length < 3 && (fav.length || rest.length)) take(fav.length && Math.random() < 0.55 ? fav : rest.length ? rest : fav);
+  while (picks.length < 3 && (fav.length || rest.length || duos.length)) {
+    take(fav.length && rng() < 0.55 ? fav : rest.length ? rest : duos.length ? duos : fav);
+  }
   return picks;
 }
 
