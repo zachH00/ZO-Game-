@@ -635,10 +635,11 @@ export class Renderer {
       for (const part of parts ?? []) batchStaticMeshes(part);
     }
     inkHero(rig);
+    batchStaticMeshes(rig.body, skip);
   }
 
-  private batchFoe(rig: FoeRig): void {
-    markDynamic(rig.core);
+  private batchFoe(rig: FoeRig, kind?: string): void {
+    if (kind === "kilnHeart") markDynamic(rig.core);
     markDynamic(rig.mark);
     markDynamic(rig.telegraph);
     markDynamic(rig.telegraphCone);
@@ -647,6 +648,7 @@ export class Renderer {
     shareMaterials(rig.root);
     batchStaticMeshes(rig.root);
     inkFoe(rig.root, rig.core);
+    batchStaticMeshes(rig.root);
     rig.flashBound = false;
   }
 
@@ -784,7 +786,7 @@ export class Renderer {
       let rig = this.foes.get(e.id);
       if (!rig) {
         rig = createFoe(e.kind);
-        this.batchFoe(rig);
+        this.batchFoe(rig, e.kind);
         if (this.quality.rim) applyFresnelRim(rig.root, 0xffe0c8, 0.38 * this.tune.rim);
         this.foes.set(e.id, rig);
         this.actors.add(rig.root);
