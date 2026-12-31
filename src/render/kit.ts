@@ -48,15 +48,19 @@ export function std(opts: THREE.MeshStandardMaterialParameters): THREE.MeshStand
 }
 
 export function glow(color: string, intensity = 1.4, opacity = 1): THREE.MeshStandardMaterial {
+  const sheer = opacity < 0.95;
+  const emissiveIntensity = sheer
+    ? Math.min(2.35, Math.max(1.45, intensity * 1.05))
+    : Math.min(4, Math.max(2.5, intensity * 1.35));
   const mat = new THREE.MeshStandardMaterial({
     color,
     emissive: color,
-    emissiveIntensity: Math.min(4, Math.max(2.5, intensity * 2.15)),
+    emissiveIntensity,
     roughness: 0.28,
     metalness: 0.2,
     envMapIntensity: 0.55,
-    transparent: opacity < 1,
-    opacity,
+    transparent: sheer,
+    opacity: sheer ? Math.min(opacity, 0.78) : opacity,
   });
   mat.userData.bloomSource = true;
   return mat;

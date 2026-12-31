@@ -30,9 +30,18 @@ export class DebugPanel {
     });
   }
 
+  syncSliders(): void {
+    for (const input of this.root.querySelectorAll("input[data-key]")) {
+      const el = input as HTMLInputElement;
+      const key = el.dataset.key as keyof LookTune;
+      if (key) el.value = String(this.tune[key]);
+    }
+  }
+
   toggle(): void {
     this.open = !this.open;
     this.root.hidden = !this.open;
+    if (this.open) this.syncSliders();
   }
 
   isOpen(): boolean {

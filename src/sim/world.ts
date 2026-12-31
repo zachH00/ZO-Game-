@@ -1004,7 +1004,7 @@ export class CombatWorld {
         }
         e.telegraph -= dt;
         if (e.telegraph <= 0) {
-          if (this.time - this.lastStrikeAt < 0.2) {
+          if (this.time - this.lastStrikeAt < 0.22) {
             e.telegraph = 0.02;
             continue;
           }

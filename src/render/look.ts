@@ -16,6 +16,27 @@ export const DEFAULT_TUNE: LookTune = {
   shake: 1,
 };
 
+export const SHAKE_KEY = "zo-shake";
+
+export function loadShakeScale(storage: Pick<Storage, "getItem"> | null | undefined): number {
+  try {
+    const raw = storage?.getItem(SHAKE_KEY);
+    if (raw == null || raw === "") return 1;
+    const value = Number(raw);
+    return Number.isFinite(value) ? clamp(value, 0, 1.5) : 1;
+  } catch {
+    return 1;
+  }
+}
+
+export function saveShakeScale(value: number, storage: Pick<Storage, "setItem"> | null | undefined): void {
+  try {
+    storage?.setItem(SHAKE_KEY, String(clamp(value, 0, 1.5)));
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
+
 export function clampTune(tune: LookTune): LookTune {
   return {
     exposure: clamp(tune.exposure, 0.4, 2.2),

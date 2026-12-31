@@ -82,11 +82,11 @@ const GradeShader = {
 };
 
 const GRADE: Record<keyof typeof BIOMES, { lift: [number, number, number]; gain: [number, number, number]; sat: number; contrast: number; exposure: number; bloom: number; rim: number }> = {
-  sanctuary: { lift: [0.01, 0.006, 0.012], gain: [1.04, 1.0, 0.96], sat: 1.06, contrast: 1.08, exposure: 1.02, bloom: 0.14, rim: 1.55 },
-  kiln: { lift: [0.016, 0.006, 0.004], gain: [1.06, 0.98, 0.92], sat: 1.08, contrast: 1.1, exposure: 1.03, bloom: 0.16, rim: 1.52 },
-  ossuary: { lift: [0.004, 0.01, 0.016], gain: [0.96, 1.03, 1.08], sat: 1.04, contrast: 1.07, exposure: 1.01, bloom: 0.14, rim: 1.7 },
-  vault: { lift: [0.008, 0.005, 0.014], gain: [1.02, 0.97, 1.06], sat: 1.05, contrast: 1.08, exposure: 1.0, bloom: 0.13, rim: 1.62 },
-  spire: { lift: [0.01, 0.008, 0.016], gain: [1.03, 1.0, 1.06], sat: 1.06, contrast: 1.09, exposure: 1.01, bloom: 0.15, rim: 1.72 },
+  sanctuary: { lift: [0.008, 0.005, 0.01], gain: [1.03, 1.0, 0.97], sat: 1.05, contrast: 1.1, exposure: 1.0, bloom: 0.09, rim: 1.55 },
+  kiln: { lift: [0.01, 0.005, 0.004], gain: [1.03, 0.99, 0.95], sat: 1.06, contrast: 1.12, exposure: 0.98, bloom: 0.09, rim: 1.58 },
+  ossuary: { lift: [0.003, 0.008, 0.014], gain: [0.97, 1.02, 1.06], sat: 1.04, contrast: 1.09, exposure: 1.0, bloom: 0.085, rim: 1.7 },
+  vault: { lift: [0.006, 0.004, 0.012], gain: [1.01, 0.98, 1.05], sat: 1.05, contrast: 1.1, exposure: 0.99, bloom: 0.08, rim: 1.62 },
+  spire: { lift: [0.008, 0.006, 0.014], gain: [1.02, 1.0, 1.05], sat: 1.05, contrast: 1.1, exposure: 1.0, bloom: 0.085, rim: 1.72 },
 };
 
 export class Renderer {
@@ -670,9 +670,9 @@ export class Renderer {
     }
     this.hemi.color.set(look.sun);
     this.hemi.groundColor.set(look.fill);
-    this.hemi.intensity = biome === "ossuary" ? 1.22 : 1.18;
+    this.hemi.intensity = biome === "ossuary" ? 1.22 : biome === "kiln" ? 1.08 : 1.18;
     this.sun.color.set(look.sunColor);
-    this.sun.intensity = biome === "ossuary" ? 1.62 : 1.78;
+    this.sun.intensity = biome === "ossuary" ? 1.62 : biome === "kiln" ? 1.52 : 1.78;
     const rimColor = biome === "kiln" ? 0xffc8a0 : biome === "ossuary" ? 0xb8f0ff : biome === "spire" ? 0xf0c56a : 0xd8c8ff;
     this.rim.color.set(rimColor);
     this.rim.intensity = grade.rim * this.tune.rim;
@@ -680,7 +680,7 @@ export class Renderer {
     this.renderer.setClearColor(look.fog, 1);
     this.renderer.toneMappingExposure = grade.exposure * this.tune.exposure;
     this.bloom.strength = this.quality.bloom ? grade.bloom * this.tune.bloom : 0;
-    this.bloom.radius = 0.32;
+    this.bloom.radius = 0.24;
     this.bloom.threshold = 1.0;
     const grain = this.grade.uniforms.grain;
     const time = this.grade.uniforms.time;

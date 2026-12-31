@@ -350,7 +350,7 @@ export class Worldscape {
     const skyTop =
       biome === "ossuary" ? "#071820" : biome === "vault" ? "#120c1c" : biome === "spire" ? "#070c1c" : biome === "sanctuary" ? "#24140e" : "#1a0a08";
     const skyHorizon =
-      biome === "ossuary" ? "#3a88a0" : biome === "vault" ? "#5a3a78" : biome === "spire" ? "#3a4a88" : biome === "sanctuary" ? "#c47848" : "#a43a1c";
+      biome === "ossuary" ? "#3a88a0" : biome === "vault" ? "#5a3a78" : biome === "spire" ? "#3a4a88" : biome === "sanctuary" ? "#8a4a30" : "#6a2814";
     const skyGlow =
       biome === "ossuary" ? "#d8f6ff" : biome === "vault" ? "#e8c27a" : biome === "spire" ? "#f0c56a" : biome === "sanctuary" ? "#ffb070" : "#ff7a3c";
     const skyMap = skyTexture(skyTop, skyHorizon, skyGlow);

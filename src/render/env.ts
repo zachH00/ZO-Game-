@@ -3,7 +3,7 @@ import type { BiomeId } from "./worldscape";
 
 const SKY: Record<BiomeId, { zenith: number; horizon: number; ground: number; glow: number }> = {
   sanctuary: { zenith: 0x3a2218, horizon: 0xc47848, ground: 0x2a140e, glow: 0xffb070 },
-  kiln: { zenith: 0x2a100c, horizon: 0xc44a22, ground: 0x1a0806, glow: 0xff7a3c },
+  kiln: { zenith: 0x1a0a08, horizon: 0x6a2814, ground: 0x120604, glow: 0xff7a3c },
   ossuary: { zenith: 0x0a2434, horizon: 0x6ab4cc, ground: 0x061018, glow: 0xd8f6ff },
   vault: { zenith: 0x1a1028, horizon: 0x6a4a88, ground: 0x0a0612, glow: 0xe8c27a },
   spire: { zenith: 0x0c1634, horizon: 0x4a5aaa, ground: 0x040612, glow: 0xf0c56a },
