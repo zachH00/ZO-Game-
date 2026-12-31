@@ -67,6 +67,18 @@ export function thinkPartner(world: CombatWorld, id: CharId): Intent {
   const puzzleIntent = thinkPuzzle(world, id);
   if (puzzleIntent) return puzzleIntent;
 
+  if (world.boss && world.bossCoopNeed) {
+    const spot = world.ritualSpots()[id];
+    steer(intent, me, spot.x, spot.y, 18);
+    if (world.bossRitual === "plates" || world.bossRitual === "mirror") intent.shield = id === "bram";
+    if (world.bossRitual === "bones" && id === "bram") intent.pulse = true;
+    if (world.bossRitual === "valve" && id === "bram") {
+      const core = world.enemies.find((e) => e.hp > 0);
+      if (core && Math.hypot(me.x - core.x, me.y - core.y) < 80) intent.attack = true;
+    }
+    return intent;
+  }
+
   const enemies = world.enemies.filter((e) => e.hp > 0);
   const nearest = enemies.slice().sort((a, b) => dist(me, a) - dist(me, b))[0];
   const marked = enemies.filter((e) => e.marked).sort((a, b) => dist(me, a) - dist(me, b))[0];

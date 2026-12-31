@@ -195,7 +195,7 @@ describe("room 0 and god mode", () => {
     world.setGodResist(0.2);
     const before = world.players.vex.hp;
     world.hurtPlayer(world.players.vex, 20, "ashWretch");
-    expect(before - world.players.vex.hp).toBeCloseTo(16);
+    expect(before - world.players.vex.hp).toBeCloseTo(14.72);
   });
 });
 

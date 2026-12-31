@@ -275,6 +275,12 @@ export function buyMirror(state: MetaState, id: "might" | "vital" | "grace"): Me
   return { ok: true, state: { ...state, embers: state.embers - node.cost, mirror: { might: state.mirror?.might ?? 0, vital: state.mirror?.vital ?? 0, grace: state.mirror?.grace ?? 0, [id]: rank + 1 } } };
 }
 
+export function unlockAspect(state: MetaState, id: string, cost: number): MetaResult {
+  if ((state.aspectsUnlocked ?? []).includes(id) || cost <= 0) return { state, ok: true };
+  if (state.embers < cost) return { state, ok: false, reason: "short" };
+  return { ok: true, state: { ...state, embers: state.embers - cost, aspectsUnlocked: [...(state.aspectsUnlocked ?? []), id] } };
+}
+
 export function equipKeepsake(state: MetaState, id: string): MetaResult {
   const item = KEEPSAKES.find((keep) => keep.id === id);
   if (!item) return { state, ok: false, reason: "unknown" };

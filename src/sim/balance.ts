@@ -109,9 +109,13 @@ export function simulateRun(seed: number, skill: BotSkill, maxSeconds = 1800): {
       world.players.bram.y = world.fountain.y;
     }
     if (world.shopOpen && !world.shopBought) world.buyShop(world.gold >= 18 ? "heal" : "boon");
+    if (world.shopDraft) world.shopDraft = false;
     if (world.bossCoopNeed) {
-      world.players.vex.x = Math.min(world.players.vex.x, 480);
-      world.players.bram.x = Math.max(world.players.bram.x, 800);
+      const spots = world.ritualSpots();
+      world.players.vex.x = spots.vex.x;
+      world.players.vex.y = spots.vex.y;
+      world.players.bram.x = spots.bram.x;
+      world.players.bram.y = spots.bram.y;
     }
     world.hitstop = 0;
     world.step(dt, intents);
@@ -123,7 +127,7 @@ export function simulateRun(seed: number, skill: BotSkill, maxSeconds = 1800): {
       if (world.chosenDoor === null && world.doors.length) {
         world.chooseDoor(0);
       }
-      t += world.boss ? 10 : 8;
+      t += world.boss ? 13 : 11;
       const boss = world.boss || room >= 12;
       world.refillFlaskPartial();
       if (boss) {

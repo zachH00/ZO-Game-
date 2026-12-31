@@ -190,6 +190,9 @@ export class CombatWorld {
   lastComboHero: CharId | null = null;
   bossCoop = 0;
   bossCoopNeed = false;
+  bossRitual: "valve" | "bones" | "plates" | "mirror" | null = null;
+  shopDraft = false;
+  valveHeld = false;
   keepsakes: Record<CharId, string | null> = { vex: null, bram: null };
   mirror = { might: 0, vital: 0, grace: 0 };
   doors: { x: number; y: number; r: number; icon: string; reward: DoorChoice["reward"]; room: number; kind: DoorChoice["kind"] }[] = [];
@@ -309,6 +312,9 @@ export class CombatWorld {
     this.fountain = null;
     this.bossCoop = 0;
     this.bossCoopNeed = boss;
+    this.bossRitual = boss ? (floor <= 1 ? "valve" : floor === 2 ? "bones" : floor === 3 ? "plates" : "mirror") : null;
+    this.valveHeld = false;
+    this.shopDraft = false;
     if (!boss && (kind === "puzzle" || (!FEATURES.longFloors && room === 2))) {
       this.beginPuzzle(floor);
       return;
@@ -342,6 +348,7 @@ export class CombatWorld {
       this.progress.swordTier = Math.min(5, this.progress.swordTier + 1);
       this.progress.gunTier = Math.min(5, this.progress.gunTier + 1);
     }
+    if (item === "boon") this.shopDraft = true;
     return true;
   }
 
@@ -722,11 +729,26 @@ export class CombatWorld {
     }
   }
 
+  ritualSpots(): { vex: { x: number; y: number }; bram: { x: number; y: number } } {
+    if (this.bossRitual === "valve") return { vex: { x: 300, y: 360 }, bram: { x: 640, y: 280 } };
+    if (this.bossRitual === "bones") return { vex: { x: 260, y: 360 }, bram: { x: 1020, y: 360 } };
+    if (this.bossRitual === "mirror") return { vex: { x: 880, y: 500 }, bram: { x: 400, y: 500 } };
+    return { vex: { x: 400, y: 500 }, bram: { x: 880, y: 500 } };
+  }
+
   private tickBossCoop(dt: number): void {
     if (!this.boss || !this.bossCoopNeed) return;
-    const left = this.players.vex.state === "alive" && this.players.vex.x < 520;
-    const right = this.players.bram.state === "alive" && this.players.bram.x > 760;
-    if (left && right) this.bossCoop += dt;
+    const spots = this.ritualSpots();
+    const vexNear = this.players.vex.state === "alive" && Math.hypot(this.players.vex.x - spots.vex.x, this.players.vex.y - spots.vex.y) < 64;
+    const bramNear = this.players.bram.state === "alive" && Math.hypot(this.players.bram.x - spots.bram.x, this.players.bram.y - spots.bram.y) < 72;
+    this.valveHeld = this.bossRitual === "valve" && (vexNear || Math.hypot(this.players.bram.x - spots.vex.x, this.players.bram.y - spots.vex.y) < 64);
+    const ready =
+      this.bossRitual === "valve"
+        ? this.valveHeld && bramNear
+        : this.bossRitual === "bones"
+          ? vexNear && bramNear && Math.hypot(this.players.vex.x - this.players.bram.x, this.players.vex.y - this.players.bram.y) > 420
+          : vexNear && bramNear;
+    if (ready) this.bossCoop += dt;
     if (this.bossCoop >= 1.2) this.bossCoopNeed = false;
     const boss = this.enemies.find((e) => this.bossKind(e.kind) && e.phase >= 2);
     if (boss && Math.floor(this.time) !== Math.floor(this.time - dt)) {
@@ -1971,7 +1993,7 @@ export class CombatWorld {
       amount *= 0.45;
       this.frostNova(p);
     }
-    const taken = amount * this.forge.damageTaken * (1 - this.godResist);
+    const taken = amount * this.forge.damageTaken * (1 - this.godResist) * 0.92;
     p.hp -= taken;
     if (this.showDamageNumbers) this.float(p.x, p.y - 16, `${Math.round(taken)}`, "#ff6b6b");
     p.hurtFlash = 0.18;
