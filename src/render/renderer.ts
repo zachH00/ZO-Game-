@@ -25,7 +25,7 @@ import { applyFresnelRim, setRimStrength } from "./rim";
 import { DecalPool } from "./decals";
 import { DEFAULT_TUNE, type LookTune } from "./look";
 import { inkFoe, inkHero } from "./ink";
-import { collectOccluders, fadeOccluders, type Occluder } from "./occlusion";
+import { collectOccluders, fadeOccluders, fadePillars, type Occluder } from "./occlusion";
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
@@ -350,6 +350,10 @@ export class Renderer {
       { x: this.hubVex.root.position.x, z: this.hubVex.root.position.z },
       { x: this.hubBram.root.position.x, z: this.hubBram.root.position.z },
     ], dt);
+    fadePillars(this.worldscape.pillarFade, this.camera, [
+      { x: this.hubVex.root.position.x, z: this.hubVex.root.position.z },
+      { x: this.hubBram.root.position.x, z: this.hubBram.root.position.z },
+    ], dt);
     capGlow(this.scene);
     this.present();
     this.schedulePrefetch();
@@ -386,6 +390,10 @@ export class Renderer {
     this.budgetLights(lookX, lookZ);
     this.syncBlobsCombat(world);
     fadeOccluders(this.occluders, this.camera, [
+      { x: world.players.vex.x, z: world.players.vex.y },
+      { x: world.players.bram.x, z: world.players.bram.y },
+    ], dt);
+    fadePillars(this.worldscape.pillarFade, this.camera, [
       { x: world.players.vex.x, z: world.players.vex.y },
       { x: world.players.bram.x, z: world.players.bram.y },
     ], dt);
@@ -429,6 +437,9 @@ export class Renderer {
       tier: this.quality.tier,
       meshes: counts.meshes,
       instanced: counts.instanced,
+      visible: counts.visible,
+      hulls: counts.hulls,
+      casters: counts.casters,
     };
   }
 
@@ -870,14 +881,28 @@ export class Renderer {
     this.sceneTarget = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType });
   }
 
-  countMeshes(): { meshes: number; instanced: number } {
+  countMeshes(): { meshes: number; instanced: number; visible: number; hulls: number; casters: number } {
     let meshes = 0;
     let instanced = 0;
+    let visible = 0;
+    let hulls = 0;
+    let casters = 0;
     this.scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
       if ((obj as THREE.InstancedMesh).isInstancedMesh) instanced += 1;
-      else if ((obj as THREE.Mesh).isMesh) meshes += 1;
+      else if (mesh.isMesh) meshes += 1;
+      else return;
+      if (!mesh.visible) return;
+      let node: THREE.Object3D | null = mesh;
+      while (node) {
+        if (!node.visible) return;
+        node = node.parent;
+      }
+      visible += 1;
+      if (mesh.userData.inkHull) hulls += 1;
+      if (mesh.castShadow) casters += 1;
     });
-    return { meshes, instanced };
+    return { meshes, instanced, visible, hulls, casters };
   }
 }
 
