@@ -160,7 +160,7 @@ export function buildAtmosphere(
       uniforms: {
         uColor: { value: new THREE.Color(biome === "vault" ? "#f0d090" : "#ffb060") },
         uTime: { value: 0 },
-        uOpacity: { value: biome === "vault" ? 0.62 : 0.7 },
+        uOpacity: { value: biome === "vault" ? 0.74 : 0.82 },
       },
       vertexShader: `
         varying vec2 vUv;

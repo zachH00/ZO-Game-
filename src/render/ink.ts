@@ -141,19 +141,19 @@ export function inkHero(rig: {
   weaponR: THREE.Object3D;
 }): void {
   applyToonShading(rig.root);
-  addMergedHull(rig.body, 0.55, [rig.armL, rig.armR, rig.legL, rig.legR, rig.cloak, rig.weaponL, rig.weaponR]);
-  addMergedHull(rig.armL, 0.38, [rig.weaponL]);
-  addMergedHull(rig.armR, 0.38, [rig.weaponR]);
-  addMergedHull(rig.legL, 0.38);
-  addMergedHull(rig.legR, 0.38);
-  addMergedHull(rig.cloak, 0.45);
+  addMergedHull(rig.body, 0.82, [rig.armL, rig.armR, rig.legL, rig.legR, rig.cloak, rig.weaponL, rig.weaponR]);
+  addMergedHull(rig.armL, 0.52, [rig.weaponL]);
+  addMergedHull(rig.armR, 0.52, [rig.weaponR]);
+  addMergedHull(rig.legL, 0.52);
+  addMergedHull(rig.legR, 0.52);
+  addMergedHull(rig.cloak, 0.62);
   refreshWeaponInk(rig);
   rig.root.userData.inked = true;
 }
 
-export function inkFoe(root: THREE.Object3D): void {
+export function inkFoe(root: THREE.Object3D, core?: THREE.Object3D): void {
   applyToonShading(root);
-  addMergedHull(root, 0.62);
+  addMergedHull(core ?? root, 0.95);
 }
 
 export function refreshWeaponInk(rig: { weaponL: THREE.Object3D; weaponR: THREE.Object3D }): void {
@@ -166,6 +166,6 @@ export function refreshWeaponInk(rig: { weaponL: THREE.Object3D; weaponR: THREE.
     weapon.userData.inkMerged = false;
     const visibleKids = weapon.children.filter((child) => child.visible);
     if (!visibleKids.length) continue;
-    addMergedHull(weapon, 0.32);
+    addMergedHull(weapon, 0.42);
   }
 }

@@ -206,11 +206,11 @@ export function createVex(): HeroRig {
   const leather = cloth("#243038", 0.04);
   const boot = cloth("#1a2428", 0.03);
 
-  layeredTorso(body, tunic, plate, trim, leather, metal("#2aa0b0", 0.32), 5.15, false);
+  layeredTorso(body, tunic, plate, trim, leather, metal("#2aa0b0", 0.32), 4.55, false);
   humanHead(body, skin, hair, eye);
 
-  put(body, GEO.cone, cloth("#146878", 0.16), 0, 36.8, -0.4, 3.4, 8.6, 3.2);
-  const cloak = put(body, GEO.cone, cloth("#146878", 0.18), 0.15, 16.8, -3.6, 6.4, 24.5, 2.2);
+  put(body, GEO.cone, cloth("#146878", 0.16), 0, 38.4, -0.4, 2.6, 11.4, 2.4);
+  const cloak = put(body, GEO.cone, cloth("#146878", 0.18), 0.15, 16.8, -3.6, 5.4, 28.5, 1.8);
   cloak.rotation.x = 0.28;
 
   const scarf: THREE.Object3D[] = [];
@@ -242,7 +242,7 @@ export function createVex(): HeroRig {
   slashB.rotation.z = 0.7;
   slashB.visible = false;
   root.add(slash, slashB);
-  root.scale.set(2.92, 3.62, 2.92);
+  root.scale.set(2.72, 3.92, 2.72);
 
   const rig: HeroRig = {
     root,
@@ -341,10 +341,10 @@ export function createBram(): HeroRig {
   const boot = cloth("#241210", 0.03);
   const helm = metal("#6a4038", 0.26);
 
-  layeredTorso(body, coat, plate, trim, leather, metal("#d42828", 0.28), 8.55, true);
+  layeredTorso(body, coat, plate, trim, leather, metal("#d42828", 0.28), 9.35, true);
   humanHead(body, skin, hair, eye, helm, trim);
 
-  const cape = put(body, GEO.cone, cloth("#c41e24", 0.16), 0, 16.6, -4.8, 11.4, 22.5, 3.2);
+  const cape = put(body, GEO.cone, cloth("#c41e24", 0.16), 0, 16.2, -5.2, 13.6, 20.5, 3.8);
   cape.rotation.x = 0.24;
   const capeTails: THREE.Object3D[] = [];
   for (let i = 0; i < 4; i++) {
@@ -365,7 +365,7 @@ export function createBram(): HeroRig {
   slash.position.set(4, 12, 10);
   slash.visible = false;
   root.add(slash);
-  root.scale.set(3.78, 3.02, 3.62);
+  root.scale.set(4.12, 2.82, 3.92);
 
   const rig: HeroRig = {
     root,
@@ -527,9 +527,9 @@ export function updateHero(rig: HeroRig, p: Player, time: number, dt: number, we
   const dash = p.dashTimer > 0 ? Math.min(1, p.dashTimer / 0.14) : 0;
   const land = speed < 8 && rig.smooth.bob < -0.02 ? 0.08 : 0;
   const grow = (p.iframe > 0 ? 1.02 : 1) * (1 + squash * 0.05);
-  const sx = p.id === "bram" ? 3.78 : 2.92;
-  const sy = p.id === "bram" ? 3.02 : 3.62;
-  const sz = p.id === "bram" ? 3.62 : 2.92;
+  const sx = p.id === "bram" ? 4.12 : 2.72;
+  const sy = p.id === "bram" ? 2.82 : 3.92;
+  const sz = p.id === "bram" ? 3.92 : 2.72;
   rig.root.scale.set(
     sx * grow * (1 + dash * 0.1 + land),
     sy * grow * (1 - squash * 0.1 - dash * 0.08 - land * 0.7),

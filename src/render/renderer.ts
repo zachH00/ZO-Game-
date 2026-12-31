@@ -516,17 +516,17 @@ export class Renderer {
 
   private syncBlobsSanctuary(): void {
     this.blobs.sync([
-      { x: this.hubVex.root.position.x, z: this.hubVex.root.position.z, r: 16 },
-      { x: this.hubBram.root.position.x, z: this.hubBram.root.position.z, r: 16 },
+      { x: this.hubVex.root.position.x, z: this.hubVex.root.position.z, r: 20 },
+      { x: this.hubBram.root.position.x, z: this.hubBram.root.position.z, r: 24 },
     ]);
   }
 
   private syncBlobsCombat(world: CombatWorldType): void {
     const spots = [
-      { x: world.players.vex.x, z: world.players.vex.y, r: 15 },
-      { x: world.players.bram.x, z: world.players.bram.y, r: 16 },
+      { x: world.players.vex.x, z: world.players.vex.y, r: 20 },
+      { x: world.players.bram.x, z: world.players.bram.y, r: 24 },
     ];
-    for (const enemy of world.enemies) spots.push({ x: enemy.x, z: enemy.y, r: Math.max(12, enemy.radius * 0.7) });
+    for (const enemy of world.enemies) spots.push({ x: enemy.x, z: enemy.y, r: Math.max(16, enemy.radius * 0.92) });
     this.blobs.sync(spots);
   }
 
@@ -626,7 +626,7 @@ export class Renderer {
     for (const extra of rig.extras) markDynamic(extra);
     shareMaterials(rig.root);
     batchStaticMeshes(rig.root);
-    inkFoe(rig.root);
+    inkFoe(rig.root, rig.core);
     rig.flashBound = false;
   }
 

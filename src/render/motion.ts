@@ -110,9 +110,10 @@ export function heroPose(input: HeroPoseInput): HeroPose {
       armRX = 0.22 + Math.sin(input.time * 2.2 + 0.8) * 0.06;
       armLY = 0.12;
     } else {
-      armLX = -0.08;
-      armRX = 0.1;
-      armRY = 0.04;
+      const check = Math.sin(input.time * 0.85);
+      armLX = -0.12 + check * 0.04;
+      armRX = 0.18 + Math.max(0, check) * 0.42;
+      armRY = 0.08 + Math.max(0, check) * 0.22;
     }
   }
   let slash = 0;

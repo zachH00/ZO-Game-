@@ -209,7 +209,7 @@ export class BlobShadows {
   private mat = new THREE.MeshBasicMaterial({
     color: 0x020104,
     transparent: true,
-    opacity: 0.62,
+    opacity: 0.82,
     depthWrite: false,
   });
 
@@ -236,7 +236,7 @@ export class BlobShadows {
     for (let i = 0; i < n; i++) {
       const spot = spots[i]!;
       this.dummy.position.set(spot.x, 0.14, spot.z);
-      this.dummy.scale.set(spot.r * 1.15, spot.r * 0.82, 1);
+      this.dummy.scale.set(spot.r * 1.38, spot.r * 1.02, 1);
       this.dummy.rotation.set(-Math.PI / 2, 0, 0);
       this.dummy.updateMatrix();
       this.mesh.setMatrixAt(i, this.dummy.matrix);
