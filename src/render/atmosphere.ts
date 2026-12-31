@@ -194,7 +194,7 @@ export function buildAtmosphere(
     coneGeo.userData.shared = true;
     for (let i = 0; i < 3; i++) {
       const shaft = new THREE.Mesh(coneGeo, rayMat);
-      shaft.position.set(280 + i * 340, 110, 220 + i * 40);
+      shaft.position.set(280 + i * 340, 110, minZ + 90 + i * 36);
       shaft.rotation.x = Math.PI;
       shaft.rotation.z = (i - 1) * 0.12;
       shaft.scale.set(1.35, 1.15, 1.35);

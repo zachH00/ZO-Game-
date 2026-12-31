@@ -315,7 +315,7 @@ export class Worldscape {
     this.root.add(buttress);
 
     if (!sanctuary) {
-      const crown = new THREE.MeshBasicMaterial({ color: biome === "kiln" ? "#0a0606" : "#08060c", fog: true });
+      const crown = new THREE.MeshBasicMaterial({ color: this.biome === "kiln" ? "#0a0606" : "#08060c", fog: true });
       const stacks = new THREE.InstancedMesh(GEO.box, crown, 7);
       const caps = new THREE.InstancedMesh(GEO.box, crown, 7);
       for (let i = 0; i < 7; i++) {
