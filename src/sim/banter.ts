@@ -18,6 +18,10 @@ export interface BanterContext {
   duo?: boolean;
   bossIntro?: string;
   floor?: number;
+  combat?: boolean;
+  lowHp?: boolean;
+  hazard?: boolean;
+  firstRun?: boolean;
 }
 
 export function freshBanter(): BanterState {
@@ -35,7 +39,7 @@ function eligible(line: BanterLine, state: BanterState, ctx: BanterContext, rng:
   const need = line.need ?? {};
   if (need.sanctuary && !ctx.sanctuary) return false;
   if (need.sanctuary === false && ctx.sanctuary) return false;
-  if (need.deaths !== undefined && ctx.deaths < need.deaths) return false;
+  if (need.deaths !== undefined && (need.deaths === 0 ? ctx.deaths !== 0 : ctx.deaths < need.deaths)) return false;
   if (need.wins !== undefined && ctx.wins < need.wins) return false;
   if (need.bossKilled && ctx.bossKilled !== need.bossKilled) return false;
   if (need.diedTo && ctx.diedTo !== need.diedTo) return false;
@@ -43,7 +47,13 @@ function eligible(line: BanterLine, state: BanterState, ctx: BanterContext, rng:
   if (need.duo && !ctx.duo) return false;
   if (need.bossIntro && ctx.bossIntro !== need.bossIntro) return false;
   if (need.floor !== undefined && ctx.floor !== need.floor) return false;
-  if (!need.sanctuary && !need.revive && !need.duo && !need.bossIntro && ctx.sanctuary) return false;
+  if (need.combat && !ctx.combat) return false;
+  if (need.lowHp && !ctx.lowHp) return false;
+  if (need.hazard && !ctx.hazard) return false;
+  if (need.firstRun && !ctx.firstRun) return false;
+  const keys = Object.keys(need);
+  if (keys.length === 0) return false;
+  if (!need.sanctuary && !need.revive && !need.duo && !need.bossIntro && !need.combat && !need.lowHp && !need.hazard && ctx.sanctuary) return false;
   return true;
 }
 

@@ -27,26 +27,21 @@ function hold(world: CombatWorld, who: CharId, x: number, y: number): void {
 }
 
 describe("co-op puzzle rooms", () => {
-  it("opens a Prism Beam Relay on room 2 and solves when Bram reflects and Vex strikes the vault", () => {
+  it("opens a tutorial dual-lane room on floor 1 and solves when both heroes cross", () => {
     const world = new CombatWorld();
     world.startRoom(1, 2, false, ["ashWretch"]);
-    expect(world.puzzle?.kind).toBe("prism");
+    expect(world.puzzle?.kind).toBe("dualLane");
+    expect(world.puzzle?.tutorial).toBe(true);
     expect(world.enemies.length).toBe(0);
-
-    const puzzle = world.puzzle!;
-    hold(world, "bram", puzzle.reflector.x, puzzle.reflector.y);
-    world.step(0.05, intents({ bram: { shield: true } }));
-    expect(world.puzzle?.beamLinked).toBe(true);
-
-    hold(world, "vex", puzzle.vault.x, puzzle.vault.y);
-    world.players.vex.facing = 0;
-    world.step(0.05, intents({ vex: { attack: true, ax: 1, ay: 0 }, bram: { shield: true } }));
+    hold(world, "vex", 300, 360);
+    hold(world, "bram", 980, 360);
+    for (let i = 0; i < 12; i++) world.step(0.05, intents());
     expect(world.puzzle?.solved).toBe(true);
     expect(world.outcome()).toBe("cleared");
     expect(world.puzzle?.rewarded).toBe(true);
   });
 
-  it("lets the AI partner finish the Prism Beam Relay without a soft-lock", () => {
+  it("lets the AI partner finish the floor 1 dual-lane tutorial without a soft-lock", () => {
     const world = new CombatWorld();
     world.startRoom(1, 2, false, ["ashWretch"]);
     stepAi(world, 8);
@@ -54,56 +49,38 @@ describe("co-op puzzle rooms", () => {
     expect(world.outcome()).toBe("cleared");
   });
 
-  it("lights Tether Conduit relays in sequence and unlocks the reliquary", () => {
+  it("teaches the gap-chain hold on floor 2", () => {
     const world = new CombatWorld();
     world.startRoom(2, 2, false, ["ashWretch"]);
-    expect(world.puzzle?.kind).toBe("conduit");
-    const relays = world.puzzle!.relays;
-    expect(relays.length).toBeGreaterThanOrEqual(3);
-
-    for (let i = 0; i < relays.length; i++) {
-      const relay = relays[i]!;
-      hold(world, "vex", relay.x - 70, relay.y);
-      hold(world, "bram", relay.x + 70, relay.y);
-      world.players.bram.pulseCd = 0;
-      world.step(0.05, intents({ bram: { pulse: true } }));
-      expect(world.puzzle!.relays[i]!.lit).toBe(true);
-    }
+    expect(world.puzzle?.kind).toBe("gapChain");
+    hold(world, "bram", 640, 360);
+    hold(world, "vex", 980, 360);
+    world.step(0.05, intents({ bram: { shield: true } }));
     expect(world.puzzle?.solved).toBe(true);
     expect(world.outcome()).toBe("cleared");
   });
 
-  it("lets the AI partner stretch the Tether across conduit relays", () => {
+  it("lets the AI partner hold the floor 2 gap chain", () => {
     const world = new CombatWorld();
     world.startRoom(2, 2, false, ["ashWretch"]);
     stepAi(world, 12);
     expect(world.puzzle?.solved).toBe(true);
   });
 
-  it("requires both Dual-Sigil plates and drops the partner barrier", () => {
+  it("opens the floor 3 ability gate after a mark and a pulse", () => {
     const world = new CombatWorld();
     world.startRoom(3, 2, false, ["ashWretch"]);
-    expect(world.puzzle?.kind).toBe("sigil");
-    expect(world.enemies.length).toBeGreaterThan(0);
-    expect(world.puzzle?.bramBarrier).toBe(true);
-
-    const plates = world.puzzle!.plates;
-    hold(world, "vex", plates.vex.x, plates.vex.y);
-    world.step(0.05, intents());
-    expect(world.puzzle?.vexOn).toBe(true);
-    expect(world.puzzle?.bramBarrier).toBe(false);
-
-    hold(world, "bram", plates.bram.x, plates.bram.y);
-    for (const enemy of world.enemies) enemy.hp = 0;
-    world.step(0.2, intents());
+    expect(world.puzzle?.kind).toBe("abilityGate");
+    world.step(0.05, intents({ vex: { attack: true, ax: 1, ay: 0 } }));
+    world.players.bram.pulseCd = 0;
+    world.step(0.05, intents({ bram: { pulse: true } }));
     expect(world.puzzle?.solved).toBe(true);
     expect(world.outcome()).toBe("cleared");
   });
 
-  it("lets the AI partner hold the opposite Dual-Sigil plate", () => {
+  it("lets the AI partner open the floor 3 ability gate", () => {
     const world = new CombatWorld();
     world.startRoom(3, 2, false, ["ashWretch"]);
-    for (const enemy of world.enemies) enemy.hp = 0;
     stepAi(world, 8);
     expect(world.puzzle?.solved).toBe(true);
   });

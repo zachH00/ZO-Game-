@@ -29,13 +29,14 @@ export interface PuzzleState {
   hazardClock: number;
   step: number;
   spin: number;
+  tutorial: boolean;
 }
 
 export function puzzleKindForFloor(floor: number): PuzzleKind {
-  if (floor <= 1) return "prism";
-  if (floor === 2) return "conduit";
-  if (floor === 3) return "sigil";
-  const extra: PuzzleKind[] = ["dualLane", "gapChain", "abilityGate", "chainLink", "coopBoost", "rotateArena"];
+  if (floor <= 1) return "dualLane";
+  if (floor === 2) return "gapChain";
+  if (floor === 3) return "abilityGate";
+  const extra: PuzzleKind[] = ["chainLink", "coopBoost", "rotateArena", "prism", "conduit", "sigil"];
   return extra[(floor - 4) % extra.length]!;
 }
 
@@ -65,6 +66,7 @@ export function createPuzzle(kind: PuzzleKind): PuzzleState {
     hazardClock: 1.4,
     step: 0,
     spin: 0,
+    tutorial: false,
   };
 }
 

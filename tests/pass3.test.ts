@@ -44,7 +44,7 @@ describe("rooms and puzzles", () => {
 
   it("solves a dual-lane puzzle when both heroes cross together", () => {
     const world = new CombatWorld();
-    world.startRoom(4, 2, false, ["ashWretch"]);
+    world.startRoom(1, 2, false, ["ashWretch"]);
     expect(world.puzzle?.kind).toBe("dualLane");
     world.players.vex.x = 300;
     world.players.bram.x = 980;

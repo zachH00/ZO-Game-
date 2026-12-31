@@ -102,15 +102,15 @@ describe("Pass 7 puzzle banner and build sheet", () => {
   it("names the co-op objective for each puzzle and the reliquary after it opens", () => {
     const prism = new CombatWorld();
     prism.startRoom(1, 2, false, ["ashWretch"]);
-    expect(puzzleObjective(prism.puzzle)).toBe("Aim beam at crystal");
+    expect(puzzleObjective(prism.puzzle)).toBe("Cross both lanes together");
 
     const conduit = new CombatWorld();
     conduit.startRoom(2, 2, false, ["ashWretch"]);
-    expect(puzzleObjective(conduit.puzzle)).toBe("Link the glowing pylons");
+    expect(puzzleObjective(conduit.puzzle)).toBe("Hold the gap chain");
 
     const sigil = new CombatWorld();
     sigil.startRoom(3, 2, false, ["ashWretch"]);
-    expect(puzzleObjective(sigil.puzzle)).toBe("Stand on both pads");
+    expect(puzzleObjective(sigil.puzzle)).toBe("Mark then pulse gate");
 
     prism.puzzle!.solved = true;
     prism.puzzle!.rewarded = true;

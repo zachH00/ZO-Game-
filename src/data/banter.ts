@@ -19,6 +19,10 @@ export interface BanterLine {
     duo: boolean;
     bossIntro: string;
     floor: number;
+    combat: boolean;
+    lowHp: boolean;
+    hazard: boolean;
+    firstRun: boolean;
   }>;
 }
 
@@ -147,23 +151,39 @@ const RAW: [string, "vex" | "bram", string][] = [
 
 export const BANTER: BanterLine[] = RAW.map(([id, speaker, text], index) => {
   const line: BanterLine = { id, speaker, text, chance: 0.85, cooldown: 8 };
-  if (id.startsWith("s") || id.startsWith("w") || id.startsWith("k") || id.startsWith("x3") || id.startsWith("x4")) {
-    line.need = { sanctuary: true };
+  if (id.startsWith("s")) {
+    line.need = { sanctuary: true, deaths: 0 };
     line.playOncePerRun = true;
   }
   if (id.startsWith("w")) line.need = { sanctuary: true, wins: 1 };
   if (id.startsWith("k")) line.need = { sanctuary: true, deaths: 1 };
   if (id === "k1" || id === "k2") line.need = { sanctuary: true, diedTo: "kilnHeart" };
+  if (id === "k3" || id === "k4") line.need = { sanctuary: true, diedTo: "ossuaryHeart" };
+  if (id === "k5" || id === "k6") line.need = { sanctuary: true, diedTo: "sovereign" };
+  if (id === "k7" || id === "k8") line.need = { sanctuary: true, diedTo: "solis" };
   if (id.startsWith("d")) line.need = { duo: true };
   if (id.startsWith("b1") || id.startsWith("b2")) line.need = { bossIntro: "kilnHeart" };
   if (id.startsWith("b3") || id.startsWith("b4")) line.need = { bossIntro: "ossuaryHeart" };
   if (id.startsWith("b5") || id.startsWith("b6")) line.need = { bossIntro: "sovereign" };
   if (id.startsWith("b7") || id.startsWith("b8")) line.need = { bossIntro: "solis" };
-  if (id === "r13" || id === "r14" || id === "r15") line.need = { revive: true };
+  if (id === "r13" || id === "r14" || id === "r15" || id === "r16") line.need = { revive: true };
+  if (id.startsWith("r") && !line.need) line.need = { combat: true };
+  if (id === "r5" || id === "r6" || id === "r9" || id === "r10") line.need = { combat: true, lowHp: true };
+  if (id === "x1" || id === "x2") line.need = { sanctuary: true, firstRun: true };
+  if (id === "x3" || id === "x4") {
+    line.need = { sanctuary: true };
+    line.minRuns = 3;
+  }
+  if (id === "x9" || id === "x10") line.need = { combat: true, floor: 1 };
+  if (id === "x11" || id === "x12") line.need = { combat: true, hazard: true, floor: 1 };
+  if (id === "x13" || id === "x14") line.need = { combat: true, hazard: true, floor: 2 };
+  if (id === "x15" || id === "x16") line.need = { combat: true, hazard: true, floor: 3 };
+  if (id === "x17" || id === "x18") line.need = { combat: true, hazard: true, floor: 4 };
+  if (id.startsWith("x") && !line.need) line.need = { sanctuary: true, wins: 1 };
   if (id === "s1") line.playOnce = true;
-  if (id === "x3" || id === "x4") line.minRuns = 3;
   if (id === "s2") line.requiredLines = ["s1"];
   if (id === "s6") line.forbiddenLines = ["w1"];
   if (index % 11 === 0) line.chance = 0.55;
+  if (!line.need) line.need = { sanctuary: true };
   return line;
 });

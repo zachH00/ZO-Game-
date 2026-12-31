@@ -66,6 +66,9 @@ export function guideTarget(world: CombatWorld): GuideTarget | null {
     const relay = puzzle.relays[puzzle.relayIndex] ?? puzzle.relays[puzzle.relays.length - 1]!;
     return { x: relay.x, y: relay.y, kind: "puzzle" };
   }
+  if (puzzle.kind === "dualLane") return { x: 300, y: 360, kind: "puzzle" };
+  if (puzzle.kind === "gapChain") return { x: 640, y: 360, kind: "puzzle" };
+  if (puzzle.kind === "abilityGate") return { x: 640, y: 360, kind: "puzzle" };
   if (!puzzle.vexOn) return { x: puzzle.plates.vex.x, y: puzzle.plates.vex.y, kind: "puzzle" };
   return { x: puzzle.plates.bram.x, y: puzzle.plates.bram.y, kind: "puzzle" };
 }

@@ -19,8 +19,43 @@ export function thinkPartner(world: CombatWorld, id: CharId): Intent {
 
   if (me.state !== "alive") return intent;
 
+  if (world.onboard && !world.onboard.done) {
+    if (world.onboard.need === "move") steer(intent, me, 860, 360, 16);
+    else if (world.onboard.need === "attack") {
+      const dummy = world.enemies.find((e) => e.hp > 0);
+      if (dummy) {
+        steer(intent, me, dummy.x, dummy.y, 28);
+        intent.attack = true;
+      }
+    } else if (world.onboard.need === "dash") {
+      steer(intent, me, 640, 240, 16);
+      intent.dash = me.dashCd <= 0;
+    } else if (world.onboard.need === "revive") {
+      steer(intent, me, ally.x, ally.y, 12);
+    }
+    return intent;
+  }
+
+  const hazard = world.hazards.find((h) => h.telegraph > 0 && Math.hypot(h.x - me.x, h.y - me.y) < h.r + 64);
+  if (hazard) {
+    const side = id === "vex" ? -1 : 1;
+    let nx = me.x - hazard.x + side * 40;
+    let ny = me.y - hazard.y;
+    if (me.x < 140) nx = Math.abs(nx) + 40;
+    if (me.x > 1140) nx = -Math.abs(nx) - 40;
+    if (me.y < 150) ny = Math.abs(ny) + 40;
+    if (me.y > 580) ny = -Math.abs(ny) - 40;
+    const n = norm(nx, ny);
+    intent.mx = n.x || side;
+    intent.my = n.y;
+    intent.dash = me.dashCd <= 0 || hazard.telegraph < 0.28;
+    return intent;
+  }
+
   if (world.cleared) {
-    steer(intent, me, EXIT_PORTAL.x, EXIT_PORTAL.y, 18);
+    const door = world.doors[0];
+    if (door) steer(intent, me, door.x, door.y, 18);
+    else steer(intent, me, EXIT_PORTAL.x, EXIT_PORTAL.y, 18);
     return intent;
   }
 

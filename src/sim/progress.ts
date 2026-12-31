@@ -126,11 +126,14 @@ export function dashCdMul(state: ProgressState): number {
   return Math.max(0.55, 1 - state.dashRank * 0.12);
 }
 
-export function difficultyMul(floor: number, room: number, level: number): { hp: number; speed: number; count: number } {
+export function difficultyMul(floor: number, room: number, level: number): { hp: number; speed: number; count: number; damage: number } {
+  const tooth = room <= 1 ? 0.74 : room === 2 ? 0.88 : room === 3 ? 1.04 : 1.16;
+  const climb = 1 + (floor - 1) * 0.14;
   return {
-    hp: 1 + (floor - 1) * 0.38 + (room - 1) * 0.08 + (level - 1) * 0.14,
-    speed: 1 + (floor - 1) * 0.1 + (level - 1) * 0.045,
-    count: Math.min(4, Math.floor((level - 1) / 2) + Math.max(0, floor - 1)),
+    hp: tooth * climb + (level - 1) * 0.06,
+    speed: 0.9 + (floor - 1) * 0.05 + Math.max(0, room - 1) * 0.025 + (level - 1) * 0.02,
+    count: Math.min(3, (room >= 3 ? 1 : 0) + Math.max(0, floor - 2) + Math.floor((level - 1) / 3)),
+    damage: tooth * (0.92 + (floor - 1) * 0.06),
   };
 }
 

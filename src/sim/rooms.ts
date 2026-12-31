@@ -75,6 +75,49 @@ export function buildFloorGraph(seed: number, floor: number): FloorNode[] {
   return nodes;
 }
 
+export type DoorReward = "boon" | "heart" | "coin" | "hammer" | "duo" | "boss";
+
+export interface DoorChoice {
+  node: number;
+  room: number;
+  kind: FloorNode["kind"];
+  reward: DoorReward;
+  icon: string;
+}
+
+export function rewardIcon(reward: DoorReward): string {
+  if (reward === "heart") return "♥";
+  if (reward === "coin") return "◆";
+  if (reward === "hammer") return "⚒";
+  if (reward === "duo") return "◎";
+  if (reward === "boss") return "♛";
+  return "★";
+}
+
+export function doorChoices(seed: number, floor: number, room: number): DoorChoice[] {
+  const graph = buildFloorGraph(seed, floor);
+  const here = graph.find((node) => node.room === room) ?? graph[0]!;
+  if (here.kind === "boss") return [];
+  const next = here.links
+    .map((id) => graph.find((node) => node.id === id))
+    .filter((node): node is FloorNode => !!node && node.id !== here.id && node.depth >= here.depth);
+  const pool = next.length >= 2 ? next.slice(0, 2) : graph.filter((node) => node.depth === here.depth + 1);
+  const rewards: DoorReward[] = ["boon", "heart", "coin", "hammer", "duo", "boss"];
+  const side = graph.find((node) => node.kind === "side")!;
+  const combat = graph.find((node) => node.kind === "combat")!;
+  const boss = graph.find((node) => node.kind === "boss")!;
+  const puzzle = graph.find((node) => node.kind === "puzzle")!;
+  let picked = pool.slice(0, 2);
+  if (picked.length < 2) {
+    picked = here.kind === "start" ? [puzzle, side] : here.room >= 3 ? [boss, side] : [combat, side];
+  }
+  if (picked[0]!.id === picked[1]!.id) picked[1] = picked[0]!.kind === "side" ? combat : side;
+  return picked.map((node, index) => {
+    const reward = node.kind === "boss" ? "boss" : rewards[(seed + floor + room + index) % (rewards.length - 1)]!;
+    return { node: node.id, room: node.room, kind: node.kind, reward, icon: rewardIcon(reward) };
+  });
+}
+
 export function bossIsFarthest(nodes: FloorNode[]): boolean {
   const boss = nodes.find((node) => node.kind === "boss");
   if (!boss) return false;
