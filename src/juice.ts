@@ -2,7 +2,7 @@ export type ImpactKind = "light" | "heavy" | "shatter" | "phase";
 
 export interface ImpactJuice {
   kind: ImpactKind;
-  /** Seconds of simulation freeze. Heavy impacts sit in the 25–45ms window. */
+  /** Seconds of simulation freeze. Heavy impacts sit in the 40–90ms window. */
   hitstop: number;
   shake: number;
   dirX: number;
@@ -13,10 +13,10 @@ export function impactJuice(kind: ImpactKind, dirX = 1, dirY = 0): ImpactJuice {
   const len = Math.hypot(dirX, dirY) || 1;
   const nx = dirX / len;
   const ny = dirY / len;
-  if (kind === "light") return { kind, hitstop: 0, shake: 2.4, dirX: nx, dirY: ny };
-  if (kind === "heavy") return { kind, hitstop: 0.028, shake: 6.8, dirX: nx, dirY: ny };
-  if (kind === "shatter") return { kind, hitstop: 0.038, shake: 9.6, dirX: nx, dirY: ny };
-  return { kind, hitstop: 0.045, shake: 12, dirX: nx, dirY: ny };
+  if (kind === "light") return { kind, hitstop: 0, shake: 2.6, dirX: nx, dirY: ny };
+  if (kind === "heavy") return { kind, hitstop: 0.048, shake: 7.4, dirX: nx, dirY: ny };
+  if (kind === "shatter") return { kind, hitstop: 0.068, shake: 10.4, dirX: nx, dirY: ny };
+  return { kind, hitstop: 0.088, shake: 13.2, dirX: nx, dirY: ny };
 }
 
 export function juiceKindFor(ev: { type: string; cue?: string; weight?: number }): ImpactKind | null {

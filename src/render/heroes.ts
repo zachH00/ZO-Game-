@@ -4,6 +4,7 @@ import { facingYaw } from "./coords";
 import type { Player } from "../sim/types";
 import type { WeaponId } from "../sim/weapons";
 import { dampAngle, expDamp, heroPose, swingDuration } from "./motion";
+import { contactShadowTexture } from "./textures";
 
 export interface HeroRig {
   root: THREE.Group;
@@ -45,7 +46,13 @@ export interface HeroSmooth {
   yawReady: boolean;
 }
 
-const SHADOW_MAT = new THREE.MeshBasicMaterial({ color: "#000", transparent: true, opacity: 0.4 });
+const SHADOW_MAT = new THREE.MeshBasicMaterial({
+  map: typeof document !== "undefined" ? contactShadowTexture() : null,
+  color: "#000000",
+  transparent: true,
+  opacity: 0.78,
+  depthWrite: false,
+});
 SHADOW_MAT.userData.shared = true;
 const BROW_MAT = std({ color: "#2a1a14", roughness: 0.7 });
 const EYE_WHITE = std({ color: "#f7f1ea", roughness: 0.28 });
@@ -245,7 +252,7 @@ export function createVex(): HeroRig {
   const slashB = slashRibbon("#ffe7a3", 16);
   slashB.rotation.z = 0.7;
   root.add(slash, slashB);
-  addShadow(root, 14, 9);
+  addShadow(root, 18, 12);
   root.scale.setScalar(3.22);
 
   const rig: HeroRig = {
@@ -350,6 +357,13 @@ export function createBram(): HeroRig {
 
   const cape = put(body, GEO.cone, cloth("#b43c1c", 0.16), 0, 17.2, -4.6, 9.8, 25.5, 2.8);
   cape.rotation.x = 0.24;
+  const capeTails: THREE.Object3D[] = [];
+  for (let i = 0; i < 4; i++) {
+    const tail = put(body, GEO.plane, cloth(i % 2 ? "#9a3018" : "#c44a24", 0.14), -3.2 + i * 2.1, 16.4, -6.4, 2.4, 14 + i * 0.6, 1, false);
+    tail.rotation.x = 0.38;
+    (tail.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
+    capeTails.push(tail);
+  }
 
   const left = makeArm(body, -7.5, plate, plate, skin, 2.15);
   const right = makeArm(body, 7.5, plate, plate, skin, 2.15);
@@ -362,14 +376,14 @@ export function createBram(): HeroRig {
   slash.position.set(4, 12, 10);
   slash.visible = false;
   root.add(slash);
-  addShadow(root, 19, 12);
+  addShadow(root, 22, 14);
   root.scale.setScalar(3.28);
 
   const rig: HeroRig = {
     root,
     body,
     cloak: cape,
-    scarf: [],
+    scarf: capeTails,
     weaponL: left.weapon,
     weaponR: right.weapon,
     armL: left.arm,
@@ -521,9 +535,15 @@ export function updateHero(rig: HeroRig, p: Player, time: number, dt: number, we
 
   rig.root.visible = p.state !== "dead";
   const squash = p.hurtFlash > 0 ? Math.min(1, p.hurtFlash / 0.08) : 0;
+  const dash = p.dashTimer > 0 ? Math.min(1, p.dashTimer / 0.14) : 0;
+  const land = speed < 8 && rig.smooth.bob < -0.02 ? 0.08 : 0;
   const base = p.id === "bram" ? 3.28 : 3.22;
-  const grow = (p.iframe > 0 ? 1.02 : 1) * (1 + squash * 0.04);
-  rig.root.scale.set(base * grow, base * grow * (1 - squash * 0.08), base * grow);
+  const grow = (p.iframe > 0 ? 1.02 : 1) * (1 + squash * 0.05);
+  rig.root.scale.set(
+    base * grow * (1 + dash * 0.1 + land),
+    base * grow * (1 - squash * 0.1 - dash * 0.08 - land * 0.7),
+    base * grow * (1 + dash * 0.14),
+  );
 }
 
 export function dampHero(rig: HeroRig, pose: ReturnType<typeof heroPose>, dt: number): void {
@@ -541,7 +561,8 @@ export function dampHero(rig: HeroRig, pose: ReturnType<typeof heroPose>, dt: nu
   rig.body.position.y = s.bob * (pose.style.startsWith("grounded") ? 4.2 : 6.2) + pose.drop;
   rig.body.rotation.x = s.lean;
   rig.body.rotation.z = s.shoulder;
-  rig.cloak.rotation.x = 0.16 + s.lean * 0.85;
+  rig.cloak.rotation.x = 0.16 + s.lean * 0.95;
+  rig.cloak.rotation.z = s.shoulder * 0.55 + Math.sin(performance.now() / 280) * 0.03;
   let lead = s.lean;
   for (let i = 0; i < rig.scarf.length; i++) {
     const target = (pose.scarf[i] ?? 0.4) + lead * 0.35;

@@ -1,8 +1,10 @@
 import * as THREE from "three";
 import { ARENA_BOUNDS, type CombatWorld, type Pillar } from "../sim/world";
 import { GEO, clearGroup, glow, put, std } from "./kit";
-import { abyssTexture, aoOverlay, disposeMaps, medallionTexture, moteSprite, stoneTiles, wallStone, type SurfaceMaps } from "./textures";
+import { abyssTexture, aoOverlay, disposeMaps, medallionTexture, skyTexture, stoneTiles, wallStone, type SurfaceMaps } from "./textures";
 import { SANCTUARY_SPOTS } from "../sim/sanctuary";
+import { buildAtmosphere, type AtmosphereRig } from "./atmosphere";
+import type { QualitySettings } from "./quality";
 
 export type BiomeId = "sanctuary" | "kiln" | "ossuary" | "vault" | "spire";
 
@@ -103,7 +105,10 @@ export class Worldscape {
   flicker: THREE.PointLight[] = [];
   shafts: THREE.Mesh[] = [];
   vortex: THREE.Object3D[] = [];
+  atmosphere: AtmosphereRig | null = null;
   private built: BuiltWorld | null = null;
+  private biome: BiomeId = "sanctuary";
+  private minZ = 0;
   key = "";
 
   rebuild(biome: BiomeId, pillars: Pillar[], sanctuary: boolean): void {
@@ -114,6 +119,8 @@ export class Worldscape {
     this.flicker = [];
     this.shafts = [];
     this.vortex = [];
+    this.atmosphere = null;
+    this.biome = biome;
 
     const floorMaps = sanctuary
       ? stoneTiles({ base: "#9a6a4c", grout: "#4a2c1c", accent: "#e8c27a", crack: "#2a1810", rune: "#ff9a4a", gold: "#e8c27a", seed: 11 })
@@ -144,6 +151,7 @@ export class Worldscape {
       emissiveIntensity: biome === "ossuary" ? 0.16 : sanctuary ? 0.22 : 0.28,
       roughness: biome === "ossuary" ? 0.42 : 0.78,
       metalness: biome === "vault" || biome === "spire" ? 0.22 : biome === "ossuary" ? 0.18 : 0.06,
+      envMapIntensity: 0.78,
     });
     const wallMat = std({
       map: wallMaps.map,
@@ -151,6 +159,7 @@ export class Worldscape {
       normalMap: wallMaps.normalMap,
       roughness: biome === "ossuary" ? 0.32 : 0.76,
       metalness: biome === "ossuary" ? 0.18 : 0.12,
+      envMapIntensity: 0.7,
     });
     const accentMat = glow(look.accent, 1.35);
     const iron = std({ color: "#4a4440", metalness: 0.78, roughness: 0.38 });
@@ -224,35 +233,26 @@ export class Worldscape {
     for (const p of pillars) this.addPillar(p, biome, wallMat, accentMat, look.accent);
     this.addRimProps(biome, look.accent, wallMat, iron);
     this.addVista(biome, look.accent, wallMat, iron, minZ);
+    this.minZ = minZ;
     this.addShafts(look.accent, minZ);
     if (biome === "spire") this.addSpireObelisks();
     if (sanctuary) this.addSanctuary(wallMat, iron, look.accent);
 
-    const moteMap = moteSprite(look.mote);
-    extras.push(moteMap);
-    const count = sanctuary ? 90 : 140;
-    const positions = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      positions[i * 3] = 40 + ((i * 97) % 1200);
-      positions[i * 3 + 1] = 10 + ((i * 37) % 120);
-      positions[i * 3 + 2] = -20 + ((i * 53) % 720);
-    }
-    const moteGeo = new THREE.BufferGeometry();
-    moteGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    this.motes = new THREE.Points(
-      moteGeo,
-      new THREE.PointsMaterial({
-        map: moteMap,
-        size: sanctuary ? 5.2 : 5.6,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        opacity: sanctuary ? 0.55 : 0.48,
-      }),
-    );
-    this.root.add(this.motes);
-
     this.built = { maps, extras };
+    this.setAtmosphere({ particleDensity: 1, foliage: 1, godRays: true } as QualitySettings);
+  }
+
+  setAtmosphere(quality: Pick<QualitySettings, "particleDensity" | "foliage" | "godRays">): void {
+    if (this.atmosphere) {
+      this.root.remove(this.atmosphere.root);
+      this.atmosphere = null;
+    }
+    const look = BIOMES[this.biome];
+    this.atmosphere = buildAtmosphere(this.biome, look.accent, look.mote, quality.particleDensity, quality.foliage, quality.godRays, this.minZ);
+    this.root.add(this.atmosphere.root);
+    this.motes = this.atmosphere.motes;
+    this.shafts = [...this.shafts.filter((s) => s.parent === this.root), ...this.atmosphere.shafts];
+    if (this.built) this.built.extras.push(...this.atmosphere.extras);
   }
 
   private addPerimeter(
@@ -347,11 +347,22 @@ export class Worldscape {
   }
 
   private addVista(biome: BiomeId, accent: string, wallMat: THREE.Material, iron: THREE.Material, minZ: number): void {
-    const sky =
-      biome === "ossuary" ? "#0a2430" : biome === "vault" ? "#1a1028" : biome === "spire" ? "#0c1634" : biome === "sanctuary" ? "#3a2218" : "#2a120c";
-    const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2400, 780), new THREE.MeshBasicMaterial({ color: sky, fog: true }));
+    const skyTop =
+      biome === "ossuary" ? "#071820" : biome === "vault" ? "#120c1c" : biome === "spire" ? "#070c1c" : biome === "sanctuary" ? "#24140e" : "#1a0a08";
+    const skyHorizon =
+      biome === "ossuary" ? "#3a88a0" : biome === "vault" ? "#5a3a78" : biome === "spire" ? "#3a4a88" : biome === "sanctuary" ? "#c47848" : "#a43a1c";
+    const skyGlow =
+      biome === "ossuary" ? "#d8f6ff" : biome === "vault" ? "#e8c27a" : biome === "spire" ? "#f0c56a" : biome === "sanctuary" ? "#ffb070" : "#ff7a3c";
+    const skyMap = skyTexture(skyTop, skyHorizon, skyGlow);
+    const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2400, 780), new THREE.MeshBasicMaterial({ map: skyMap, fog: true }));
     backdrop.position.set(640, 260, minZ - 300);
     this.root.add(backdrop);
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(1800, 24, 16),
+      new THREE.MeshBasicMaterial({ map: skyMap, side: THREE.BackSide, fog: false, depthWrite: false }),
+    );
+    dome.position.set(640, 80, 360);
+    this.root.add(dome);
 
     const glowBand = new THREE.Mesh(
       new THREE.PlaneGeometry(2200, 168),
@@ -688,22 +699,16 @@ export class Worldscape {
       const l = this.flicker[i]!;
       l.intensity = 16 + Math.sin(time * 9 + i * 1.7) * 4 + Math.sin(time * 17 + i) * 1.6;
     }
-    if (this.motes) {
-      const pos = this.motes.geometry.getAttribute("position") as THREE.BufferAttribute;
-      for (let i = 0; i < pos.count; i++) {
-        let y = pos.getY(i) + 0.1;
-        if (y > 128) y = 8;
-        pos.setY(i, y);
-        pos.setX(i, pos.getX(i) + Math.sin(time + i) * 0.03);
-      }
-      pos.needsUpdate = true;
-    }
+    this.atmosphere?.tick(time);
     for (let i = 0; i < this.vortex.length; i++) {
       this.vortex[i]!.rotation.z = time * (0.7 + i * 0.28);
     }
     for (let i = 0; i < this.shafts.length; i++) {
       const shaft = this.shafts[i]!;
-      (shaft.material as THREE.MeshBasicMaterial).opacity = 0.05 + Math.sin(time * 0.7 + i) * 0.02;
+      const mat = shaft.material as THREE.MeshBasicMaterial;
+      if (mat.isMeshBasicMaterial) {
+        mat.opacity = 0.05 + Math.sin(time * 0.7 + i) * 0.02;
+      }
     }
   }
 
@@ -723,6 +728,7 @@ export class Worldscape {
     this.flicker = [];
     this.shafts = [];
     this.vortex = [];
+    this.atmosphere = null;
   }
 }
 

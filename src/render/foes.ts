@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GEO, glow, put, std } from "./kit";
+import { contactShadowTexture } from "./textures";
 import { facingYaw } from "./coords";
 import { dampAngle, expDamp, foePose } from "./motion";
 import type { Enemy } from "../sim/types";
@@ -39,7 +40,13 @@ function collectFlashMats(root: THREE.Object3D): { mat: THREE.MeshStandardMateri
 export const HIT_FLASH = 0.08;
 const HIT_TINT = new THREE.Color("#ffd2c4");
 
-const SHADOW_MAT = new THREE.MeshBasicMaterial({ color: "#000", transparent: true, opacity: 0.35 });
+const SHADOW_MAT = new THREE.MeshBasicMaterial({
+  map: typeof document !== "undefined" ? contactShadowTexture() : null,
+  color: "#000000",
+  transparent: true,
+  opacity: 0.74,
+  depthWrite: false,
+});
 SHADOW_MAT.userData.shared = true;
 const TELEGRAPH_MAT = new THREE.MeshBasicMaterial({ color: "#ff503c", transparent: true, opacity: 0.9, side: THREE.DoubleSide });
 TELEGRAPH_MAT.userData.shared = true;
@@ -396,7 +403,7 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
   sprite.visible = false;
   sprite.position.y = Math.max(28, barY - 4);
   root.add(mark, telegraph, cone, sprite);
-  const shadow = put(root, GEO.circle, SHADOW_MAT, 0, 0.35, 0, boss ? 20 : 15, boss ? 12 : 9, 1, false);
+  const shadow = put(root, GEO.circle, SHADOW_MAT, 0, 0.35, 0, boss ? 26 : 18, boss ? 16 : 12, 1, false);
   shadow.rotation.x = -Math.PI / 2;
   const scale = kind === "sovereign" ? 3.35 : kind === "cinderWarden" ? 2.85 : kind === "solis" || kind === "umbra" ? 3.4 : kind === "ossuaryHeart" ? 3.15 : kind === "kilnHeart" ? 3.05 : boss ? 2.72 : kind === "ironPhalanx" || kind === "chainBinder" ? 2.58 : 2.46;
   root.scale.setScalar(scale);
@@ -452,7 +459,7 @@ export function updateFoe(rig: FoeRig, e: Enemy, time: number, split: boolean, d
   }
   const squash = hitAmt;
   const base = (rig.root.userData.baseScale as number) ?? 2.2;
-  rig.root.scale.set(base * (1 + squash * 0.07), base * (1 - squash * 0.1), base * (1 + squash * 0.07));
+  rig.root.scale.set(base * (1 + squash * 0.12), base * (1 - squash * 0.16), base * (1 + squash * 0.12));
   const pose = foePose(e.kind, time, e.telegraph, e.phase, e.id);
   const smooth = rig.smooth;
   smooth.bob = expDamp(smooth.bob, pose.bob, 9, dt);

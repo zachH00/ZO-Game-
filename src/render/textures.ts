@@ -425,3 +425,101 @@ export function disposeMaps(maps: SurfaceMaps): void {
   maps.normalMap.dispose();
   maps.emissiveMap?.dispose();
 }
+
+export function contactShadowTexture(): THREE.CanvasTexture {
+  const { c, g } = canvas(128);
+  const grd = g.createRadialGradient(64, 64, 6, 64, 64, 62);
+  grd.addColorStop(0, "rgba(0,0,0,0.72)");
+  grd.addColorStop(0.38, "rgba(0,0,0,0.38)");
+  grd.addColorStop(0.72, "rgba(0,0,0,0.12)");
+  grd.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+
+export function detailMaps(seed = 3): { normalMap: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture } {
+  const size = 128;
+  const { c, g } = canvas(size);
+  const rand = mulberry32(seed);
+  const img = g.createImageData(size, size);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const n = 118 + rand() * 70;
+    img.data[i] = n;
+    img.data[i + 1] = n;
+    img.data[i + 2] = n;
+    img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return {
+    normalMap: tex(normalFrom(c, 1.6), 2.4, 2.4, false),
+    roughnessMap: tex(roughnessFrom(c, false), 2.4, 2.4, false),
+  };
+}
+
+export function skyTexture(top: string, horizon: string, glow: string): THREE.CanvasTexture {
+  const w = 512;
+  const h = 256;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const g = c.getContext("2d")!;
+  const grd = g.createLinearGradient(0, 0, 0, h);
+  grd.addColorStop(0, top);
+  grd.addColorStop(0.48, horizon);
+  grd.addColorStop(0.72, glow);
+  grd.addColorStop(1, horizon);
+  g.fillStyle = grd;
+  g.fillRect(0, 0, w, h);
+  const rand = mulberry32(top.length * 17 + horizon.length);
+  for (let i = 0; i < 80; i++) {
+    g.fillStyle = `rgba(255,255,255,${0.04 + rand() * 0.12})`;
+    g.fillRect(rand() * w, rand() * h * 0.55, 1.4, 1.4);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+
+export function decalTexture(kind: "scorch" | "foot" | "ichor"): THREE.CanvasTexture {
+  const { c, g } = canvas(128);
+  g.clearRect(0, 0, 128, 128);
+  if (kind === "scorch") {
+    const grd = g.createRadialGradient(64, 64, 4, 64, 64, 58);
+    grd.addColorStop(0, "rgba(18,8,4,0.82)");
+    grd.addColorStop(0.45, "rgba(70,22,8,0.5)");
+    grd.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 128, 128);
+  } else if (kind === "foot") {
+    g.fillStyle = "rgba(12,8,6,0.45)";
+    g.beginPath();
+    g.ellipse(64, 70, 18, 28, 0.1, 0, Math.PI * 2);
+    g.fill();
+    g.beginPath();
+    g.ellipse(64, 40, 12, 10, 0, 0, Math.PI * 2);
+    g.fill();
+  } else {
+    const rand = mulberry32(91);
+    for (let i = 0; i < 9; i++) {
+      const x = 40 + rand() * 48;
+      const y = 40 + rand() * 48;
+      const r = 8 + rand() * 18;
+      const grd = g.createRadialGradient(x, y, 1, x, y, r);
+      grd.addColorStop(0, "rgba(92,8,18,0.78)");
+      grd.addColorStop(1, "rgba(40,4,10,0)");
+      g.fillStyle = grd;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}

@@ -261,10 +261,11 @@ describe("audio and combat juice", () => {
     const heavy = impactJuice("heavy", 1, 0);
     const shatter = impactJuice("shatter", 0, 1);
     const phase = impactJuice("phase", -1, 0);
-    expect(heavy.hitstop).toBeGreaterThanOrEqual(0.025);
-    expect(heavy.hitstop).toBeLessThanOrEqual(0.045);
+    expect(heavy.hitstop).toBeGreaterThanOrEqual(0.04);
+    expect(heavy.hitstop).toBeLessThanOrEqual(0.09);
     expect(shatter.hitstop).toBeGreaterThan(heavy.hitstop);
-    expect(phase.hitstop).toBeLessThanOrEqual(0.045);
+    expect(phase.hitstop).toBeGreaterThanOrEqual(0.04);
+    expect(phase.hitstop).toBeLessThanOrEqual(0.09);
     expect(phase.shake).toBeGreaterThan(shatter.shake);
     expect(juiceKindFor({ type: "hit", cue: "weapon.greathammer" })).toBe("heavy");
     expect(juiceKindFor({ type: "shatter", cue: "ability.shatterSpark" })).toBe("shatter");
@@ -275,8 +276,8 @@ describe("audio and combat juice", () => {
     const foe = world.spawn("ashWretch", 746, 360, 80);
     world.step(0.016, intents({ bram: { attack: true, ax: 1, ay: 0 } }));
     expect(foe.hp).toBeLessThan(80);
-    expect(world.hitstop).toBeGreaterThanOrEqual(0.025);
-    expect(world.hitstop).toBeLessThanOrEqual(0.045);
+    expect(world.hitstop).toBeGreaterThanOrEqual(0.04);
+    expect(world.hitstop).toBeLessThanOrEqual(0.09);
     expect(Math.abs(world.shakeX) + Math.abs(world.shakeY)).toBeGreaterThan(0);
   });
 });

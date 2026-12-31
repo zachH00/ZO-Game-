@@ -5,6 +5,7 @@ import { BOND_NODES, PERK_PAIRS, TRIALS, buyBond, choosePerk, favorDraft, forgeM
 import { applySnapshot, buildSnapshot, makeRoomCode, normalizeRoomCode, partnerDriver, type NetMessage } from "./net/protocol";
 import { NetSession } from "./net/session";
 import { Renderer } from "./render/renderer";
+import { DebugPanel } from "./render/debugPanel";
 import {
   freshAutoScale,
   graphicsLabel,
@@ -111,6 +112,7 @@ export class Game {
   private hudKey = "";
   private gfxBtn: HTMLButtonElement | null = null;
   private muteBtn: HTMLButtonElement | null = null;
+  private debugPanel: DebugPanel | null = null;
 
   constructor(canvas: HTMLCanvasElement, overlay: HTMLElement, hud: HTMLElement) {
     this.renderer = new Renderer(canvas);
@@ -199,6 +201,8 @@ export class Game {
     app.append(mute, gfx);
     this.muteBtn = mute;
     this.gfxBtn = gfx;
+    this.debugPanel = new DebugPanel(app);
+    this.debugPanel.onChange = (tune) => this.renderer.setTune(tune);
     this.syncChrome();
   }
 
@@ -617,6 +621,7 @@ export class Game {
       this.syncChrome();
     }
     if (this.input.consume("KeyH")) this.showHints = !this.showHints;
+    if (this.input.consume("F9")) this.debugPanel?.toggle();
     this.sfx.setBed(this.scene, this.floor, this.world.boss);
     if (this.scene === "combat" && this.world.progress.pending > 0) this.openLevelUp();
     if (this.scene === "sanctuary" && this.input.consume("KeyU")) {

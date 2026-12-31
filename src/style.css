@@ -953,3 +953,31 @@ button.jumbo.online {
   0%, 100% { transform: translate(-50%, -120%); }
   50% { transform: translate(-50%, -145%); }
 }
+
+#debugPanel {
+  position: absolute;
+  top: 72px;
+  right: 16px;
+  z-index: 20;
+  width: 220px;
+  padding: 12px 14px;
+  border: 1px solid rgba(232, 194, 122, 0.35);
+  background: rgba(10, 8, 14, 0.88);
+  color: #f4ead8;
+  font-size: 12px;
+  display: grid;
+  gap: 8px;
+}
+
+#debugPanel[hidden] {
+  display: none;
+}
+
+#debugPanel label {
+  display: grid;
+  gap: 4px;
+}
+
+#debugPanel input[type="range"] {
+  width: 100%;
+}

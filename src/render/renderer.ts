@@ -18,6 +18,11 @@ import { disposeTree } from "./kit";
 import { settingsFor, type QualitySettings, type QualityTier } from "./quality";
 import { batchStaticMeshes, markDynamic, sceneCacheKey, shareMaterials } from "./batch";
 import { applyMaterialCost, BlobShadows, capGlow, softenFloorMaps, tameAbilityRings, trimOverdraw } from "./polish";
+import { BiomeEnvironment } from "./env";
+import { SSAOPass } from "./ssao";
+import { applyFresnelRim, setRimStrength } from "./rim";
+import { DecalPool } from "./decals";
+import { DEFAULT_TUNE, type LookTune } from "./look";
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
@@ -30,6 +35,8 @@ const GradeShader = {
     sat: { value: 1.08 },
     contrast: { value: 1.06 },
     vignette: { value: 0.28 },
+    flash: { value: 0 },
+    gradeAmt: { value: 1 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -45,17 +52,21 @@ const GradeShader = {
     uniform float sat;
     uniform float contrast;
     uniform float vignette;
+    uniform float flash;
+    uniform float gradeAmt;
     varying vec2 vUv;
     void main() {
       vec4 src = texture2D(tDiffuse, vUv);
       vec3 c = src.rgb;
-      c = (c - 0.5) * contrast + 0.5;
-      float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      c = mix(vec3(luma), c, sat);
-      c = c * gain + lift;
+      vec3 graded = (c - 0.5) * contrast + 0.5;
+      float luma = dot(graded, vec3(0.2126, 0.7152, 0.0722));
+      graded = mix(vec3(luma), graded, sat);
+      graded = graded * gain + lift;
+      c = mix(c, graded, gradeAmt);
       vec2 vc = vUv * 2.0 - 1.0;
       float vig = smoothstep(1.35, 0.35, dot(vc, vc));
       c *= mix(1.0, vig, vignette);
+      c += vec3(1.0, 0.92, 0.82) * flash;
       gl_FragColor = vec4(c, src.a);
     }
   `,
@@ -88,6 +99,17 @@ export class Renderer {
   private blobs = new BlobShadows();
   private prefetching = false;
   private prefetchQueued = false;
+  private ssao: SSAOPass;
+  private env: BiomeEnvironment;
+  private decals = new DecalPool();
+  private tune: LookTune = { ...DEFAULT_TUNE };
+  private lookBiome: keyof typeof BIOMES = "sanctuary";
+  private shakeX = 0;
+  private shakeY = 0;
+  private flash = 0;
+  private lastHit = new Map<number, number>();
+  private lastDash: Record<"vex" | "bram", number> = { vex: 0, bram: 0 };
+  private footAcc = 0;
   private sun: THREE.DirectionalLight;
   private rim: THREE.DirectionalLight;
   private hemi: THREE.HemisphereLight;
@@ -135,7 +157,8 @@ export class Renderer {
 
     this.camera = new THREE.PerspectiveCamera(42, 1, 8, 4000);
     this.scene.fog = new THREE.FogExp2(0x120c10, 0.0012);
-    this.scene.add(this.worldscape.root, this.worldscape.lights, this.actors, this.fx.root, this.blobs.root);
+    this.scene.add(this.worldscape.root, this.worldscape.lights, this.actors, this.fx.root, this.blobs.root, this.decals.root);
+    this.env = new BiomeEnvironment(this.renderer);
 
     this.hemi = new THREE.HemisphereLight(0xffe8d0, 0x5a4038, 1.28);
     this.sun = new THREE.DirectionalLight(0xffc08a, 1.78);
@@ -173,11 +196,17 @@ export class Renderer {
     this.batchHero(this.hubVex);
     this.batchHero(this.hubBram);
     this.actors.add(this.vex.root, this.bram.root, this.hubVex.root, this.hubBram.root);
+    applyFresnelRim(this.actors, 0xffe0c8, 0.42);
     this.renderer.info.autoReset = false;
 
-    this.composer = new EffectComposer(this.renderer);
+    const depth = new THREE.DepthTexture(1, 1);
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: depth });
+    this.composer = new EffectComposer(this.renderer, rt);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), 0.1, 0.28, 0.88);
+    this.ssao = new SSAOPass(640, 360);
+    this.ssao.depthTexture = depth;
+    this.composer.addPass(this.ssao);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), 0.16, 0.32, 0.82);
     this.composer.addPass(this.bloom);
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
@@ -206,6 +235,11 @@ export class Renderer {
     this.renderer.shadowMap.enabled = settings.shadows;
     this.sun.castShadow = settings.shadows;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.sun.shadow.radius = settings.shadowSoft ? 3.4 : 1;
+    this.ssao.enabled = settings.ssao;
+    this.decals.enabled = settings.decals;
+    for (const scape of this.scapeCache.values()) scape.setAtmosphere(settings);
+    if (!this.scapeCache.size) this.worldscape.setAtmosphere(settings);
     if (this.sun.shadow.mapSize.x !== settings.shadowMapSize) {
       this.sun.shadow.mapSize.set(settings.shadowMapSize, settings.shadowMapSize);
       this.sun.shadow.map?.dispose();
@@ -217,6 +251,12 @@ export class Renderer {
     this.applySceneCost();
     this.resize(this.canvas);
     this.budgetLights(this.camTarget.x, this.camTarget.z);
+    this.applyLook(this.lookBiome);
+  }
+
+  setTune(tune: LookTune): void {
+    this.tune = tune;
+    this.applyLook(this.lookBiome);
   }
 
   getQuality(): QualitySettings {
@@ -232,6 +272,9 @@ export class Renderer {
     const postDpr = Math.max(0.35, dpr * this.quality.postScale);
     this.composer.setPixelRatio(postDpr);
     this.composer.setSize(w, h);
+    this.ssao.setSize(Math.max(1, Math.floor(w * dpr)), Math.max(1, Math.floor(h * dpr)));
+    this.ssao.uniforms.cameraNear.value = this.camera.near;
+    this.ssao.uniforms.cameraFar.value = this.camera.far;
     const bloomW = Math.max(1, Math.floor(w * dpr * this.quality.bloomScale));
     const bloomH = Math.max(1, Math.floor(h * dpr * this.quality.bloomScale));
     this.bloom.setSize(bloomW, bloomH);
@@ -285,6 +328,7 @@ export class Renderer {
     this.aimMark.visible = false;
     this.frameCamera(640, 400, 220, 0, dt, true);
     this.worldscape.tick(performance.now() / 1000);
+    this.decals.tick(dt);
     this.budgetLights(640, 400);
     this.syncBlobsSanctuary();
     capGlow(this.scene);
@@ -306,6 +350,8 @@ export class Renderer {
     updateHero(this.bram, world.players.bram, world.time, dt, world.weapons.bram, !!world.evolved.bram, world.progress.gunTier);
     this.syncFoes(world);
     this.fx.sync(world, world.time);
+    this.syncDecals(world, dt);
+    this.flash = Math.max(this.flash * Math.exp(-dt * 14), world.hitstop > 0 ? 0.18 : 0);
     this.aimMark.visible = true;
     this.aimMark.position.set(this.aim.x, 1.1, this.aim.y);
     const midX = (world.players.vex.x + world.players.bram.x) / 2;
@@ -317,6 +363,7 @@ export class Renderer {
     this.frameCamera(lookX, lookZ, world.boss ? Math.max(sep, 420) : sep, camShake, dt, false, world.boss, world.shakeX, world.shakeY);
     this.fill.position.set(world.players.vex.x, 40, world.players.vex.y);
     this.worldscape.tick(world.time);
+    this.decals.tick(dt);
     this.budgetLights(lookX, lookZ);
     this.syncBlobsCombat(world);
     tameAbilityRings(this.fx.root);
@@ -395,12 +442,15 @@ export class Renderer {
       this.polishScape(next);
       this.scapeCache.set(cacheKey, next);
     }
+    next.setAtmosphere(this.quality);
     if (next !== this.worldscape) {
       this.scene.remove(this.worldscape.root, this.worldscape.lights);
       this.worldscape = next;
       this.scene.add(next.root, next.lights);
     }
     this.afterSceneBuild();
+    this.decals.clear();
+    this.lastHit.clear();
   }
 
   private afterSceneBuild(): void {
@@ -414,6 +464,7 @@ export class Renderer {
   private batchWorld(scape: Worldscape): void {
     const dynamic: THREE.Object3D[] = [...scape.vortex];
     if (scape.motes) dynamic.push(scape.motes);
+    if (scape.atmosphere) dynamic.push(scape.atmosphere.root);
     for (const shaft of scape.shafts) dynamic.push(shaft);
     shareMaterials(scape.root);
     batchStaticMeshes(scape.root, dynamic);
@@ -570,7 +621,9 @@ export class Renderer {
     this.sun.castShadow = this.quality.shadows;
     this.actors.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
-      if (mesh.isMesh) mesh.castShadow = false;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = this.quality.actorShadows && mesh.userData.wantShadow !== false;
+      mesh.receiveShadow = this.quality.shadows;
     });
   }
 
@@ -591,33 +644,46 @@ export class Renderer {
   }
 
   private applyLook(biome: keyof typeof BIOMES): void {
+    this.lookBiome = biome;
     const look = BIOMES[biome];
     const grade = GRADE[biome];
-    this.scene.fog = new THREE.FogExp2(look.fog, look.fogDensity * 0.92);
-    this.scene.background = new THREE.Color(look.fog);
+    this.scene.fog = new THREE.FogExp2(look.fog, look.fogDensity * 0.92 * this.tune.fog);
+    if (this.quality.envIbl) {
+      this.scene.environment = this.env.envMap(biome);
+      this.scene.background = new THREE.Color(look.fog);
+      this.scene.environmentIntensity = 0.48;
+    } else {
+      this.scene.environment = null;
+      this.scene.background = new THREE.Color(look.fog);
+    }
     this.hemi.color.set(look.sun);
     this.hemi.groundColor.set(look.fill);
-    this.hemi.intensity = biome === "ossuary" ? 1.22 : 1.18;
+    this.hemi.intensity = biome === "ossuary" ? 1.18 : 1.12;
     this.sun.color.set(look.sunColor);
-    this.sun.intensity = biome === "ossuary" ? 1.62 : 1.78;
-    this.rim.color.set(biome === "kiln" ? 0xffc8a0 : biome === "ossuary" ? 0xb8f0ff : biome === "spire" ? 0xf0c56a : 0xd8c8ff);
-    this.rim.intensity = grade.rim;
+    this.sun.intensity = biome === "ossuary" ? 1.58 : 1.72;
+    const rimColor = biome === "kiln" ? 0xffc8a0 : biome === "ossuary" ? 0xb8f0ff : biome === "spire" ? 0xf0c56a : 0xd8c8ff;
+    this.rim.color.set(rimColor);
+    this.rim.intensity = grade.rim * this.tune.rim;
     this.fill.intensity = 9;
     this.renderer.setClearColor(look.fog, 1);
-    this.renderer.toneMappingExposure = grade.exposure;
-    this.bloom.strength = this.quality.bloom ? Math.min(grade.bloom, 0.042) : 0;
-    this.bloom.radius = 0.18;
-    this.bloom.threshold = 0.97;
+    this.renderer.toneMappingExposure = grade.exposure * this.tune.exposure;
+    this.bloom.strength = this.quality.bloom ? Math.max(0.12, grade.bloom * 2.2) * this.tune.bloom : 0;
+    this.bloom.radius = 0.28;
+    this.bloom.threshold = 1.0;
     const lift = this.grade.uniforms.lift;
     const gain = this.grade.uniforms.gain;
     const sat = this.grade.uniforms.sat;
     const contrast = this.grade.uniforms.contrast;
     const vignette = this.grade.uniforms.vignette;
+    const gradeAmt = this.grade.uniforms.gradeAmt;
     if (lift) lift.value.set(...grade.lift);
     if (gain) gain.value.set(...grade.gain);
     if (sat) sat.value = grade.sat;
     if (contrast) contrast.value = grade.contrast;
-    if (vignette) vignette.value = this.quality.tier === "low" ? 0.16 : 0.26;
+    if (vignette) vignette.value = this.quality.tier === "low" ? 0.16 : 0.28;
+    if (gradeAmt) gradeAmt.value = this.tune.grade;
+    if (this.quality.rim) setRimStrength(this.actors, 0.42 * this.tune.rim);
+    else setRimStrength(this.actors, 0);
   }
 
   private frameCamera(x: number, z: number, sep: number, shake: number, dt: number, sanctuary: boolean, boss = false, dirX = 0, dirY = 0): void {
@@ -631,10 +697,13 @@ export class Renderer {
     const k = 1 - Math.exp(-dt * follow);
     this.camPos.lerp(this.camPosTarget, k);
     this.camTarget.lerp(this.camLookTarget, k);
-    const weight = shake * 0.38;
-    const wobble = Math.sin(performance.now() * 0.048) * weight * 0.18;
-    const jx = dirX * 0.55 + wobble;
-    const jz = dirY * 0.55 - wobble * 0.6;
+    const damp = Math.exp(-dt * 9);
+    this.shakeX = this.shakeX * damp + dirX * shake * 0.08;
+    this.shakeY = this.shakeY * damp + dirY * shake * 0.08;
+    const weight = shake * 0.34;
+    const wobble = Math.sin(performance.now() * 0.048) * weight * 0.16;
+    const jx = this.shakeX * 0.55 + wobble;
+    const jz = this.shakeY * 0.55 - wobble * 0.6;
     this.camera.position.set(this.camPos.x + jx, this.camPos.y, this.camPos.z + jz);
     this.camera.lookAt(this.camTarget);
     this.sun.position.set(x - 220, 640, z - 280);
@@ -659,6 +728,7 @@ export class Renderer {
       if (!rig) {
         rig = createFoe(e.kind);
         this.batchFoe(rig);
+        if (this.quality.rim) applyFresnelRim(rig.root, 0xffe0c8, 0.38 * this.tune.rim);
         this.foes.set(e.id, rig);
         this.actors.add(rig.root);
         this.tuneShadows();
@@ -685,9 +755,36 @@ export class Renderer {
     };
   }
 
+  private syncDecals(world: CombatWorld, dt: number): void {
+    if (!this.quality.decals) return;
+    this.footAcc += dt;
+    for (const id of ["vex", "bram"] as const) {
+      const p = world.players[id];
+      if (p.dashTimer > this.lastDash[id] + 0.02) {
+        this.decals.spawn("scorch", p.x, p.y, id === "bram" ? 28 : 22, 2.4, p.facing);
+      }
+      this.lastDash[id] = p.dashTimer;
+      if (this.footAcc > 0.18 && Math.hypot(p.vx, p.vy) > 40) {
+        this.decals.spawn("foot", p.x, p.y, 16, 1.6, p.facing);
+      }
+    }
+    if (this.footAcc > 0.18) this.footAcc = 0;
+    for (const e of world.enemies) {
+      const prev = this.lastHit.get(e.id) ?? e.hp;
+      if (e.hp < prev - 0.5) {
+        this.decals.spawn(e.hp <= 0 ? "ichor" : "scorch", e.x, e.y, e.hp <= 0 ? 26 : 18, e.hp <= 0 ? 3.2 : 1.8);
+      }
+      this.lastHit.set(e.id, e.hp);
+    }
+  }
+
   private present(): void {
     this.renderer.info.reset();
-    if (this.useBloom || this.fxaa.enabled) {
+    const flash = this.grade.uniforms.flash;
+    if (flash) flash.value = this.flash;
+    this.ssao.enabled = this.quality.ssao;
+    this.bloom.enabled = this.useBloom;
+    if (this.useBloom || this.fxaa.enabled || this.quality.ssao) {
       if (this.quality.postScale < 0.99) this.presentHalfPost();
       else this.composer.render();
     } else this.renderer.render(this.scene, this.camera);

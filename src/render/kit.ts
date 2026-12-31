@@ -1,4 +1,13 @@
 import * as THREE from "three";
+import { detailMaps } from "./textures";
+
+let DETAIL: ReturnType<typeof detailMaps> | null = null;
+
+function details(): ReturnType<typeof detailMaps> | null {
+  if (typeof document === "undefined") return null;
+  if (!DETAIL) DETAIL = detailMaps();
+  return DETAIL;
+}
 
 export const GEO = {
   box: new THREE.BoxGeometry(1, 1, 1),
@@ -22,16 +31,26 @@ export const GEO = {
 for (const g of Object.values(GEO)) g.userData.shared = true;
 
 export function std(opts: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ roughness: 0.72, metalness: 0.12, ...opts });
+  const d = details();
+  return new THREE.MeshStandardMaterial({
+    roughness: 0.72,
+    metalness: 0.12,
+    envMapIntensity: 0.92,
+    normalMap: opts.normalMap ?? d?.normalMap,
+    roughnessMap: opts.roughnessMap ?? d?.roughnessMap,
+    normalScale: opts.normalScale ?? new THREE.Vector2(0.42, 0.42),
+    ...opts,
+  });
 }
 
 export function glow(color: string, intensity = 1.4, opacity = 1): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
     color,
     emissive: color,
-    emissiveIntensity: intensity,
+    emissiveIntensity: intensity * 1.12,
     roughness: 0.28,
     metalness: 0.2,
+    envMapIntensity: 0.55,
     transparent: opacity < 1,
     opacity,
   });
