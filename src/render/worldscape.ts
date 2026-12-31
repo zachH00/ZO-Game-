@@ -237,7 +237,6 @@ export class Worldscape {
     this.addRimProps(biome, look.accent, wallMat, iron);
     this.addVista(biome, look.accent, wallMat, iron, minZ);
     this.minZ = minZ;
-    if (biome !== "kiln" && biome !== "vault") this.addShafts(look.accent, minZ);
     if (biome === "spire") this.addSpireObelisks();
     if (sanctuary) this.addSanctuary(wallMat, iron, look.accent);
 
@@ -586,14 +585,33 @@ export class Worldscape {
       this.root.add(haze);
       this.vortex.push(haze);
     } else if (biome === "ossuary") {
+      const bases = new THREE.InstancedMesh(GEO.cyl8, silhouette, 7);
+      const crystals = new THREE.InstancedMesh(GEO.octa, windowGlow, 7);
+      const tips = new THREE.InstancedMesh(GEO.octa, glow("#e8fbff", 1.8, 0.9), 7);
       for (let i = 0; i < 7; i++) {
         const h = 200 + (i % 3) * 34;
         const x = 60 + i * 175;
         const z = vistaZ - (i % 2) * 18;
-        put(this.root, GEO.cyl8, silhouette, x, 18, z, 16, 28, 16, false);
-        const crystal = put(this.root, GEO.octa, windowGlow, x, h * 0.5, z, 16, h, 16, false);
-        crystal.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.08;
-        put(this.root, GEO.octa, glow("#e8fbff", 1.8, 0.9), x, h + 8, z, 8, 14, 8, false);
+        dummy.rotation.set(0, 0, 0);
+        dummy.position.set(x, 18, z);
+        dummy.scale.set(16, 28, 16);
+        dummy.updateMatrix();
+        bases.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(x, h * 0.5, z);
+        dummy.rotation.set(0, 0, (i % 2 === 0 ? 1 : -1) * 0.08);
+        dummy.scale.set(16, h, 16);
+        dummy.updateMatrix();
+        crystals.setMatrixAt(i, dummy.matrix);
+        dummy.rotation.set(0, 0, 0);
+        dummy.position.set(x, h + 8, z);
+        dummy.scale.set(8, 14, 8);
+        dummy.updateMatrix();
+        tips.setMatrixAt(i, dummy.matrix);
+      }
+      for (const mesh of [bases, crystals, tips]) {
+        mesh.castShadow = false;
+        mesh.frustumCulled = false;
+        this.root.add(mesh);
       }
     } else if (biome === "spire") {
       put(this.root, GEO.sphere, goldGlow, 360, 214, vistaZ - 28, 48, 48, 48, false);
@@ -610,20 +628,50 @@ export class Worldscape {
       warmStars.castShadow = false;
       coolStars.castShadow = false;
       this.root.add(warmStars, coolStars);
+      const spires = new THREE.InstancedMesh(GEO.box, silhouette, 5);
       for (let i = 0; i < 5; i++) {
         const h = 176 + (i % 3) * 20;
-        put(this.root, GEO.box, silhouette, 140 + i * 240, h * 0.5, vistaZ, 18, h, 18, false);
+        dummy.rotation.set(0, 0, 0);
+        dummy.position.set(140 + i * 240, h * 0.5, vistaZ);
+        dummy.scale.set(18, h, 18);
+        dummy.updateMatrix();
+        spires.setMatrixAt(i, dummy.matrix);
         const ring = put(this.root, GEO.torus, i % 2 ? goldGlow : windowGlow, 140 + i * 240, h + 8, vistaZ, 22, 22, 22, false);
         ring.rotation.x = 0.7;
         this.vortex.push(ring);
       }
+      spires.castShadow = false;
+      spires.frustumCulled = false;
+      this.root.add(spires);
     } else {
+      const vaultBoxes = new THREE.InstancedMesh(GEO.box, silhouette, 6);
+      const vaultCaps = new THREE.InstancedMesh(GEO.box, silhouette, 6);
+      const vaultWindows = new THREE.InstancedMesh(GEO.box, goldGlow, 6);
+      const vaultTips = new THREE.InstancedMesh(GEO.octa, goldGlow, 6);
       for (let i = 0; i < 6; i++) {
         const h = 188 + (i % 3) * 24;
-        put(this.root, GEO.box, silhouette, 70 + i * 210, h * 0.5 + 10, vistaZ, 26, h, 26, false);
-        put(this.root, GEO.box, silhouette, 70 + i * 210, h + 18, vistaZ, 40, 12, 30, false);
-        put(this.root, GEO.box, goldGlow, 70 + i * 210, h * 0.58, vistaZ + 14, 10, 36, 4, false);
-        put(this.root, GEO.octa, goldGlow, 70 + i * 210, h + 38, vistaZ, 11, 16, 11, false);
+        dummy.rotation.set(0, 0, 0);
+        dummy.position.set(70 + i * 210, h * 0.5 + 10, vistaZ);
+        dummy.scale.set(26, h, 26);
+        dummy.updateMatrix();
+        vaultBoxes.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(70 + i * 210, h + 18, vistaZ);
+        dummy.scale.set(40, 12, 30);
+        dummy.updateMatrix();
+        vaultCaps.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(70 + i * 210, h * 0.58, vistaZ + 14);
+        dummy.scale.set(10, 36, 4);
+        dummy.updateMatrix();
+        vaultWindows.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(70 + i * 210, h + 38, vistaZ);
+        dummy.scale.set(11, 16, 11);
+        dummy.updateMatrix();
+        vaultTips.setMatrixAt(i, dummy.matrix);
+      }
+      for (const mesh of [vaultBoxes, vaultCaps, vaultWindows, vaultTips]) {
+        mesh.castShadow = false;
+        mesh.frustumCulled = false;
+        this.root.add(mesh);
       }
     }
 
@@ -642,18 +690,6 @@ export class Worldscape {
     this.root.add(sideCols);
     void wallMat;
     void iron;
-  }
-
-  private addShafts(accent: string, minZ: number): void {
-    const mat = new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.045, depthWrite: false, side: THREE.DoubleSide });
-    for (let i = 0; i < 3; i++) {
-      const shaft = new THREE.Mesh(GEO.plane, mat);
-      shaft.position.set(280 + i * 360, 110, minZ + 20);
-      shaft.scale.set(28, 200, 1);
-      shaft.rotation.x = 0.12;
-      this.root.add(shaft);
-      this.shafts.push(shaft);
-    }
   }
 
   pillarFade: PillarFade | null = null;
