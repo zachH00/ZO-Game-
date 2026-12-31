@@ -7,12 +7,12 @@ let RAMP: THREE.DataTexture | null = null;
 export function toonRamp(): THREE.DataTexture {
   if (RAMP) return RAMP;
   const data = new Uint8Array([
-    18, 12, 16, 255,
-    18, 12, 16, 255,
-    118, 92, 84, 255,
-    118, 92, 84, 255,
-    236, 214, 190, 255,
-    255, 246, 230, 255,
+    8, 6, 10, 255,
+    8, 6, 10, 255,
+    96, 72, 68, 255,
+    96, 72, 68, 255,
+    228, 204, 180, 255,
+    255, 248, 232, 255,
   ]);
   const tex = new THREE.DataTexture(data, 6, 1, THREE.RGBAFormat);
   tex.minFilter = THREE.NearestFilter;
@@ -104,12 +104,12 @@ function addMergedHull(root: THREE.Object3D, thickness: number, skip: THREE.Obje
     if (obj !== root) {
       let node: THREE.Object3D | null = obj;
       while (node && node !== root) {
-        if (skipSet.has(node)) return;
+        if (skipSet.has(node) || node.userData.dynamic) return;
         node = node.parent;
       }
     }
     const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh || mesh.userData.inkHull || mesh.userData.noInk) return;
+    if (!mesh.isMesh || mesh.userData.inkHull || mesh.userData.noInk || mesh.userData.dynamic) return;
     if (mesh instanceof THREE.InstancedMesh) return;
     const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
     if (!mat || mat.transparent) return;
@@ -141,7 +141,12 @@ export function inkHero(rig: {
   weaponR: THREE.Object3D;
 }): void {
   applyToonShading(rig.root);
-  addMergedHull(rig.body, 1.7, [rig.weaponL, rig.weaponR]);
+  const held = [rig.cloak, rig.legL, rig.legR];
+  for (const part of held) part.userData.dynamic = false;
+  addMergedHull(rig.body, 0.78, [rig.weaponL, rig.weaponR, rig.armL, rig.armR]);
+  for (const part of held) part.userData.dynamic = true;
+  addMergedHull(rig.armL, 0.58, [rig.weaponL]);
+  addMergedHull(rig.armR, 0.58, [rig.weaponR]);
   refreshWeaponInk(rig);
   rig.root.userData.inked = true;
 }
@@ -159,7 +164,7 @@ export function inkFoe(root: THREE.Object3D, core?: THREE.Object3D): void {
     const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
     if (mat?.transparent || mesh.userData.noInk) skip.push(mesh);
   });
-  addMergedHull(root, 1.55, skip);
+  addMergedHull(root, 0.72, skip);
 }
 
 export function refreshWeaponInk(rig: { weaponL: THREE.Object3D; weaponR: THREE.Object3D }): void {
@@ -172,6 +177,6 @@ export function refreshWeaponInk(rig: { weaponL: THREE.Object3D; weaponR: THREE.
     weapon.userData.inkMerged = false;
     const visibleKids = weapon.children.filter((child) => child.visible);
     if (!visibleKids.length) continue;
-    addMergedHull(weapon, 0.78);
+    addMergedHull(weapon, 0.42);
   }
 }

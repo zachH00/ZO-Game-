@@ -127,53 +127,56 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
   let barY = 34;
 
   if (kind === "ashWretch") {
-    const body = hide("#3a322c", 0.66);
-    const cloth = hide("#5a4a3c", 0.7);
-    const ember = glow("#ff9a4a", 1.9);
-    const bone = hide("#e8d2b0", 0.45);
-    core = put(root, GEO.capsule, body, 0, 12.4, 1.1, 4.4, 9.4, 3.6);
-    put(root, GEO.sphere, cloth, 0.2, 16.2, 2.4, 4.6, 3.4, 3.1);
-    put(root, GEO.sphereHi, body, 0.6, 23.6, 2.4, 4.1, 3.7, 4.2);
-    put(root, GEO.box, hide("#2a100c", 0.5), 0.6, 22.4, 5.6, 3.4, 1.5, 1.6);
-    teeth(root, bone, 21.5, 6.3, 4);
-    const hornL = put(root, GEO.cone, bone, -2.8, 28.6, 0.4, 0.95, 8.4, 0.95);
-    hornL.rotation.z = 0.55;
-    hornL.rotation.x = -0.35;
-    const hornR = put(root, GEO.cone, bone, 3.8, 28.4, 0.4, 0.95, 8.1, 0.95);
-    hornR.rotation.z = -0.62;
-    hornR.rotation.x = -0.35;
-    eyes(root, "#ffd0a0", 24.2, 5.8, 1.45);
-    put(root, GEO.capsule, body, -5.6, 12.8, 2.2, 1.55, 6.2, 1.55).rotation.z = 0.55;
-    put(root, GEO.capsule, body, 6.1, 12.4, 2.4, 1.55, 6.4, 1.55).rotation.z = -0.5;
-    const dagger = put(root, GEO.cone, ember, 8.4, 9.2, 6.1, 0.85, 9.6, 0.85, false);
+    const body = hide("#3a2a24", 0.66);
+    const cloth = hide("#5a4030", 0.7);
+    const ember = glow("#ff9a4a", 2.15);
+    const bone = hide("#f0dcc0", 0.42);
+    core = put(root, GEO.capsule, body, 0.8, 11.6, 3.2, 4.15, 10.2, 3.15);
+    core.rotation.x = 0.68;
+    put(root, GEO.sphere, cloth, 1.1, 16.2, 5.1, 4.2, 2.6, 2.8);
+    put(root, GEO.sphereHi, body, 1.8, 22.6, 5.8, 3.15, 2.85, 3.85);
+    put(root, GEO.box, hide("#2a100c", 0.5), 1.9, 20.6, 8.8, 4.4, 1.55, 2.05);
+    teeth(root, bone, 19.8, 9.4, 4);
+    const hornL = put(root, GEO.cone, bone, -4.6, 31.2, 1.1, 1.25, 16.8, 1.25);
+    hornL.rotation.z = 0.95;
+    hornL.rotation.x = -0.58;
+    const hornR = put(root, GEO.cone, bone, 6.2, 30.2, 0.8, 1.25, 15.6, 1.25);
+    hornR.rotation.z = -1.02;
+    hornR.rotation.x = -0.55;
+    eyes(root, "#ffd0a0", 24.1, 7.4, 1.55);
+    put(root, GEO.capsule, body, -7.2, 12.4, 3.1, 1.45, 8.2, 1.45).rotation.z = 0.82;
+    put(root, GEO.capsule, body, 7.6, 11.8, 3.2, 1.45, 8.4, 1.45).rotation.z = -0.78;
+    const dagger = put(root, GEO.cone, ember, 10.6, 7.8, 8.4, 0.85, 14.2, 0.85, false);
     dagger.rotation.x = Math.PI / 2;
     extras.push(dagger);
-    put(root, GEO.capsule, body, -2.2, 5.4, 0.8, 1.7, 5.4, 1.7);
-    put(root, GEO.capsule, body, 2.5, 5.4, 0.6, 1.7, 5.4, 1.7);
-    put(root, GEO.cone, body, 0, 13.6, -5.2, 1.15, 8.6, 1.15).rotation.x = 1.25;
-    barY = 40;
+    put(root, GEO.capsule, body, -2.6, 4.8, 1.2, 1.55, 6.2, 1.55);
+    put(root, GEO.capsule, body, 3.0, 4.8, 0.9, 1.55, 6.2, 1.55);
+    put(root, GEO.cone, cloth, 0.3, 13.4, -6.6, 1.55, 12.6, 1.55).rotation.x = 1.42;
+    put(root, GEO.cone, body, -1.8, 17.6, -4.1, 2.7, 7.4, 1.75).rotation.x = 0.92;
+    barY = 42;
   } else if (kind === "kilnSpitter") {
-    const body = hide("#6a5840", 0.5);
-    const ember = glow("#ffb15a", 2.1);
-    core = put(root, GEO.cyl, body, 0, 12.6, 0.4, 6.2, 11.4, 5.4);
-    put(root, GEO.sphere, body, 0, 18.6, 1.2, 6.4, 4.2, 5.2);
-    put(root, GEO.sphereHi, body, 0.3, 25.4, 2.2, 4.6, 4.1, 4.8);
-    const hornL = put(root, GEO.cone, hide("#6a3018", 0.45), -3.4, 30.2, 0.2, 1.05, 6.6, 1.05);
-    hornL.rotation.z = 0.48;
-    hornL.rotation.x = -0.4;
-    const hornR = put(root, GEO.cone, hide("#6a3018", 0.45), 3.6, 30.1, 0.2, 1.05, 6.4, 1.05);
-    hornR.rotation.z = -0.52;
-    hornR.rotation.x = -0.4;
-    eyes(root, "#ffe8b0", 25.8, 6.1, 1.65);
-    put(root, GEO.box, hide("#3a180c", 0.5), 0.2, 23.6, 6.2, 3.6, 1.7, 2.2);
-    teeth(root, hide("#f0d8b0", 0.4), 22.7, 7.1, 4);
-    const snout = put(root, GEO.cyl, ember, 0.2, 24.4, 9.4, 1.55, 8.6, 1.55, false);
+    const body = hide("#4a3024", 0.5);
+    const ember = glow("#ffb15a", 2.25);
+    core = put(root, GEO.cyl, body, 0, 11.4, 0.2, 7.8, 11.2, 6.8);
+    put(root, GEO.sphere, body, 0, 18.4, 1.2, 7.4, 4.6, 6.1);
+    put(root, GEO.sphereHi, body, 0.3, 25.8, 2.6, 4.6, 4.1, 4.9);
+    const hornL = put(root, GEO.cone, hide("#6a3018", 0.45), -4.4, 32.2, 0.1, 1.35, 10.6, 1.35);
+    hornL.rotation.z = 0.68;
+    hornL.rotation.x = -0.48;
+    const hornR = put(root, GEO.cone, hide("#6a3018", 0.45), 4.6, 31.8, 0.1, 1.35, 10.1, 1.35);
+    hornR.rotation.z = -0.72;
+    hornR.rotation.x = -0.48;
+    eyes(root, "#ffe8b0", 26.3, 6.6, 1.75);
+    put(root, GEO.box, hide("#3a180c", 0.5), 0.2, 23.6, 6.8, 4.2, 1.65, 2.3);
+    teeth(root, hide("#f0d8b0", 0.4), 22.6, 7.7, 4);
+    const snout = put(root, GEO.cyl, ember, 0.2, 24.6, 12.4, 1.95, 14.2, 1.95, false);
     snout.rotation.x = Math.PI / 2;
     extras.push(snout);
-    put(root, GEO.sphere, ember, 0.2, 24.4, 14.1, 1.25, 1.25, 1.25, false);
-    put(root, GEO.capsule, body, -5.1, 7.6, 0.6, 1.9, 6.2, 1.9);
-    put(root, GEO.capsule, body, 5.2, 7.6, 0.6, 1.9, 6.2, 1.9);
-    barY = 44;
+    put(root, GEO.sphere, ember, 0.2, 24.6, 19.6, 1.7, 1.7, 1.7, false);
+    put(root, GEO.capsule, body, -5.6, 7.2, 0.5, 2.05, 6.6, 2.05);
+    put(root, GEO.capsule, body, 5.7, 7.2, 0.5, 2.05, 6.6, 2.05);
+    put(root, GEO.cone, hide("#6a3018", 0.5), 0, 16.4, -5.4, 3.2, 7.4, 2.4).rotation.x = 1.1;
+    barY = 46;
   } else if (kind === "shieldedRusher") {
     const iron = plate("#9aa6b4");
     const rim = plate("#d5dee8");
@@ -331,14 +334,33 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
     ventL.rotation.z = 0.85;
     const ventR = put(root, GEO.cone, magma, 20.5, 14.5, 1, 3.4, 13, 3.4, false);
     ventR.rotation.z = -0.85;
+    const ribs = new THREE.InstancedMesh(GEO.capsule, iron, 6);
+    const ribDummy = new THREE.Object3D();
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
-      const rib = put(root, GEO.capsule, iron, Math.cos(a) * 14.2, 17.5, Math.sin(a) * 14.2, 1.15, 13, 1.15);
-      rib.rotation.z = Math.cos(a) * 0.28;
-      rib.rotation.x = -Math.sin(a) * 0.28;
-      extras.push(rib);
-      put(root, GEO.cone, rock, Math.cos(a) * 19.2, 8.4, Math.sin(a) * 19.2, 2.4, 7.4, 2.4);
+      ribDummy.position.set(Math.cos(a) * 14.2, 17.5, Math.sin(a) * 14.2);
+      ribDummy.rotation.set(-Math.sin(a) * 0.28, 0, Math.cos(a) * 0.28);
+      ribDummy.scale.set(1.15, 13, 1.15);
+      ribDummy.updateMatrix();
+      ribs.setMatrixAt(i, ribDummy.matrix);
     }
+    ribs.instanceMatrix.needsUpdate = true;
+    ribs.castShadow = false;
+    root.add(ribs);
+    extras.push(ribs);
+    const spikes = new THREE.InstancedMesh(GEO.cone, rock, 6);
+    const spikeDummy = new THREE.Object3D();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      spikeDummy.position.set(Math.cos(a) * 19.2, 8.4, Math.sin(a) * 19.2);
+      spikeDummy.scale.set(2.4, 7.4, 2.4);
+      spikeDummy.rotation.set(0, 0, 0);
+      spikeDummy.updateMatrix();
+      spikes.setMatrixAt(i, spikeDummy.matrix);
+    }
+    spikes.castShadow = false;
+    spikes.instanceMatrix.needsUpdate = true;
+    root.add(spikes);
     const crown = put(root, GEO.torus, glow("#ffb15a", 1.55), 0, 29.5, 0, 11.2, 11.2, 11.2, false);
     crown.rotation.x = Math.PI / 2;
     extras.push(crown);
@@ -347,7 +369,19 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
       ring.rotation.x = Math.PI / 2;
       extras.push(ring);
     }
-    for (let i = 0; i < 6; i++) extras.push(put(root, GEO.sphere, glow("#ffb15a", 1.9, 0.88), 0, 22, 0, 1.3, 1.3, 1.3, false));
+    const orbs = new THREE.InstancedMesh(GEO.sphere, glow("#ffb15a", 1.9, 0.88), 6);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      spikeDummy.position.set(Math.cos(a) * 12, 22, Math.sin(a) * 12);
+      spikeDummy.scale.set(1.3, 1.3, 1.3);
+      spikeDummy.rotation.set(0, 0, 0);
+      spikeDummy.updateMatrix();
+      orbs.setMatrixAt(i, spikeDummy.matrix);
+    }
+    orbs.userData.noInk = true;
+    orbs.instanceMatrix.needsUpdate = true;
+    root.add(orbs);
+    extras.push(orbs);
     barY = 48;
   } else if (kind === "ossuaryHeart") {
     const bone = hide("#4a3a28", 0.55);
@@ -398,7 +432,7 @@ export function createFoe(kind: Enemy["kind"]): FoeRig {
   sprite.visible = false;
   sprite.position.y = Math.max(28, barY - 4);
   root.add(mark, telegraph, cone, sprite);
-  const scale = kind === "sovereign" ? 3.35 : kind === "cinderWarden" ? 2.85 : kind === "solis" || kind === "umbra" ? 3.4 : kind === "ossuaryHeart" ? 3.15 : kind === "kilnHeart" ? 3.05 : boss ? 2.72 : kind === "ironPhalanx" || kind === "chainBinder" ? 2.58 : 2.46;
+  const scale = kind === "sovereign" ? 3.45 : kind === "cinderWarden" ? 2.95 : kind === "solis" || kind === "umbra" ? 3.5 : kind === "ossuaryHeart" ? 3.25 : kind === "kilnHeart" ? 3.15 : boss ? 2.82 : kind === "ironPhalanx" || kind === "chainBinder" ? 2.92 : 2.84;
   root.scale.setScalar(scale);
   root.userData.baseScale = scale;
   paintHp(canvas, 1, false);
@@ -489,14 +523,26 @@ export function updateFoe(rig: FoeRig, e: Enemy, time: number, split: boolean, d
 
   if (e.kind === "kilnHeart") {
     rig.extras.forEach((r, i) => {
-      if (i < 6) return;
-      if (i === 6) {
+      if (i === 0) return;
+      if (i === 1) {
         r.rotation.z = time * 0.4;
         return;
       }
-      if (i < 9) {
-        r.rotation.z = time * (0.55 + (i - 7) * 0.22);
-        r.rotation.y = time * (0.35 + (i - 7) * 0.18);
+      if (i < 4) {
+        r.rotation.z = time * (0.55 + (i - 2) * 0.22);
+        r.rotation.y = time * (0.35 + (i - 2) * 0.18);
+      } else if ((r as THREE.InstancedMesh).isInstancedMesh) {
+        const mesh = r as THREE.InstancedMesh;
+        const dummy = new THREE.Object3D();
+        for (let n = 0; n < mesh.count; n++) {
+          const a = time * 1.4 + n * 0.9;
+          dummy.position.set(Math.cos(a) * 14, 20 + Math.sin(time * 3 + n) * 5, Math.sin(a) * 14);
+          dummy.scale.set(1.3, 1.3, 1.3);
+          dummy.rotation.set(0, 0, 0);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(n, dummy.matrix);
+        }
+        mesh.instanceMatrix.needsUpdate = true;
       } else {
         const a = time * 1.4 + (i - 9) * 0.9;
         r.position.set(Math.cos(a) * 14, 20 + Math.sin(time * 3 + i) * 5, Math.sin(a) * 14);

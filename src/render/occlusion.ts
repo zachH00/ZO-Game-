@@ -44,7 +44,7 @@ function segmentHitsBox(cam: THREE.Vector3, hero: THREE.Vector3, box: THREE.Box3
   const ray = new THREE.Ray(cam, _dir);
   if (!ray.intersectBox(box, _hit)) return false;
   const dist = cam.distanceTo(_hit);
-  return dist > 18 && dist < len - 12;
+  return dist > 8 && dist < len - 2;
 }
 
 export interface PillarFade {
@@ -87,8 +87,8 @@ export function fadePillars(rig: PillarFade | null, camera: THREE.Camera, heroes
         break;
       }
     }
-    const target = blocked ? 0.22 : 1;
-    const next = rig.fades[i]! + (target - rig.fades[i]!) * (1 - Math.exp(-dt * 10));
+    const target = blocked ? 0.08 : 1;
+    const next = rig.fades[i]! + (target - rig.fades[i]!) * (1 - Math.exp(-dt * 16));
     if (Math.abs(next - rig.fades[i]!) > 0.002) dirty = true;
     rig.fades[i] = next;
   }
@@ -105,7 +105,7 @@ export function fadeOccluders(occluders: Occluder[], camera: THREE.Camera, heroe
   for (const occ of occluders) {
     occ.root.updateMatrixWorld(true);
     _box.setFromObject(occ.root);
-    _box.expandByScalar(8);
+    _box.expandByScalar(14);
     let blocked = false;
     for (const hero of heroes) {
       _hero.set(hero.x, 28, hero.z);
@@ -114,8 +114,8 @@ export function fadeOccluders(occluders: Occluder[], camera: THREE.Camera, heroe
         break;
       }
     }
-    const target = blocked ? 0.22 : 1;
-    occ.fade += (target - occ.fade) * (1 - Math.exp(-dt * 10));
+    const target = blocked ? 0.08 : 1;
+    occ.fade += (target - occ.fade) * (1 - Math.exp(-dt * 16));
     for (const mat of occ.mats) {
       const base = (mat.userData.baseOpacity as number) ?? 1;
       mat.opacity = base * occ.fade;

@@ -122,7 +122,7 @@ export function trimOverdraw(root: THREE.Object3D, tier: "low" | "medium" | "hig
       if (!mat) return;
       const basic = mat as THREE.MeshBasicMaterial;
       const large = isLargePlane(mesh);
-      if (large && mat.transparent) {
+      if (large && mat.transparent && !mesh.userData.keepGlow && !mat.userData.keepGlow) {
         if (mesh.userData.baseVisible === undefined) mesh.userData.baseVisible = mesh.visible;
         const hide = tier === "low" && basic.opacity <= 0.9 && !basic.map;
         mesh.visible = !!mesh.userData.baseVisible && !hide;
@@ -211,7 +211,7 @@ export class BlobShadows {
     color: 0x020104,
     map: this.map,
     transparent: true,
-    opacity: 0.94,
+    opacity: 1,
     depthWrite: false,
   });
 
@@ -238,7 +238,7 @@ export class BlobShadows {
     for (let i = 0; i < n; i++) {
       const spot = spots[i]!;
       this.dummy.position.set(spot.x, 0.14, spot.z);
-      this.dummy.scale.set(spot.r * 1.62, spot.r * 1.18, 1);
+      this.dummy.scale.set(spot.r * 4.15, spot.r * 3.15, 1);
       this.dummy.rotation.set(-Math.PI / 2, 0, 0);
       this.dummy.updateMatrix();
       this.mesh.setMatrixAt(i, this.dummy.matrix);
@@ -254,8 +254,9 @@ function blobTexture(): THREE.CanvasTexture {
   canvas.height = 64;
   const g = canvas.getContext("2d")!;
   const gradient = g.createRadialGradient(32, 32, 4, 32, 32, 30);
-  gradient.addColorStop(0, "rgba(0,0,0,0.95)");
-  gradient.addColorStop(0.45, "rgba(0,0,0,0.62)");
+  gradient.addColorStop(0, "rgba(0,0,0,1)");
+  gradient.addColorStop(0.42, "rgba(0,0,0,1)");
+  gradient.addColorStop(0.7, "rgba(0,0,0,0.88)");
   gradient.addColorStop(1, "rgba(0,0,0,0)");
   g.fillStyle = gradient;
   g.fillRect(0, 0, 64, 64);

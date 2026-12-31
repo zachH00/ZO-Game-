@@ -81,8 +81,8 @@ const GradeShader = {
       float l0 = dot(c, vec3(0.2126, 0.7152, 0.0722));
       float lx = dot(texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb, vec3(0.2126, 0.7152, 0.0722));
       float ly = dot(texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb, vec3(0.2126, 0.7152, 0.0722));
-      float edge = smoothstep(0.16, 0.38, abs(l0 - lx) + abs(l0 - ly));
-      c *= 1.0 - edge * 0.42;
+      float edge = smoothstep(0.06, 0.22, abs(l0 - lx) + abs(l0 - ly));
+      c *= 1.0 - edge * 0.64;
       c += (hash(vUv * vec2(1280.0, 720.0)) - 0.5) * grain;
       gl_FragColor = vec4(c, src.a);
     }
@@ -91,7 +91,7 @@ const GradeShader = {
 
 const GRADE: Record<keyof typeof BIOMES, { lift: [number, number, number]; gain: [number, number, number]; sat: number; contrast: number; exposure: number; bloom: number; rim: number }> = {
   sanctuary: { lift: [0.004, 0.003, 0.006], gain: [1.02, 0.99, 0.96], sat: 1.08, contrast: 1.14, exposure: 0.96, bloom: 0.09, rim: 1.62 },
-  kiln: { lift: [0.004, 0.002, 0.002], gain: [1.02, 0.97, 0.93], sat: 1.08, contrast: 1.18, exposure: 0.92, bloom: 0.1, rim: 1.7 },
+  kiln: { lift: [0.008, 0.004, 0.003], gain: [1.03, 0.98, 0.94], sat: 1.12, contrast: 1.18, exposure: 1.0, bloom: 0.12, rim: 1.86 },
   ossuary: { lift: [0.002, 0.006, 0.012], gain: [0.96, 1.02, 1.07], sat: 1.06, contrast: 1.14, exposure: 0.96, bloom: 0.085, rim: 1.76 },
   vault: { lift: [0.003, 0.002, 0.01], gain: [1.0, 0.97, 1.06], sat: 1.07, contrast: 1.16, exposure: 0.94, bloom: 0.085, rim: 1.7 },
   spire: { lift: [0.004, 0.004, 0.012], gain: [1.01, 0.99, 1.06], sat: 1.07, contrast: 1.15, exposure: 0.95, bloom: 0.085, rim: 1.78 },
@@ -536,17 +536,17 @@ export class Renderer {
 
   private syncBlobsSanctuary(): void {
     this.blobs.sync([
-      { x: this.hubVex.root.position.x, z: this.hubVex.root.position.z, r: 20 },
-      { x: this.hubBram.root.position.x, z: this.hubBram.root.position.z, r: 24 },
+      { x: this.hubVex.root.position.x, z: this.hubVex.root.position.z, r: 24 },
+      { x: this.hubBram.root.position.x, z: this.hubBram.root.position.z, r: 30 },
     ]);
   }
 
   private syncBlobsCombat(world: CombatWorldType): void {
     const spots = [
-      { x: world.players.vex.x, z: world.players.vex.y, r: 20 },
-      { x: world.players.bram.x, z: world.players.bram.y, r: 24 },
+      { x: world.players.vex.x, z: world.players.vex.y, r: 24 },
+      { x: world.players.bram.x, z: world.players.bram.y, r: 30 },
     ];
-    for (const enemy of world.enemies) spots.push({ x: enemy.x, z: enemy.y, r: Math.max(16, enemy.radius * 0.92) });
+    for (const enemy of world.enemies) spots.push({ x: enemy.x, z: enemy.y, r: Math.max(20, enemy.radius * 1.08) });
     this.blobs.sync(spots);
   }
 
@@ -621,21 +621,31 @@ export class Renderer {
   }
 
   private batchHero(rig: HeroRig): void {
-    const skip: THREE.Object3D[] = [rig.cloak, ...rig.scarf, rig.slash, rig.weaponL, rig.weaponR];
+    const skip: THREE.Object3D[] = [rig.cloak, ...rig.scarf, rig.slash, rig.weaponL, rig.weaponR, rig.armL, rig.armR, rig.legL, rig.legR];
+    const tailMesh = rig.root.userData.tailMesh as THREE.Object3D | undefined;
+    if (tailMesh) skip.push(tailMesh);
     if (rig.slashB) skip.push(rig.slashB);
     if (rig.shield) skip.push(rig.shield);
     for (const part of skip) markDynamic(part);
     shareMaterials(rig.root);
-    batchStaticMeshes(rig.body, skip);
-    batchStaticMeshes(rig.armL);
-    batchStaticMeshes(rig.armR);
-    batchStaticMeshes(rig.legL);
-    batchStaticMeshes(rig.legR);
+    batchStaticMeshes(rig.body, skip, true);
+    batchStaticMeshes(rig.armL, [rig.weaponL], true);
+    batchStaticMeshes(rig.armR, [rig.weaponR], true);
+    batchStaticMeshes(rig.legL, [], true);
+    batchStaticMeshes(rig.legR, [], true);
     for (const parts of Object.values(rig.kits)) {
-      for (const part of parts ?? []) batchStaticMeshes(part);
+      for (const part of parts ?? []) batchStaticMeshes(part, [], true);
     }
     inkHero(rig);
-    batchStaticMeshes(rig.body, skip);
+    shareMaterials(rig.root);
+    batchStaticMeshes(rig.body, skip, true);
+    batchStaticMeshes(rig.armL, [rig.weaponL], true);
+    batchStaticMeshes(rig.armR, [rig.weaponR], true);
+    batchStaticMeshes(rig.legL, [], true);
+    batchStaticMeshes(rig.legR, [], true);
+    for (const parts of Object.values(rig.kits)) {
+      for (const part of parts ?? []) batchStaticMeshes(part, [], true);
+    }
   }
 
   private batchFoe(rig: FoeRig, kind?: string): void {
@@ -646,9 +656,10 @@ export class Renderer {
     markDynamic(rig.hp);
     for (const extra of rig.extras) markDynamic(extra);
     shareMaterials(rig.root);
-    batchStaticMeshes(rig.root);
+    batchStaticMeshes(rig.root, [], true);
     inkFoe(rig.root, rig.core);
-    batchStaticMeshes(rig.root);
+    shareMaterials(rig.root);
+    batchStaticMeshes(rig.root, [], true);
     rig.flashBound = false;
   }
 
@@ -714,9 +725,9 @@ export class Renderer {
     }
     this.hemi.color.set(look.sun);
     this.hemi.groundColor.set(look.fill);
-    this.hemi.intensity = biome === "ossuary" ? 0.92 : biome === "kiln" ? 0.82 : 0.98;
+    this.hemi.intensity = biome === "ossuary" ? 0.92 : biome === "kiln" ? 1.0 : 0.98;
     this.sun.color.set(look.sunColor);
-    this.sun.intensity = biome === "ossuary" ? 1.52 : biome === "kiln" ? 1.38 : 1.68;
+    this.sun.intensity = biome === "ossuary" ? 1.52 : biome === "kiln" ? 1.54 : 1.68;
     const rimColor = biome === "kiln" ? 0xffc8a0 : biome === "ossuary" ? 0xb8f0ff : biome === "spire" ? 0xf0c56a : 0xd8c8ff;
     this.rim.color.set(rimColor);
     this.rim.intensity = grade.rim * this.tune.rim;
@@ -749,10 +760,10 @@ export class Renderer {
   private frameCamera(x: number, z: number, sep: number, shake: number, dt: number, sanctuary: boolean, boss = false, dirX = 0, dirY = 0): void {
     const dist = sanctuary ? 560 : boss ? 860 : THREE.MathUtils.clamp(360 + sep * 0.28, 390, 560);
     const height = sanctuary ? 196 : boss ? dist * 0.54 : dist * 0.54;
-    const back = sanctuary ? 560 : boss ? dist * 0.8 : dist * 0.74;
+    const back = sanctuary ? 560 : boss ? dist * 0.8 : dist * 0.78;
     const sway = sanctuary ? Math.sin(performance.now() / 2400) * 18 : 0;
     this.camPosTarget.set(x + sway, height, z + back);
-    this.camLookTarget.set(x, sanctuary ? 42 : boss ? 34 : 18, z - (boss ? 28 : 10));
+    this.camLookTarget.set(x, sanctuary ? 42 : boss ? 38 : 34, z - (boss ? 42 : 28));
     const follow = sanctuary ? 3.4 : boss ? 3.8 : 4.6;
     const k = 1 - Math.exp(-dt * follow);
     this.camPos.lerp(this.camPosTarget, k);

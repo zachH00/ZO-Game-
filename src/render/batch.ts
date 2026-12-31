@@ -20,15 +20,16 @@ function meshKey(mesh: THREE.Mesh): string {
   return `${mesh.geometry.uuid}|${mat ? materialKey(mat) : "none"}|${mesh.castShadow ? 1 : 0}|${mesh.receiveShadow ? 1 : 0}|${mesh.visible ? 1 : 0}`;
 }
 
-function isBatchable(mesh: THREE.Mesh, dynamic: Set<THREE.Object3D>): boolean {
+function isBatchable(mesh: THREE.Mesh, dynamic: Set<THREE.Object3D>, root: THREE.Object3D): boolean {
   if (!mesh.isMesh || mesh instanceof THREE.InstancedMesh) return false;
+  if (mesh.userData.inkHull) return false;
   if (Array.isArray(mesh.material)) return false;
   let node: THREE.Object3D | null = mesh;
-  while (node) {
+  while (node && node !== root) {
     if (dynamic.has(node) || node.userData.dynamic) return false;
     node = node.parent;
   }
-  return true;
+  return node === root || mesh === root;
 }
 
 function collectMeshes(root: THREE.Object3D, dynamic: Set<THREE.Object3D>): THREE.Mesh[] {
@@ -36,13 +37,15 @@ function collectMeshes(root: THREE.Object3D, dynamic: Set<THREE.Object3D>): THRE
   root.updateMatrixWorld(true);
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
-    if (isBatchable(mesh, dynamic)) meshes.push(mesh);
+    if (isBatchable(mesh, dynamic, root)) meshes.push(mesh);
   });
   return meshes;
 }
 
 function bakeGeometry(mesh: THREE.Mesh, inverseRoot: THREE.Matrix4): THREE.BufferGeometry {
-  const geo = mesh.geometry.clone();
+  const cloned = mesh.geometry.clone();
+  const geo = cloned.index ? cloned.toNonIndexed() : cloned;
+  if (geo !== cloned) cloned.dispose();
   const rel = new THREE.Matrix4().copy(inverseRoot).multiply(mesh.matrixWorld);
   geo.applyMatrix4(rel);
   if (!geo.getAttribute("normal")) geo.computeVertexNormals();
@@ -60,7 +63,7 @@ function compatible(geos: THREE.BufferGeometry[]): boolean {
   return geos.every((g) => (g.index !== null) === indexed && Object.keys(g.attributes).sort().join(",") === names);
 }
 
-export function batchStaticMeshes(root: THREE.Object3D, dynamic: Iterable<THREE.Object3D> = []): { before: number; after: number } {
+export function batchStaticMeshes(root: THREE.Object3D, dynamic: Iterable<THREE.Object3D> = [], mergeOnly = false): { before: number; after: number } {
   const skip = new Set(dynamic);
   const meshes = collectMeshes(root, skip);
   const before = meshes.length;
@@ -78,7 +81,7 @@ export function batchStaticMeshes(root: THREE.Object3D, dynamic: Iterable<THREE.
   const leftover: THREE.Mesh[] = [];
   const dummy = new THREE.Object3D();
   for (const group of instanceGroups.values()) {
-    if (group.length < MIN_INSTANCE) {
+    if (mergeOnly || group.length < MIN_INSTANCE) {
       leftover.push(...group);
       continue;
     }
@@ -165,6 +168,7 @@ export function materialFingerprint(mat: THREE.Material): string {
     texId(std.roughnessMap),
     texId(std.emissiveMap),
     texId(std.metalnessMap),
+    mat.userData.instanceFade ? "fade" : "",
   ].join("|");
 }
 
@@ -172,7 +176,7 @@ export function shareMaterials(root: THREE.Object3D, cache = new Map<string, THR
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh || Array.isArray(mesh.material) || !mesh.material) return;
-    if (mesh.userData.dynamic) return;
+    if (mesh.userData.dynamic || mesh.material.userData.instanceFade) return;
     const key = materialFingerprint(mesh.material);
     const hit = cache.get(key);
     if (hit) mesh.material = hit;

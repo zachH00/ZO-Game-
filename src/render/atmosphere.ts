@@ -133,7 +133,7 @@ export function buildAtmosphere(
     });
     root.add(foliage);
 
-    const debrisCount = Math.max(8, Math.floor(28 * foliageAmt));
+    const debrisCount = Math.max(4, Math.floor(10 * foliageAmt));
     const debris = new THREE.InstancedMesh(
       new THREE.DodecahedronGeometry(1.4, 0),
       new THREE.MeshStandardMaterial({ color: biome === "ossuary" ? "#8ab8c4" : "#4a3428", roughness: 0.8, metalness: 0.08 }),
@@ -158,17 +158,21 @@ export function buildAtmosphere(
   if (godRays && (biome === "kiln" || biome === "vault")) {
     const rayMat = new THREE.ShaderMaterial({
       uniforms: {
-        uColor: { value: new THREE.Color(biome === "vault" ? "#f0d090" : "#ffb060") },
+        uColor: { value: new THREE.Color(biome === "vault" ? "#ffe6b0" : "#ffc878") },
         uTime: { value: 0 },
-        uOpacity: { value: biome === "vault" ? 0.88 : 0.94 },
+        uOpacity: { value: biome === "vault" ? 0.88 : 0.92 },
       },
       vertexShader: `
         varying vec2 vUv;
         varying vec3 vPos;
         void main() {
           vUv = uv;
-          vPos = position;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          vec4 local = vec4(position, 1.0);
+          #ifdef USE_INSTANCING
+            local = instanceMatrix * local;
+          #endif
+          vPos = local.xyz;
+          gl_Position = projectionMatrix * modelViewMatrix * local;
         }
       `,
       fragmentShader: `
@@ -178,11 +182,14 @@ export function buildAtmosphere(
         varying vec2 vUv;
         varying vec3 vPos;
         void main() {
-          float radial = 1.0 - abs(vUv.x - 0.5) * 2.0;
-          float shaft = pow(max(0.0, radial), 1.55);
-          float fade = smoothstep(0.0, 0.16, vUv.y) * smoothstep(1.0, 0.34, vUv.y);
-          float haze = 0.82 + 0.18 * sin(uTime * 0.8 + vUv.y * 6.0 + vPos.x * 0.02);
-          gl_FragColor = vec4(uColor, shaft * fade * uOpacity * haze);
+          float taper = mix(0.16, 0.78, 1.0 - vUv.y);
+          float radial = 1.0 - abs(vUv.x - 0.5) * 2.0 / max(0.08, taper);
+          float shaft = pow(max(0.0, radial), 1.45);
+          float core = pow(max(0.0, radial), 3.8);
+          float fade = smoothstep(0.0, 0.06, vUv.y) * smoothstep(1.0, 0.22, vUv.y);
+          float haze = 0.78 + 0.22 * sin(uTime * 0.7 + vUv.y * 7.0 + vPos.x * 0.015);
+          vec3 col = uColor * (0.78 + core * 0.62);
+          gl_FragColor = vec4(col, (shaft * 0.7 + core * 0.3) * fade * uOpacity * haze);
         }
       `,
       transparent: true,
@@ -191,19 +198,24 @@ export function buildAtmosphere(
       blending: THREE.AdditiveBlending,
     });
     rayMat.userData.keepGlow = true;
-    rayMat.userData.bloomSource = true;
-    const coneGeo = new THREE.ConeGeometry(58, 320, 16, 1, true);
+    const coneGeo = new THREE.PlaneGeometry(210, 520);
     coneGeo.userData.shared = true;
-    const rayMesh = new THREE.InstancedMesh(coneGeo, rayMat, 3);
+    const rayMesh = new THREE.InstancedMesh(coneGeo, rayMat, 8);
     rayMesh.frustumCulled = false;
     rayMesh.userData.noInk = true;
-    for (let i = 0; i < 3; i++) {
-      dummy.position.set(240 + i * 380, 128, minZ + 70 + i * 28);
-      dummy.rotation.set(Math.PI, 0, (i - 1) * 0.16);
-      dummy.scale.set(1.7, 1.25, 1.7);
+    rayMesh.userData.keepGlow = true;
+    rayMesh.renderOrder = 2;
+    for (let i = 0; i < 4; i++) {
+      dummy.position.set(180 + i * 300, 176, minZ + 56 + (i % 2) * 36);
+      dummy.rotation.set(-0.34, 0, (i - 1.5) * 0.07);
+      dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       rayMesh.setMatrixAt(i, dummy.matrix);
+      dummy.rotation.set(-0.34, Math.PI / 2, (i - 1.5) * 0.05);
+      dummy.updateMatrix();
+      rayMesh.setMatrixAt(i + 4, dummy.matrix);
     }
+    rayMesh.instanceMatrix.needsUpdate = true;
     root.add(rayMesh);
     shafts.push(rayMesh);
   }
