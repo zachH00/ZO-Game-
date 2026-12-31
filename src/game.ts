@@ -1,8 +1,15 @@
 import { Sfx } from "./audio/sfx";
-import { boonKind, draftChoices, type Boon } from "./content";
+import { boonKind, draftChoices, duoNeedLine, type Boon } from "./content";
 import { Input, emptyIntent, type Intent } from "./input/input";
+import { rumbleHurt, rumbleParry, rumblePhase } from "./input/haptics";
+import { MenuNav } from "./input/menuNav";
+import { FEATURES, NET } from "./data/tunables";
+import { SnapshotBuffer } from "./net/interp";
+import { GuestPressLog, HostPressBuffer } from "./net/pressQueue";
+import { loadSettings, saveSettings, type GameSettings } from "./settings";
+import { aspectsFor, type AspectId } from "./sim/aspects";
 import { BOND_NODES, PERK_PAIRS, TRIALS, buyBond, choosePerk, favorDraft, forgeMods, freshMeta, grantPayout, loadMeta, saveMeta, toggleTrial, trialHeat, type MetaState } from "./meta";
-import { applySnapshot, buildSnapshot, makeRoomCode, normalizeRoomCode, partnerDriver, type NetMessage } from "./net/protocol";
+import { acceptDraftPick, applySnapshot, buildSnapshot, makeRoomCode, normalizeRoomCode, partnerDriver, type NetMessage } from "./net/protocol";
 import { NetSession } from "./net/session";
 import { Renderer } from "./render/renderer";
 import {
@@ -98,6 +105,15 @@ export class Game {
   private guestIntent: Intent = emptyIntent();
   private inputSeq = 0;
   private snapAcc = 0;
+  private guestPress = new GuestPressLog();
+  private hostPress = new HostPressBuffer();
+  private snapBuf = new SnapshotBuffer();
+  private menuNav = new MenuNav();
+  private settings: GameSettings = loadSettings(typeof localStorage === "undefined" ? null : localStorage);
+  private settingsOpen = false;
+  private guestOffer: { owner: "vex" | "bram"; kind: "boon" | "level"; picks: { id: string; name: string; desc: string }[] } | null = null;
+  private draftWait = 0;
+  private aspects: Record<CharId, AspectId | null> = { vex: null, bram: null };
   private previewCode = "";
   private previewStatus = "";
   private sdpOffer = "";
@@ -575,6 +591,7 @@ export class Game {
     this.buildOpen = false;
     this.world.equipWeapon("vex", this.loadout.vex);
     this.world.equipWeapon("bram", this.loadout.bram);
+    this.world.aspects = { ...this.aspects };
     this.renderer.hubWeapons = { ...this.loadout };
     this.renderer.hubTiers = { vex: this.world.progress.swordTier, bram: this.world.progress.gunTier };
     this.roomSettled = false;
@@ -616,6 +633,20 @@ export class Game {
       this.sfx.toggle();
       this.syncChrome();
     }
+    this.sfx.applySettings(this.settings);
+    this.world.reducedMotion = this.settings.reducedMotion;
+    this.world.showDamageNumbers = this.settings.damageNumbers;
+    if (FEATURES.menuNav && this.scene !== "combat") {
+      const pad = this.input.pollPads()[0] ?? null;
+      const nav = this.menuNav.tick(this.overlay, dt, this.input.keys, pad);
+      if (nav.back || this.input.consume("Escape")) {
+        this.settingsOpen = false;
+        this.forgeOpen = false;
+        this.onlineOpen = false;
+        this.gearOpen = false;
+        this.renderMenus();
+      }
+    }
     if (this.input.consume("KeyH")) this.showHints = !this.showHints;
     this.sfx.setBed(this.scene, this.floor, this.world.boss);
     if (this.scene === "combat" && this.world.progress.pending > 0) this.openLevelUp();
@@ -643,11 +674,25 @@ export class Game {
       if (this.onlineRole === "guest") this.sendGuestInput();
       else this.stepCombat(dt);
     }
+    if (this.onlineRole === "guest" && FEATURES.interpolation) {
+      const sampled = this.snapBuf.sample(now);
+      if (sampled) applySnapshot(this.world, sampled);
+    }
     if (this.onlineRole === "host" && this.net.connected) {
       this.snapAcc += dt;
-      if (this.snapAcc >= 0.05) {
+      if (this.snapAcc >= NET.snapInterval) {
         this.snapAcc = 0;
+        this.world.guestSeq = this.hostPress.lastSeq;
         this.net.send({ t: "snap", snap: buildSnapshot(this.world, this.scene) });
+      }
+      if (this.guestOffer && this.draftWait > 0) {
+        this.draftWait -= dt;
+        if (this.draftWait <= 0 && this.guestOffer.picks[0]) {
+          const offer = this.guestOffer;
+          this.guestOffer = null;
+          if (offer.kind === "level") this.pickUpgrade(offer.picks[0]!.id as "sword" | "gun" | "vitality" | "dash" | "power");
+          else this.pickBoon(offer.picks[0]!.id);
+        }
       }
     }
     if (this.scene !== "combat") this.buildOpen = false;
@@ -664,7 +709,7 @@ export class Game {
     let intents: Record<CharId, Intent>;
     if (this.mode === "online" && this.onlineRole === "host") {
       const driver = partnerDriver({ mode: "online", connected: this.net.connected });
-      intents = { vex: p1, bram: driver === "remote" ? this.guestIntent : thinkPartner(this.world, "bram") };
+      intents = { vex: p1, bram: driver === "remote" ? (FEATURES.pressQueue ? this.hostPress.take() : this.guestIntent) : thinkPartner(this.world, "bram") };
     } else if (this.mode === "coop") {
       const p2 = this.input.p2();
       if (this.p1Char === "bram") {
@@ -690,7 +735,7 @@ export class Game {
     const raw = { vex: { ...intents.vex }, bram: { ...intents.bram } };
     intents = {
       vex: this.edge(raw.vex, this.prev.vex),
-      bram: this.edge(raw.bram, this.prev.bram),
+      bram: this.mode === "online" && this.onlineRole === "host" && FEATURES.pressQueue ? raw.bram : this.edge(raw.bram, this.prev.bram),
     };
     this.prev = raw;
 
@@ -699,7 +744,12 @@ export class Game {
       this.puzzleChimed = true;
       this.sfx.play("ui.puzzle");
     }
-    for (const ev of this.world.events) this.sfx.playEvent(ev);
+    for (const ev of this.world.events) {
+      this.sfx.playEvent(ev, this.world.players.vex.x);
+      if (this.settings.haptics && ev.type === "hurt") rumbleHurt(this.input.pollPads()[0] ?? null);
+      if (this.settings.haptics && ev.type === "parry") rumbleParry(this.input.pollPads()[0] ?? null);
+      if (this.settings.haptics && ev.type === "phase") rumblePhase(this.input.pollPads()[0] ?? null);
+    }
 
     const outcome = this.world.outcome();
     if (outcome === "permadeath") {
@@ -748,10 +798,24 @@ export class Game {
     this.upgradePicks = levelChoices(this.world.progress);
     this.scene = "level";
     this.sfx.play("ui.levelup");
+    if (FEATURES.guestDraft && this.onlineRole === "host" && this.net.connected && this.world.progress.level % 2 === 0) {
+      this.guestOffer = {
+        owner: "bram",
+        kind: "level",
+        picks: this.upgradePicks.map((pick) => ({ id: pick.id, name: pick.name, desc: pick.stat })),
+      };
+      this.draftWait = NET.draftTimeout;
+      this.net.send({ t: "draftOffer", owner: "bram", kind: "level", picks: this.guestOffer.picks });
+    }
     this.renderMenus();
   }
 
   pickUpgrade(id: UpgradeChoice["id"]): void {
+    if (this.onlineRole === "guest") {
+      this.net.send({ t: "draftPick", owner: "bram", id });
+      return;
+    }
+    if (this.onlineRole === "host" && this.guestOffer?.kind === "level" && this.net.connected) return;
     this.world.chooseUpgrade(id);
     this.loadout.vex = this.world.weapons.vex;
     this.loadout.bram = this.world.weapons.bram;
@@ -780,13 +844,25 @@ export class Game {
     const mods = forgeMods(this.meta);
     const favor = mods.relicFavor ? "relic" : mods.hammerFavor ? "hammer" : null;
     const weapon = owner === "vex" ? this.world.weapons.vex : this.world.weapons.bram;
-    this.draftPicks = favorDraft(draftChoices(owner, this.taken, this.world.weapons, this.world.boons), favor, weapon);
+    this.draftPicks = favorDraft(draftChoices(owner, this.taken, this.world.weapons, this.world.boons), favor, weapon, this.world.boons);
     this.scene = "draft";
     this.sfx.play("ui.draftOpen");
+    if (FEATURES.guestDraft && this.onlineRole === "host" && owner === "bram" && this.net.connected) {
+      this.guestOffer = { owner: "bram", kind: "boon", picks: this.draftPicks.map((b) => ({ id: b.id, name: b.name, desc: b.desc })) };
+      this.draftWait = NET.draftTimeout;
+      this.net.send({ t: "draftOffer", owner: "bram", kind: "boon", picks: this.guestOffer.picks });
+    }
     this.renderMenus();
   }
 
   pickBoon(id: string): void {
+    if (this.onlineRole === "guest") {
+      this.net.send({ t: "draftPick", owner: "bram", id });
+      return;
+    }
+    if (this.onlineRole === "host" && this.draftOwner === "bram" && this.guestOffer && this.net.connected) {
+      return;
+    }
     this.taken.add(id);
     this.world.applyBoon(id);
     if (id === "risk-glass") {
@@ -826,6 +902,7 @@ export class Game {
       ability: now.ability && !prev.ability,
       flask: now.flask && !prev.flask,
       pulse: now.pulse && !prev.pulse,
+      ping: now.ping && !prev.ping,
     };
   }
 
@@ -1001,8 +1078,12 @@ export class Game {
             <button class="primary jumbo" id="playSolo">${TITLE_BUTTONS[0].label}</button>
             <button class="primary jumbo local" id="playLocal">${TITLE_BUTTONS[1].label}</button>
             <button class="primary jumbo online" id="playOnline">${TITLE_BUTTONS[2].label}</button>
+            <button class="ghost jumbo" id="playSettings">Settings</button>
           </div>
+          <p class="pad-hint">${this.menuNav.usingPad ? "A confirm · B back" : "Press any button · arrows move"}</p>
+          <p class="version-tag">v0.2 gameplay</p>
         </div></div>
+        ${this.settingsOpen ? this.settingsPanel() : ""}
         ${this.onlineOpen ? this.onlinePanel(code, status) : ""}`;
       this.overlay.querySelector("#playSolo")?.addEventListener("click", () => {
         titleClick("playSolo");
@@ -1020,7 +1101,14 @@ export class Game {
         this.sfx.ui();
         this.renderMenus();
       });
+      this.overlay.querySelector("#playSettings")?.addEventListener("click", () => {
+        this.settingsOpen = true;
+        this.sfx.ui();
+        this.renderMenus();
+      });
+      this.bindSettings();
       this.bindOnline();
+      this.menuNav.focusDefault(this.overlay);
       return;
     }
     if (this.scene === "select") {
@@ -1094,10 +1182,19 @@ export class Game {
           this.chooseWeapon(WEAPONS[id].owner, id);
         });
       });
+      this.overlay.querySelectorAll("[data-aspect]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const id = (el as HTMLElement).dataset.aspect as AspectId;
+          const owner = (el as HTMLElement).dataset.owner as CharId;
+          this.aspects[owner] = this.aspects[owner] === id ? null : id;
+          this.sfx.ui();
+          this.renderMenus();
+        });
+      });
       this.renderer.hubWeapons = { ...this.loadout };
       return;
     }
-    if (this.scene === "level" && this.onlineRole === "guest") {
+    if (this.scene === "level" && this.onlineRole === "guest" && this.guestOffer?.kind !== "level") {
       this.overlay.innerHTML = `
         <div class="menu"><div class="panel">
           <h2>Waiting…</h2>
@@ -1122,10 +1219,17 @@ export class Game {
       });
       return;
     }
-    if (this.scene === "draft" && this.onlineRole === "guest") {
+    if (this.scene === "draft" && this.onlineRole === "guest" && this.guestOffer?.kind !== "boon") {
       this.overlay.innerHTML = `
         <div class="menu"><div class="panel">
           <h2>Host is picking</h2>
+        </div></div>`;
+      return;
+    }
+    if (this.scene === "draft" && this.onlineRole === "host" && this.draftOwner === "bram" && this.guestOffer) {
+      this.overlay.innerHTML = `
+        <div class="menu"><div class="panel">
+          <h2>Bram is choosing…</h2>
         </div></div>`;
       return;
     }
@@ -1137,7 +1241,8 @@ export class Game {
             ${this.draftPicks
               .map((b) => {
                 const rarity = boonRarity(b.id);
-                return `<button class="card ${rarity} ${boonKind(b.id)}" data-boon="${b.id}"><i class="boon-icon">${boonIcon(b.id)}</i><em>${boonKind(b.id) === "common" ? rarity : boonKind(b.id)}</em><strong>${b.name}</strong><span>${b.desc}</span></button>`;
+                const need = b.tag === "duo" ? duoNeedLine(b) : "";
+                return `<button class="card ${rarity} ${boonKind(b.id)}" data-boon="${b.id}"><i class="boon-icon">${boonIcon(b.id)}</i><em>${boonKind(b.id) === "common" ? rarity : boonKind(b.id)}</em><strong>${b.name}</strong><span>${b.desc}</span>${need ? `<small>${need}</small>` : ""}</button>`;
               })
               .join("")}
           </div>
@@ -1228,9 +1333,66 @@ export class Game {
         <div class="forge-stack">${(["sword", "twinblades", "glaive", "chakrams"] as WeaponId[]).map(card).join("")}</div>
         <h3>Bram</h3>
         <div class="forge-stack">${(["rifle", "aegis", "greathammer", "halberd"] as WeaponId[]).map(card).join("")}</div>
+        <h3>Aspects</h3>
+        <div class="forge-stack">${(["vex", "bram"] as CharId[])
+          .flatMap((owner) =>
+            aspectsFor(this.loadout[owner]).map((aspect) => {
+              const on = this.aspects[owner] === aspect.id;
+              return `<button class="choice ${on ? "selected" : ""}" data-aspect="${aspect.id}" data-owner="${owner}"><strong>${aspect.name}</strong><span>${aspect.desc}</span></button>`;
+            }),
+          )
+          .join("")}</div>
         <button class="ghost" id="closeGear">Close</button>
       </div>
     </div>`;
+  }
+
+  private settingsPanel(): string {
+    const row = (id: string, label: string, value: string) =>
+      `<label class="setting-row">${label}<input data-setting="${id}" value="${value}" /></label>`;
+    return `<div class="forge-sheet"><div class="online-panel settings-panel">
+      <h2>Settings</h2>
+      ${row("music", "Music", String(this.settings.music))}
+      ${row("sfx", "SFX", String(this.settings.sfx))}
+      ${row("ui", "UI", String(this.settings.ui))}
+      ${row("deadzone", "Deadzone", String(this.settings.deadzone))}
+      <button class="choice ${this.settings.screenShake ? "selected" : ""}" data-toggle="screenShake">Screen shake</button>
+      <button class="choice ${this.settings.damageNumbers ? "selected" : ""}" data-toggle="damageNumbers">Damage numbers</button>
+      <button class="choice ${this.settings.reducedMotion ? "selected" : ""}" data-toggle="reducedMotion">Reduced motion</button>
+      <button class="choice ${this.settings.colorblind ? "selected" : ""}" data-toggle="colorblind">Colorblind telegraphs</button>
+      <button class="choice ${this.settings.holdGuard ? "selected" : ""}" data-toggle="holdGuard">Hold guard</button>
+      <button class="choice ${this.settings.haptics ? "selected" : ""}" data-toggle="haptics">Haptics</button>
+      <button class="ghost" id="closeSettings">Close</button>
+    </div></div>`;
+  }
+
+  private bindSettings(): void {
+    this.overlay.querySelector("#closeSettings")?.addEventListener("click", () => {
+      this.settingsOpen = false;
+      this.renderMenus();
+    });
+    this.overlay.querySelectorAll("[data-toggle]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const key = (el as HTMLElement).dataset.toggle as keyof GameSettings;
+        const current = this.settings[key];
+        if (typeof current === "boolean") {
+          (this.settings[key] as boolean) = !current;
+          saveSettings(this.settings, localStorage);
+          this.renderMenus();
+        }
+      });
+    });
+    this.overlay.querySelectorAll("[data-setting]").forEach((el) => {
+      el.addEventListener("change", () => {
+        const key = (el as HTMLInputElement).dataset.setting as "music" | "sfx" | "ui" | "deadzone";
+        const value = Number((el as HTMLInputElement).value);
+        if (Number.isFinite(value)) {
+          this.settings[key] = value;
+          saveSettings(this.settings, localStorage);
+          this.sfx.applySettings(this.settings);
+        }
+      });
+    });
   }
 
   private onlinePanel(code: string, status: string): string {
@@ -1416,6 +1578,11 @@ export class Game {
 
   private sendGuestInput(): void {
     const intent = this.bramIntent(this.input.p1(this.world.players.bram, (x, y) => ({ x, y })));
+    if (FEATURES.pressQueue) {
+      const packed = this.guestPress.pack(intent);
+      this.net.send({ t: "input", seq: (this.inputSeq += 1), intent: packed.intent, presses: packed.presses });
+      return;
+    }
     const edged = this.edge(intent, this.prev.bram);
     this.prev.bram = { ...intent };
     this.net.send({ t: "input", seq: (this.inputSeq += 1), intent: edged });
@@ -1427,14 +1594,43 @@ export class Game {
     intent.pulse = this.input.keys.has("KeyR");
     intent.attack = this.input.mouse.down || this.input.keys.has("KeyJ");
     intent.dash = this.input.keys.has("KeyK") || this.input.mouse.right;
+    intent.ping = this.input.keys.has("KeyG");
     return intent;
   }
 
   private onNet(msg: NetMessage): void {
-    if (msg.t === "input" && this.onlineRole === "host") this.guestIntent = msg.intent;
+    if (msg.t === "input" && this.onlineRole === "host") {
+      if (FEATURES.pressQueue) this.hostPress.ingest(msg.seq, msg.intent, msg.presses);
+      else this.guestIntent = msg.intent;
+    }
+    if (msg.t === "draftPick" && this.onlineRole === "host" && this.guestOffer) {
+      const offered = this.guestOffer.picks.map((pick) => pick.id);
+      const turn = this.guestOffer.kind === "level" ? "bram" : this.draftOwner;
+      if (acceptDraftPick({ owner: msg.owner, turn, offered, id: msg.id })) {
+        const kind = this.guestOffer.kind;
+        this.guestOffer = null;
+        this.draftWait = 0;
+        if (kind === "level") this.pickUpgrade(msg.id as UpgradeChoice["id"]);
+        else this.pickBoon(msg.id);
+      }
+    }
+    if (msg.t === "draftOffer" && this.onlineRole === "guest") {
+      this.guestOffer = { owner: msg.owner, kind: msg.kind, picks: msg.picks };
+      this.draftPicks = msg.picks.map((pick) => ({ id: pick.id, owner: "bram", name: pick.name, desc: pick.desc }));
+      this.upgradePicks = msg.picks.map((pick) => ({
+        id: pick.id as UpgradeChoice["id"],
+        name: pick.name,
+        stat: pick.desc,
+        icon: "power",
+      }));
+      this.scene = msg.kind === "level" ? "level" : "draft";
+      this.renderMenus();
+    }
+    if (msg.t === "ping") this.world.ping = { x: msg.x, y: msg.y, life: 3 };
     if (msg.t === "hello" && this.onlineRole === "host") this.net.detail = "Partner connected as Bram!";
     if (msg.t === "bye") this.net.connected = false;
     if (msg.t !== "snap" || this.onlineRole !== "guest") return;
+    if (FEATURES.interpolation) this.snapBuf.push(msg.snap, performance.now());
     applySnapshot(this.world, msg.snap);
     const phase = msg.snap.phase;
     if (phase !== this.scene && (phase === "combat" || phase === "draft" || phase === "level" || phase === "adapt" || phase === "victory" || phase === "story" || phase === "sanctuary")) {
@@ -1447,7 +1643,10 @@ export class Game {
 
   private onNetStatus(): void {
     if (this.net.status === "connected") this.previewStatus = "";
-    if (this.net.status === "disconnected") this.guestIntent = emptyIntent();
+    if (this.net.status === "disconnected") {
+      this.guestIntent = emptyIntent();
+      this.hostPress.reset();
+    }
     if (this.onlineOpen || this.scene === "sanctuary" || this.scene === "title") this.renderMenus();
   }
 }

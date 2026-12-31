@@ -46,6 +46,13 @@ export interface Enemy {
   shielded: boolean;
   phase: number;
   pattern: number;
+  surroundSlot?: number;
+  surroundHero?: CharId | null;
+  tokenHero?: CharId | null;
+  tokenKind?: "melee" | "ranged" | null;
+  tokenCost?: number;
+  elite?: string | null;
+  recover?: number;
 }
 
 export interface Player {
@@ -71,6 +78,11 @@ export interface Player {
   shieldUp: boolean;
   parryWindow: number;
   hurtFlash: number;
+  dashBuf: number;
+  abilityBuf: number;
+  attackBuf: number;
+  chargeHold: number;
+  attackHeld: boolean;
 }
 
 export interface SoulFlask {

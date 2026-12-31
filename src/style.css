@@ -53,6 +53,28 @@ body {
   pointer-events: auto;
 }
 
+.nav-focus,
+button:focus-visible,
+.card:focus-visible {
+  outline: 3px solid #ffe7a3;
+  outline-offset: 3px;
+  transform: scale(1.03);
+}
+
+.pad-hint,
+.version-tag {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 10px 0 0;
+}
+
+.setting-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 0;
+}
+
 .menu {
   position: absolute;
   inset: 0;

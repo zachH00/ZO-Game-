@@ -245,6 +245,8 @@ describe("mini-boss, Floor 4, and Mirror Twins", () => {
     world.players.bram.x = 980;
     world.twinSweep = 0.01;
     world.step(0.05, intents());
+    expect(world.twinSweepWindup).toBeGreaterThan(0.5);
+    for (let i = 0; i < 30; i++) world.step(0.05, intents());
     expect(world.players.vex.hp + world.players.bram.hp).toBeLessThan(before);
 
     world.players.vex.hp = world.players.vex.maxHp;
